@@ -80,6 +80,21 @@ pub enum AppCommand {
         faults: sim_v1::FaultInjection,
         reply: RpcReply,
     },
+    DapConfigure {
+        cfg: v1::DapConfig,
+        reply: RpcReply,
+    },
+    DapProbe {
+        reply: RpcReply,
+    },
+    DapReset {
+        req: v1::DapResetRequest,
+        reply: RpcReply,
+    },
+    DapFlash {
+        req: v1::DapFlashRequest,
+        reply: RpcReply,
+    },
     SetTeachingBanner {
         banner: Option<TeachingBanner>,
         reply: RpcReply,
@@ -133,6 +148,7 @@ pub enum AppEvent {
         point: BodePoint,
     },
     BodeDone(Vec<BodePoint>),
+    DapStatus(v1::DapTargetInfo),
     SimState(sim_v1::SimBenchState),
     TeachingBanner(Option<TeachingBanner>),
     RemoteActivity(String),
@@ -752,6 +768,106 @@ pub async fn run_worker_async(
                         Err(e) => reply_err(reply, e),
                     }
                 }
+                AppCommand::DapConfigure { cfg, reply } => {
+                    let is_remote = reply.is_some();
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    match c.dap_configure(&cfg).await {
+                        Ok(info) => {
+                            shared.update(|s| s.dap_status = Some(info.clone()));
+                            if is_remote {
+                                let note = format!(
+                                    "[RPC] CMSIS-DAP {} ({} kHz)",
+                                    if cfg.enabled { "ON" } else { "OFF" },
+                                    info.swd_clock_hz / 1000
+                                );
+                                shared.push_remote_activity(note.clone());
+                                emit(AppEvent::RemoteActivity(note));
+                            }
+                            emit(AppEvent::DapStatus(info.clone()));
+                            reply_ok(reply, serde_json::to_value(info).unwrap_or_default());
+                        }
+                        Err(e) => reply_err(reply, e),
+                    }
+                }
+                AppCommand::DapProbe { reply } => {
+                    let is_remote = reply.is_some();
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    match c.dap_probe_target().await {
+                        Ok(info) => {
+                            shared.update(|s| s.dap_status = Some(info.clone()));
+                            if is_remote {
+                                let note = format!(
+                                    "[RPC] CMSIS-DAP Probe -> {}",
+                                    if info.connected {
+                                        format!("DPIDR {:#010x}", info.dpidr)
+                                    } else {
+                                        "No target".to_string()
+                                    }
+                                );
+                                shared.push_remote_activity(note.clone());
+                                emit(AppEvent::RemoteActivity(note));
+                            }
+                            emit(AppEvent::DapStatus(info.clone()));
+                            reply_ok(reply, serde_json::to_value(info).unwrap_or_default());
+                        }
+                        Err(e) => reply_err(reply, e),
+                    }
+                }
+                AppCommand::DapReset { req, reply } => {
+                    let is_remote = reply.is_some();
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    match c.dap_reset_target(&req).await {
+                        Ok(info) => {
+                            shared.update(|s| s.dap_status = Some(info.clone()));
+                            if is_remote {
+                                let note = format!("[RPC] CMSIS-DAP Reset: {}", info.status_message);
+                                shared.push_remote_activity(note.clone());
+                                emit(AppEvent::RemoteActivity(note));
+                            }
+                            emit(AppEvent::DapStatus(info.clone()));
+                            reply_ok(reply, serde_json::to_value(info).unwrap_or_default());
+                        }
+                        Err(e) => reply_err(reply, e),
+                    }
+                }
+                AppCommand::DapFlash { req, reply } => {
+                    let is_remote = reply.is_some();
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    match c.dap_flash_chunk(&req).await {
+                        Ok(resp) => {
+                            if let Ok(info) = c.dap_get_status().await {
+                                shared.update(|s| s.dap_status = Some(info.clone()));
+                                emit(AppEvent::DapStatus(info));
+                            }
+                            if is_remote {
+                                let note = format!(
+                                    "[RPC] CMSIS-DAP Flash {} B (CRC={:#010x})",
+                                    resp.bytes_written, resp.crc32
+                                );
+                                shared.push_remote_activity(note.clone());
+                                emit(AppEvent::RemoteActivity(note));
+                            }
+                            emit(AppEvent::Status(format!(
+                                "CMSIS-DAP Flash: {} ({} B, CRC={:#010x})",
+                                resp.message, resp.bytes_written, resp.crc32
+                            )));
+                            reply_ok(reply, serde_json::to_value(resp).unwrap_or_default());
+                        }
+                        Err(e) => reply_err(reply, e),
+                    }
+                }
                 AppCommand::SetTeachingBanner { banner, reply } => {
                     shared.update(|s| s.teaching_banner = banner.clone());
                     let note = match &banner {
@@ -880,6 +996,10 @@ async fn try_connect(
                 if let Ok(cal) = c.get_calibration().await {
                     shared.update(|s| s.last_cal = Some(cal));
                     emit(AppEvent::CalData(cal));
+                }
+                if let Ok(dap) = c.dap_get_status().await {
+                    shared.update(|s| s.dap_status = Some(dap.clone()));
+                    emit(AppEvent::DapStatus(dap));
                 }
                 if info.is_simulator {
                     if let Ok(sim) = c.sim_get_state().await {

@@ -52,6 +52,16 @@ void RunSelfTest(nearlybench_v1_SelfTestReport* report);
 void RunSelfCalibration(nearlybench_v1_CalibrationData* cal);
 void GetCalibration(nearlybench_v1_CalibrationData* cal);
 
+// CMSIS-DAP v2 Target Programmer / Debugger (DIO0-2 SWD + VREF_OUT)
+void DapConfigure(const nearlybench_v1_DapConfig& cfg,
+                  nearlybench_v1_DapTargetInfo* info);
+void DapProbeTarget(nearlybench_v1_DapTargetInfo* info);
+void DapResetTarget(const nearlybench_v1_DapResetRequest& req,
+                    nearlybench_v1_DapTargetInfo* info);
+void DapFlashChunk(const nearlybench_v1_DapFlashRequest& req,
+                   nearlybench_v1_DapFlashResponse* resp);
+void DapGetStatus(nearlybench_v1_DapTargetInfo* info);
+
 // Simulator Bench Control (returns false on physical silicon)
 bool SimConfigureBench(const nearlybench_sim_v1_SimBenchConfig& cfg,
                        nearlybench_sim_v1_SimBenchState* state);

@@ -45,7 +45,7 @@ pub fn method_catalog() -> Value {
         {
             "name": "app.set_tab",
             "description": "Switch the active workbench tab in the live nb-app window.",
-            "params": { "tab": "scope | bode | awg | power_dmm | bus_pirate_bist | sim_bench" }
+            "params": { "tab": "scope | bode | awg | power_dmm | bus_pirate_bist | dap | sim_bench" }
         },
         {
             "name": "app.set_running",
@@ -151,6 +151,32 @@ pub fn method_catalog() -> Value {
                 "dmm_overvoltage": "optional bool",
                 "dio_damaged_ptc": "optional bool"
             }
+        },
+        {
+            "name": "app.dap_configure",
+            "description": "Enable/disable CMSIS-DAP v2 SWD probe mode on DIO0-2 (with VREF and SWD clock).",
+            "params": {
+                "enabled": "bool",
+                "swd_clock_hz": "optional u32 (default 1000000)",
+                "vref": "optional 1.8 | 3.3 | 5.0",
+                "target_uart_bridge": "optional bool (default true)",
+                "switch_tab": "optional bool"
+            }
+        },
+        {
+            "name": "app.dap_probe",
+            "description": "Probe the connected SWD target MCU and return DPIDR, core/flash/SRAM info.",
+            "params": {}
+        },
+        {
+            "name": "app.dap_reset",
+            "description": "Reset, halt, or hold the connected SWD target MCU in nRESET.",
+            "params": { "hold_in_reset": "optional bool", "halt_after_reset": "optional bool" }
+        },
+        {
+            "name": "app.dap_flash",
+            "description": "Flash & CRC-32 verify a hex-encoded chunk (up to 256 B) to the connected SWD target.",
+            "params": { "address": "u32", "data_hex": "string", "erase_first": "optional bool", "verify": "optional bool" }
         },
         {
             "name": "app.set_teaching_banner",
@@ -549,6 +575,116 @@ async fn dispatch_jsonrpc(ctx: &ControlCtx, method: &str, params: &Value) -> Res
                 &ctx.cmd_tx,
                 |tx| AppCommand::SimInjectFault {
                     faults,
+                    reply: Some(tx),
+                },
+                5,
+            )
+            .await
+        }
+
+        "app.dap_configure" => {
+            if params
+                .get("switch_tab")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+            {
+                let _ = send_and_wait(
+                    &ctx.cmd_tx,
+                    |tx| AppCommand::SetTab {
+                        tab: ActiveTab::Dap,
+                        reply: Some(tx),
+                    },
+                    5,
+                )
+                .await;
+            }
+            let vref = match params.get("vref").and_then(|v| v.as_str()).unwrap_or("3.3") {
+                "1.8" | "1v8" => v1::VrefLevel::Vref1v8,
+                "5.0" | "5" | "5v0" => v1::VrefLevel::Vref5v0,
+                _ => v1::VrefLevel::Vref3v3,
+            };
+            let cfg = v1::DapConfig {
+                enabled: params.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true),
+                swd_clock_hz: params
+                    .get("swd_clock_hz")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(1_000_000) as u32,
+                vref: vref as i32,
+                target_uart_bridge: params
+                    .get("target_uart_bridge")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true),
+            };
+            send_and_wait(
+                &ctx.cmd_tx,
+                |tx| AppCommand::DapConfigure {
+                    cfg,
+                    reply: Some(tx),
+                },
+                5,
+            )
+            .await
+        }
+
+        "app.dap_probe" => {
+            send_and_wait(&ctx.cmd_tx, |tx| AppCommand::DapProbe { reply: Some(tx) }, 5).await
+        }
+
+        "app.dap_reset" => {
+            let req = v1::DapResetRequest {
+                hold_in_reset: params
+                    .get("hold_in_reset")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                halt_after_reset: params
+                    .get("halt_after_reset")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+            };
+            send_and_wait(
+                &ctx.cmd_tx,
+                |tx| AppCommand::DapReset {
+                    req,
+                    reply: Some(tx),
+                },
+                5,
+            )
+            .await
+        }
+
+        "app.dap_flash" => {
+            let hex = params
+                .get("data_hex")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing 'data_hex'"))?;
+            if !hex.len().is_multiple_of(2) || hex.len() > 512 {
+                return Err(anyhow!("invalid data_hex length (must be even, <= 256 bytes)"));
+            }
+            let mut data = Vec::with_capacity(hex.len() / 2);
+            for i in (0..hex.len()).step_by(2) {
+                let byte = u8::from_str_radix(&hex[i..i + 2], 16)
+                    .map_err(|_| anyhow!("invalid hex byte at offset {i}"))?;
+                data.push(byte);
+            }
+            let req = v1::DapFlashRequest {
+                address: params
+                    .get("address")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0x0800_0000) as u32,
+                data,
+                erase_first: params
+                    .get("erase_first")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true),
+                verify: params
+                    .get("verify")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true),
+            };
+            send_and_wait(
+                &ctx.cmd_tx,
+                |tx| AppCommand::DapFlash {
+                    req,
                     reply: Some(tx),
                 },
                 5,

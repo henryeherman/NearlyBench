@@ -420,3 +420,53 @@ ZTEST(nb_hal_and_cli, test_bus_pirate_cli_commands_and_small_buffer_safety) {
   (void)nearlybench::bus_pirate::ExecuteLine("?", tiny, sizeof(tiny));
   zassert_equal(tiny[sizeof(tiny) - 1], '\0');
 }
+
+ZTEST(nb_hal_and_cli, test_cmsis_dap_probe_reset_flash_and_fault_detection) {
+  // Enable CMSIS-DAP mode on DIO0-2
+  nearlybench_v1_DapConfig dcfg = nearlybench_v1_DapConfig_init_zero;
+  dcfg.enabled = true;
+  dcfg.swd_clock_hz = 2000000;
+  dcfg.vref = nearlybench_v1_VrefLevel_VREF_3V3;
+  dcfg.target_uart_bridge = true;
+  nearlybench_v1_DapTargetInfo info{};
+  nearlybench::hal::DapConfigure(dcfg, &info);
+  zassert_true(info.enabled);
+  zassert_true(info.connected);
+  zassert_equal(info.dpidr, 0x2BA01477u);
+  zassert_equal(info.flash_size_kb, 128u);
+
+  // Reset & halt target
+  nearlybench_v1_DapResetRequest rreq = nearlybench_v1_DapResetRequest_init_zero;
+  rreq.halt_after_reset = true;
+  nearlybench::hal::DapResetTarget(rreq, &info);
+  zassert_true(info.halted);
+  zassert_false(info.in_reset);
+
+  // Flash chunk with CRC-32 verification
+  nearlybench_v1_DapFlashRequest freq = nearlybench_v1_DapFlashRequest_init_zero;
+  freq.address = 0x08000000u;
+  freq.erase_first = true;
+  freq.verify = true;
+  freq.data.size = 8;
+  for (uint8_t i = 0; i < 8; ++i) freq.data.bytes[i] = static_cast<uint8_t>(0xA0u + i);
+  nearlybench_v1_DapFlashResponse fresp{};
+  nearlybench::hal::DapFlashChunk(freq, &fresp);
+  zassert_true(fresp.ok);
+  zassert_equal(fresp.bytes_written, 8u);
+  zassert_not_equal(fresp.crc32, 0u);
+
+  // Inject damaged DIO PTC -> SWD probe must detect fault cleanly
+  nearlybench_sim_v1_FaultInjection bad_dio = nearlybench_sim_v1_FaultInjection_init_zero;
+  bad_dio.dio_damaged_ptc = true;
+  nearlybench_sim_v1_SimBenchState st{};
+  zassert_true(nearlybench::hal::SimInjectFault(bad_dio, &st));
+  nearlybench::hal::DapProbeTarget(&info);
+  zassert_false(info.connected);
+
+  // Restore clean state & disable CMSIS-DAP
+  nearlybench_sim_v1_FaultInjection clean = nearlybench_sim_v1_FaultInjection_init_zero;
+  zassert_true(nearlybench::hal::SimInjectFault(clean, &st));
+  dcfg.enabled = false;
+  nearlybench::hal::DapConfigure(dcfg, &info);
+  zassert_false(info.enabled);
+}

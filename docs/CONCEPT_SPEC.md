@@ -159,7 +159,8 @@ The system schema implements the following RPC services:
 
 1. **WebUSB Bulk Interface (Interface 0, Endpoints 0x01 OUT / 0x81 IN):** Primary pipe serving `pw_rpc` payloads, high-speed oscilloscope frames, and bidirectional control streams.  
 2. **USB CDC-ACM Class #1 (Interface 1 & 2):** Virtual serial device implementing the SUMP logic analyzer protocol for plug-and-play operation with desktop PulseView and sigrok.  
-3. **USB CDC-ACM #2 (Interface 3 & 4):** Standard VT100 interactive command-line interface for the integrated Bus Pirate peripheral emulator (UART, SPI, I2C, 1-Wire probing).
+3. **USB CDC-ACM #2 (Interface 3 & 4):** Standard VT100 interactive command-line interface for the integrated Bus Pirate peripheral emulator (UART, SPI, I2C, 1-Wire probing) — or Target UART bridge when CMSIS-DAP mode is active.
+4. **CMSIS-DAP v2 Bulk Interface (Interface 5, Endpoints 0x06 OUT / 0x86 IN, MSOSv2 WinUSB):** Native ARM CMSIS-DAP v2 debug probe over `DIO0–2` (`SWCLK`, `SWDIO`, `nRESET`) using Zephyr `subsys/dap` + `zephyr,swdp-gpio` (direction-controlled `SN74LVC4T245` on `DIO0–3`) for plug-and-play flashing/debugging with OpenOCD, `probe-rs`, `pyocd`, VS Code, and `west flash` across 1.5 kV galvanic isolation.
 
 ## **7\. Estimated At-Cost BOM Summary (Qty 25, JLCPCB PCBA)**
 
@@ -170,9 +171,9 @@ The bill of materials is structured to leverage components commonly stocked in t
 | **Isolated Power & USB Data** | HUSB238 PD sink, ISO1640 I2C isolator, ADuM3165 480 Mbps isolator + dedicated 24 MHz clock crystal/osc, 30W isolated DC-DC brick (+24V\_ISO, ~26W net), USBLC6-2SC6, SMBJ24CA | \$11.85 |
 | **Microcontroller & ADC** | NXP MCX N947VNL (HLQFP-100), AD9288BSTZ-40, 24 MHz MCU crystal, passives | \$8.30 |
 | **Bipolar & High-Power Stage (±10V, V\_PWR)** | TPS5430 inverter, TPS54302 buck, V\_PWR 3A buck stage, OPA2544 dual power op-amp, MCP4251, 3× INA219/INA226 | \$7.20 |
-| **AFE, AWG & Protected DIO** | OPA2350, LMH6643, 74HC4051 muxes, TXS0108E translator, BAT54S arrays, 0603 PTCs | \$4.80 |
+| **AFE, AWG & Protected DIO** | OPA2350, LMH6643, 74HC4051 muxes, SN74LVC4T245 (DIO 0–3 SWD/HS) + TXS0108E (DIO 4–7), BAT54S arrays, 0603 PTCs | \$5.20 |
 | **Connectors & Fabrication** | 4× PCB-mount BNCs, 5× 4 mm shrouded bananas, 2×6 box header, 100×80 mm 4L PCB \+ PCBA | \$6.80 |
-| **Total Estimated Cost per Unit** | *(Target production assembly with 30W isolated DC-DC, ADuM3165 24 MHz clock & V\_PWR; excludes external BNC probes/leads)* | **\$38.85** |
+| **Total Estimated Cost per Unit** | *(Target production assembly with 30W isolated DC-DC, ADuM3165 24 MHz clock, CMSIS-DAP translator & V\_PWR; excludes external BNC probes/leads)* | **\$39.25** |
 
 ## **8\. Next Steps & Bring-Up Roadmap (Dec 2026 – Feb 2027\)**
 

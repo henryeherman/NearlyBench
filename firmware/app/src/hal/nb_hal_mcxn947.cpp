@@ -388,6 +388,57 @@ void GetCalibration(nearlybench_v1_CalibrationData* cal) {
   k_mutex_unlock(&g_hw_lock);
 }
 
+namespace {
+bool g_hw_dap_enabled = false;
+uint32_t g_hw_dap_clock_hz = 1000000;
+nearlybench_v1_VrefLevel g_hw_dap_vref = nearlybench_v1_VrefLevel_VREF_3V3;
+bool g_hw_dap_uart_bridge = true;
+}  // namespace
+
+void DapConfigure(const nearlybench_v1_DapConfig& cfg,
+                  nearlybench_v1_DapTargetInfo* info) {
+  k_mutex_lock(&g_hw_lock, K_FOREVER);
+  g_hw_dap_enabled = cfg.enabled;
+  g_hw_dap_clock_hz = cfg.swd_clock_hz ? cfg.swd_clock_hz : 1000000u;
+  g_hw_dap_vref = cfg.vref;
+  g_hw_dap_uart_bridge = cfg.target_uart_bridge;
+  k_mutex_unlock(&g_hw_lock);
+  DapGetStatus(info);
+}
+
+void DapProbeTarget(nearlybench_v1_DapTargetInfo* info) {
+  DapGetStatus(info);
+}
+
+void DapResetTarget(const nearlybench_v1_DapResetRequest& /*req*/,
+                    nearlybench_v1_DapTargetInfo* info) {
+  DapGetStatus(info);
+}
+
+void DapFlashChunk(const nearlybench_v1_DapFlashRequest& /*req*/,
+                   nearlybench_v1_DapFlashResponse* resp) {
+  *resp = nearlybench_v1_DapFlashResponse_init_zero;
+  resp->ok = false;
+  std::strncpy(resp->message,
+               "Use USB IF5 CMSIS-DAP v2 (probe-rs/OpenOCD/pyOCD) on HW",
+               sizeof(resp->message) - 1);
+}
+
+void DapGetStatus(nearlybench_v1_DapTargetInfo* info) {
+  k_mutex_lock(&g_hw_lock, K_FOREVER);
+  *info = nearlybench_v1_DapTargetInfo_init_zero;
+  info->enabled = g_hw_dap_enabled;
+  info->swd_clock_hz = g_hw_dap_clock_hz;
+  info->vref = g_hw_dap_vref;
+  info->target_uart_bridge = g_hw_dap_uart_bridge;
+  std::strncpy(info->status_message,
+               g_hw_dap_enabled
+                   ? "CMSIS-DAP v2 USB Bulk IF5 ready (OpenOCD/probe-rs/pyOCD)"
+                   : "CMSIS-DAP idle (enable to route DIO0-2 to SWD)",
+               sizeof(info->status_message) - 1);
+  k_mutex_unlock(&g_hw_lock);
+}
+
 bool SimConfigureBench(const nearlybench_sim_v1_SimBenchConfig& /*cfg*/,
                        nearlybench_sim_v1_SimBenchState* /*state*/) {
   return false;

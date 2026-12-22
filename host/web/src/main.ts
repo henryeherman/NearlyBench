@@ -99,6 +99,15 @@ function updateStateFromSnapshot(snap: Record<string, unknown>): void {
       )
       .join("");
   }
+
+  const dap = snap.dap_status as
+    | { enabled?: boolean; connected?: boolean; dpidr?: number; target_name?: string; status_message?: string }
+    | undefined;
+  if (dap) {
+    $("dapStatus").textContent = dap.connected
+      ? `SWD: ${dap.target_name || "Target"} (DPIDR 0x${(dap.dpidr ?? 0).toString(16)})`
+      : `CMSIS-DAP: ${dap.status_message || (dap.enabled ? "Armed" : "Idle")}`;
+  }
 }
 
 async function pollOnce(): Promise<void> {
@@ -281,6 +290,45 @@ $("btnApplyDut").addEventListener("click", async () => {
     setStatus(`Virtual DUT switched to ${dut}`);
   } catch (err) {
     setStatus(`DUT switch error: ${(err as Error).message}`);
+  }
+});
+
+$("btnDapEnable").addEventListener("click", async () => {
+  if (!appClient) return setStatus("Connect first to enable CMSIS-DAP.");
+  try {
+    const info = await appClient.rpc<Record<string, unknown>>("app.dap_configure", {
+      enabled: true,
+      swd_clock_hz: 1_000_000,
+      vref: "3.3",
+      switch_tab: true,
+    });
+    updateStateFromSnapshot({ dap_status: info });
+    setStatus("CMSIS-DAP v2 SWD mode enabled.");
+  } catch (err) {
+    setStatus(`CMSIS-DAP error: ${(err as Error).message}`);
+  }
+});
+
+$("btnDapProbe").addEventListener("click", async () => {
+  if (!appClient) return setStatus("Connect first to probe SWD target.");
+  try {
+    const info = await appClient.rpc<Record<string, unknown>>("app.dap_probe", {});
+    updateStateFromSnapshot({ dap_status: info });
+  } catch (err) {
+    setStatus(`CMSIS-DAP probe error: ${(err as Error).message}`);
+  }
+});
+
+$("btnDapReset").addEventListener("click", async () => {
+  if (!appClient) return setStatus("Connect first to reset SWD target.");
+  try {
+    const info = await appClient.rpc<Record<string, unknown>>("app.dap_reset", {
+      hold_in_reset: false,
+      halt_after_reset: false,
+    });
+    updateStateFromSnapshot({ dap_status: info });
+  } catch (err) {
+    setStatus(`CMSIS-DAP reset error: ${(err as Error).message}`);
   }
 });
 

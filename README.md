@@ -11,7 +11,7 @@ An open-source, student-proof, at-cost (~$38.85 BOM @ Qty 25) USB test and measu
   - `V-`: 0V to -10V @ 300 mA (linear, foldback protected)
   - `V_PWR`: 0.8V to 18V @ up to 2.5A (**~24W–25W continuous**, dynamically capped to `min(PD_contract, 26W - rail_overhead)` by the 30W isolated DC-DC brick)
 - **Student-Proof DMM (V / Ω / Diode):** ±30V tolerant even in Ω mode via 220 Ω PTC + blocking diode.
-- **8-Channel Logic Analyzer & Bus Pirate (DIO 0–7):** 1.8V / 3.3V / 5.0V selectable `VREF_OUT`, SUMP protocol (PulseView / sigrok compatible), and VT100 interactive Bus Pirate CLI.
+- **8-Channel Logic Analyzer, Bus Pirate & CMSIS-DAP v2 Debug Probe (DIO 0–7):** 1.8V / 3.3V / 5.0V selectable `VREF_OUT`, SUMP protocol (PulseView / sigrok), VT100 Bus Pirate CLI, and a software-selectable **1.5 kV isolated CMSIS-DAP v2 SWD programmer/debugger** (`DIO0=SWCLK`, `DIO1=SWDIO`, `DIO2=nRESET`, `DIO3/4=Target UART`) compatible with OpenOCD, `probe-rs`, `pyocd`, VS Code, and built right into `nb-app` & `host/web/`.
 - **1.5 kV Galvanic Isolation:** ADuM3165 (480 Mbps USB + dedicated 24 MHz clock) + ISO1640 (HUSB238 PD I2C) + 30W isolated DC-DC brick (~26W net @ ~87% efficiency).
 - **Built-In Self-Test (BIST) & Self-Calibration:** 2.500V reference, 10.00 kΩ reference resistor, internal loopback mux (100 Hz–200 kHz DAC sweep + FlexPWM HF step/harmonic check), and CRC-32 NVS calibration storage.
 - **QEMU Dual Cortex-M33 Simulator:** Run real ARM Cortex-M33 Zephyr + Pigweed firmware in QEMU (`mps2-an521`) with a simulated analog/digital circuit plant before hardware arrives.

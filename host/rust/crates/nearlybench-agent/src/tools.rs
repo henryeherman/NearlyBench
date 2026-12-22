@@ -103,6 +103,35 @@ pub fn tool_definitions() -> Value {
             }
         },
         {
+            "name": "nb_dap_configure",
+            "description": "Enable or disable CMSIS-DAP v2 SWD debug probe mode on DIO0-2 (with VREF 1.8V/3.3V/5.0V and SWCLK frequency).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "enabled": { "type": "boolean", "default": true },
+                    "swd_clock_hz": { "type": "integer", "default": 1000000 },
+                    "vref": { "type": "string", "enum": ["1.8","3.3","5.0"], "default": "3.3" },
+                    "target_uart_bridge": { "type": "boolean", "default": true }
+                }
+            }
+        },
+        {
+            "name": "nb_dap_probe",
+            "description": "Probe the connected SWD target MCU via CMSIS-DAP and return DPIDR, core name, flash/SRAM sizes, and halt state.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "nb_dap_reset",
+            "description": "Reset, halt, or hold the connected SWD target MCU in nRESET.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "hold_in_reset": { "type": "boolean", "default": false },
+                    "halt_after_reset": { "type": "boolean", "default": false }
+                }
+            }
+        },
+        {
             "name": "nb_sim_configure_dut",
             "description": "Configure the QEMU virtual circuit plant DUT topology (loopback, rc_lowpass, rlc_resonator, morse_ir, diode_clipper, resistor_load) and component values.",
             "inputSchema": {
@@ -290,6 +319,40 @@ pub async fn dispatch_tool(
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| anyhow!("missing 'command'"))?;
             Ok(serde_json::to_value(client.bus_pirate_exec(cmd).await?)?)
+        }
+        "nb_dap_configure" => {
+            let vref = match args.get("vref").and_then(|v| v.as_str()).unwrap_or("3.3") {
+                "1.8" | "1v8" => v1::VrefLevel::Vref1v8,
+                "5.0" | "5" | "5v0" => v1::VrefLevel::Vref5v0,
+                _ => v1::VrefLevel::Vref3v3,
+            };
+            let cfg = v1::DapConfig {
+                enabled: args.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true),
+                swd_clock_hz: args
+                    .get("swd_clock_hz")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(1_000_000) as u32,
+                vref: vref as i32,
+                target_uart_bridge: args
+                    .get("target_uart_bridge")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true),
+            };
+            Ok(serde_json::to_value(client.dap_configure(&cfg).await?)?)
+        }
+        "nb_dap_probe" => Ok(serde_json::to_value(client.dap_probe_target().await?)?),
+        "nb_dap_reset" => {
+            let req = v1::DapResetRequest {
+                hold_in_reset: args
+                    .get("hold_in_reset")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                halt_after_reset: args
+                    .get("halt_after_reset")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+            };
+            Ok(serde_json::to_value(client.dap_reset_target(&req).await?)?)
         }
         "nb_sim_configure_dut" => {
             let dut = match args.get("dut").and_then(|v| v.as_str()).unwrap_or("rc_lowpass") {

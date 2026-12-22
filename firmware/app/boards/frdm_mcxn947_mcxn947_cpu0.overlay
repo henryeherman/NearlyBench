@@ -24,6 +24,17 @@
 		nb-awg0-dac = &dac0;
 		nb-awg1-dac = &dac2;
 	};
+
+	/* CMSIS-DAP v2 bit-banged SWD probe on Arduino header D2/D3/D4/D5 */
+	nb_swdp: dp0 {
+		compatible = "zephyr,swdp-gpio";
+		status = "okay";
+		clk-gpios = <&arduino_header 10 GPIO_ACTIVE_HIGH>;   /* D4 -> SWCLK */
+		noe-gpios = <&arduino_header 9 GPIO_ACTIVE_HIGH>;    /* D3 -> SWDIO DIR/OE */
+		dio-gpios = <&arduino_header 8 GPIO_PULL_UP>;        /* D2 -> SWDIO */
+		reset-gpios = <&arduino_header 11 GPIO_ACTIVE_LOW>;  /* D5 -> nRESET */
+		port-write-cycles = <2>;
+	};
 };
 
 &zephyr_udc0 {

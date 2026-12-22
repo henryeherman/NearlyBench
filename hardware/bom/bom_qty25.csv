@@ -17,7 +17,8 @@ Power Stage,Current/Power Monitors,INA219AIDCNR / INA226,3,1.35,High-side teleme
 AFE AWG DIO,Scope Input Buffer,OPA2350UA,1,1.40,Rail-to-rail high-speed buffer after 1M divider
 AFE AWG DIO,AWG Line Driver,LMH6643MA,1,1.10,50-ohm short-circuit safe output driver
 AFE AWG DIO,Analog Muxes (AFE),74HC4051D,2,0.40,AC/DC coupling and 1x/10x attenuation select
-AFE AWG DIO,Level Translator (DIO 0-7),TXS0108EPWR,1,0.45,1.8V/3.3V/5.0V selectable VREF_OUT
+AFE AWG DIO,Level Translator (DIO 0-3 SWD/High-Speed),SN74LVC4T245PWR,1,0.40,1.65V-5.5V direction-controlled (PIO3_16 SWDIO_DIR) for clean 4-10 MHz CMSIS-DAP SWD & SPI
+AFE AWG DIO,Level Translator (DIO 4-7 General/I2C),TXS0108EPWR,1,0.45,1.8V/3.3V/5.0V auto-direction translator for DIO 4-7 & Bus Pirate I2C/UART
 AFE AWG DIO,Student-Proof Protection,BAT54S + 0603-220R-PTC,1,1.45,Input clamps and resettable polyfuses
 BIST & Self-Cal,Precision 2.500V Reference,REF3025AIDBZR,1,0.60,0.1% golden voltage standard
 BIST & Self-Cal,Internal Calibration Mux,TMUX1108 / 74HC4053,1,0.35,Routes GND/2.5V/AWG/PSU into CH1/CH2/DMM

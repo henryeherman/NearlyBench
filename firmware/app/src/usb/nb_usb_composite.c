@@ -21,6 +21,10 @@
 #include <zephyr/usb/msos_desc.h>
 #include <zephyr/usb/usbd.h>
 
+#if IS_ENABLED(CONFIG_DAP_BACKEND_USB)
+#include <zephyr/dap/dap_link.h>
+#endif
+
 LOG_MODULE_REGISTER(nb_usb, LOG_LEVEL_INF);
 
 /* Placeholder Open-Source / Development VID:PID (replace with pid.codes VID:PID before release) */
@@ -456,9 +460,26 @@ static const char *const nb_usbd_blocklist[] = {
 	NULL,
 };
 
+#if IS_ENABLED(CONFIG_DAP_BACKEND_USB)
+DAP_LINK_CONTEXT_DEFINE(nb_dap_ctx, DEVICE_DT_GET_ONE(zephyr_swdp_gpio));
+#endif
+
 int nb_usb_composite_init(void)
 {
 	int err;
+
+#if IS_ENABLED(CONFIG_DAP_BACKEND_USB)
+	err = dap_link_init(&nb_dap_ctx);
+	if (err) {
+		LOG_ERR("dap_link_init failed (%d)", err);
+		return err;
+	}
+	err = dap_link_backend_usb_init(&nb_dap_ctx);
+	if (err) {
+		LOG_ERR("dap_link_backend_usb_init failed (%d)", err);
+		return err;
+	}
+#endif
 
 	err = usbd_add_descriptor(&nb_usbd, &nb_lang);
 	if (err) return err;
@@ -519,7 +540,7 @@ int nb_usb_composite_init(void)
 		}
 	}
 
-	LOG_INF("NearlyBench USB-next composite ready (WebUSB Bulk + 2x CDC-ACM)");
+	LOG_INF("NearlyBench USB-next composite ready (WebUSB Bulk + 2x CDC-ACM + CMSIS-DAP v2)");
 	return 0;
 }
 

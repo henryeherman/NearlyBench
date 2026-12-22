@@ -315,6 +315,37 @@ class NearlyBenchIntegrationTests(unittest.TestCase):
         ch1 = morse_cap["ch1_volts"]
         self.assertGreater(max(ch1) - min(ch1), 2.5, "Expected 3.3V IR Morse pulse swing on CH1")
 
+    def test_10_cmsis_dap_probe_reset_and_flash(self) -> None:
+        # Enable CMSIS-DAP mode and switch GUI tab to CMSIS-DAP Probe
+        info = self.rpc.call("app.dap_configure", {
+            "enabled": True, "swd_clock_hz": 2_000_000, "vref": "3.3", "switch_tab": True,
+        })
+        self.assertTrue(info["enabled"])
+        state = self.rpc.call("app.get_state")
+        self.assertEqual(state["active_tab"], "dap")
+
+        if not self.is_hil:
+            probed = self.rpc.call("app.dap_probe", {})
+            self.assertTrue(probed["connected"])
+            self.assertEqual(probed["dpidr"], 0x2BA01477)
+
+            halted = self.rpc.call("app.dap_reset", {"halt_after_reset": True})
+            self.assertTrue(halted["halted"])
+
+            flashed = self.rpc.call("app.dap_flash", {
+                "address": 0x08000000,
+                "data_hex": "0020002009010008deadbeef",
+                "erase_first": True,
+                "verify": True,
+            })
+            self.assertTrue(flashed["ok"])
+            self.assertEqual(flashed["bytes_written"], 12)
+            self.assertNotEqual(flashed["crc32"], 0)
+
+        # Cleanly disable CMSIS-DAP returning DIO0-7 to Logic/Bus Pirate mode
+        off = self.rpc.call("app.dap_configure", {"enabled": False})
+        self.assertFalse(off["enabled"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

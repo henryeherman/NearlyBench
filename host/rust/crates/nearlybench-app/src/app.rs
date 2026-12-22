@@ -81,6 +81,13 @@ pub struct NearlyBenchApp {
     last_bist: Option<v1::SelfTestReport>,
     last_cal: Option<v1::CalibrationData>,
 
+    // CMSIS-DAP v2 Target Programmer / Debugger
+    dap_enabled: bool,
+    dap_clock_hz: u32,
+    dap_vref: v1::VrefLevel,
+    dap_uart_bridge: bool,
+    last_dap: Option<v1::DapTargetInfo>,
+
     // QEMU Virtual Bench & Fault Injection
     sim_dut: sim_v1::VirtualDutType,
     sim_r_ohms: f32,
@@ -187,6 +194,12 @@ impl NearlyBenchApp {
             bp_log: vec!["Type '?' or click a preset below to run Bus Pirate commands.".into()],
             last_bist: None,
             last_cal: None,
+
+            dap_enabled: false,
+            dap_clock_hz: 1_000_000,
+            dap_vref: v1::VrefLevel::Vref3v3,
+            dap_uart_bridge: true,
+            last_dap: None,
 
             sim_dut: sim_v1::VirtualDutType::DutRcLowpass,
             sim_r_ohms: 1000.0,
@@ -336,6 +349,15 @@ impl NearlyBenchApp {
                         self.status_line = "Bode sweep complete".to_string();
                     }
                 }
+                AppEvent::DapStatus(info) => {
+                    self.dap_enabled = info.enabled;
+                    self.dap_clock_hz = info.swd_clock_hz.max(100_000);
+                    if let Ok(v) = v1::VrefLevel::try_from(info.vref) {
+                        self.dap_vref = v;
+                    }
+                    self.dap_uart_bridge = info.target_uart_bridge;
+                    self.last_dap = Some(info);
+                }
                 AppEvent::SimState(st) => {
                     if let Some(cfg) = st.config {
                         self.sim_dut = sim_v1::VirtualDutType::try_from(cfg.dut)
@@ -420,6 +442,142 @@ impl NearlyBenchApp {
                 clear_faults,
             },
             reply: None,
+        });
+    }
+
+    fn send_dap_config(&self) {
+        let _ = self.cmd_tx.send(AppCommand::DapConfigure {
+            cfg: v1::DapConfig {
+                enabled: self.dap_enabled,
+                swd_clock_hz: self.dap_clock_hz,
+                vref: self.dap_vref as i32,
+                target_uart_bridge: self.dap_uart_bridge,
+            },
+            reply: None,
+        });
+    }
+
+    fn ui_dap_tab(&mut self, ui: &mut egui::Ui) {
+        ui.heading("CMSIS-DAP v2 Target Programmer & Debugger (1.5 kV Isolated SWD)");
+        ui.label("Reuses DIO0–4 on the front 2×6 header (SN74LVC4T245 direction-controlled 1.8V/3.3V/5.0V): DIO0=SWCLK, DIO1=SWDIO, DIO2=nRESET, DIO3/4=Target UART.");
+        ui.add_space(6.0);
+
+        ui.columns(2, |cols| {
+            cols[0].group(|ui| {
+                ui.heading("Probe Configuration");
+                let mut chg = ui
+                    .checkbox(&mut self.dap_enabled, "Enable CMSIS-DAP SWD Mode (claims DIO0–2)")
+                    .changed();
+                ui.horizontal(|ui| {
+                    ui.label("SWCLK Speed:");
+                    for &hz in &[500_000u32, 1_000_000, 2_000_000, 4_000_000] {
+                        let lbl = if hz >= 1_000_000 {
+                            format!("{} MHz", hz / 1_000_000)
+                        } else {
+                            format!("{} kHz", hz / 1_000)
+                        };
+                        if ui.selectable_value(&mut self.dap_clock_hz, hz, lbl).clicked() {
+                            chg = true;
+                        }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Target VREF_OUT:");
+                    if ui.selectable_value(&mut self.dap_vref, v1::VrefLevel::Vref1v8, "1.8V").clicked() {
+                        chg = true;
+                    }
+                    if ui.selectable_value(&mut self.dap_vref, v1::VrefLevel::Vref3v3, "3.3V").clicked() {
+                        chg = true;
+                    }
+                    if ui.selectable_value(&mut self.dap_vref, v1::VrefLevel::Vref5v0, "5.0V").clicked() {
+                        chg = true;
+                    }
+                });
+                chg |= ui
+                    .checkbox(&mut self.dap_uart_bridge, "Bridge Target UART (DIO3/4 -> CDC-ACM #2)")
+                    .changed();
+                if chg {
+                    self.send_dap_config();
+                }
+
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Probe Target (SWD)").clicked() {
+                        let _ = self.cmd_tx.send(AppCommand::DapProbe { reply: None });
+                    }
+                    if ui.button("Reset & Run").clicked() {
+                        let _ = self.cmd_tx.send(AppCommand::DapReset {
+                            req: v1::DapResetRequest {
+                                hold_in_reset: false,
+                                halt_after_reset: false,
+                            },
+                            reply: None,
+                        });
+                    }
+                    if ui.button("Reset & Halt").clicked() {
+                        let _ = self.cmd_tx.send(AppCommand::DapReset {
+                            req: v1::DapResetRequest {
+                                hold_in_reset: false,
+                                halt_after_reset: true,
+                            },
+                            reply: None,
+                        });
+                    }
+                    if ui.button("Flash Verify Test Chunk").clicked() {
+                        let _ = self.cmd_tx.send(AppCommand::DapFlash {
+                            req: v1::DapFlashRequest {
+                                address: 0x0800_0000,
+                                data: vec![0x00, 0x20, 0x00, 0x20, 0x09, 0x01, 0x00, 0x08],
+                                erase_first: true,
+                                verify: true,
+                            },
+                            reply: None,
+                        });
+                    }
+                });
+            });
+
+            cols[1].group(|ui| {
+                ui.heading("Connected Target Status");
+                if let Some(info) = &self.last_dap {
+                    let badge = if info.connected {
+                        RichText::new("● TARGET CONNECTED").color(Color32::LIGHT_GREEN)
+                    } else if info.enabled {
+                        RichText::new("● PROBE ARMED (NO TARGET)").color(Color32::YELLOW)
+                    } else {
+                        RichText::new("● IDLE (LOGIC / BUS PIRATE MODE)").color(Color32::GRAY)
+                    };
+                    ui.label(badge);
+                    ui.label(format!("Status: {}", info.status_message));
+                    if info.connected {
+                        ui.separator();
+                        ui.label(format!("Target MCU: {}", info.target_name));
+                        ui.label(format!("SW-DP DPIDR: {:#010x}", info.dpidr));
+                        ui.label(format!(
+                            "Memory: {} KB Flash / {} KB SRAM",
+                            info.flash_size_kb, info.sram_size_kb
+                        ));
+                        ui.label(format!(
+                            "Core State: {}",
+                            if info.in_reset {
+                                "HELD IN nRESET"
+                            } else if info.halted {
+                                "HALTED"
+                            } else {
+                                "RUNNING"
+                            }
+                        ));
+                        if info.last_flash_bytes > 0 {
+                            ui.label(format!(
+                                "Last Flash: {} bytes (CRC-32 {:#010x})",
+                                info.last_flash_bytes, info.last_flash_crc32
+                            ));
+                        }
+                    }
+                } else {
+                    ui.label("Enable CMSIS-DAP and click Probe Target (or connect OpenOCD / probe-rs / pyOCD via USB Interface 5).");
+                }
+            });
         });
     }
 
@@ -1165,6 +1323,7 @@ impl eframe::App for NearlyBenchApp {
                 ui.selectable_value(&mut self.active_tab, ActiveTab::Awg, "AWG (Gen 1/2)");
                 ui.selectable_value(&mut self.active_tab, ActiveTab::PowerDmm, "Power & DMM");
                 ui.selectable_value(&mut self.active_tab, ActiveTab::BusPirateBist, "Bus Pirate & BIST");
+                ui.selectable_value(&mut self.active_tab, ActiveTab::Dap, "CMSIS-DAP Probe");
                 if self.connected_info.as_ref().map(|i| i.is_simulator).unwrap_or(true) {
                     ui.selectable_value(&mut self.active_tab, ActiveTab::SimBench, "QEMU Virtual Bench");
                 }
@@ -1198,6 +1357,7 @@ impl eframe::App for NearlyBenchApp {
                 ActiveTab::Awg => self.ui_awg_tab(ui),
                 ActiveTab::PowerDmm => self.ui_power_dmm_tab(ui),
                 ActiveTab::BusPirateBist => self.ui_bp_bist_tab(ui),
+                ActiveTab::Dap => self.ui_dap_tab(ui),
                 ActiveTab::SimBench => self.ui_sim_tab(ui),
             }
         });

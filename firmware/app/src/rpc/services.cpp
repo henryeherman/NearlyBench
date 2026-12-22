@@ -207,6 +207,40 @@ class SimBenchServiceImpl final
   }
 };
 
+class DapServiceImpl final
+    : public nearlybench::v1::pw_rpc::nanopb::DapService::Service<DapServiceImpl> {
+ public:
+  pw::Status Configure(const nearlybench_v1_DapConfig& req,
+                       nearlybench_v1_DapTargetInfo& resp) {
+    hal::DapConfigure(req, &resp);
+    return pw::OkStatus();
+  }
+
+  pw::Status ProbeTarget(const nearlybench_v1_Empty& /*req*/,
+                         nearlybench_v1_DapTargetInfo& resp) {
+    hal::DapProbeTarget(&resp);
+    return pw::OkStatus();
+  }
+
+  pw::Status ResetTarget(const nearlybench_v1_DapResetRequest& req,
+                         nearlybench_v1_DapTargetInfo& resp) {
+    hal::DapResetTarget(req, &resp);
+    return pw::OkStatus();
+  }
+
+  pw::Status FlashChunk(const nearlybench_v1_DapFlashRequest& req,
+                        nearlybench_v1_DapFlashResponse& resp) {
+    hal::DapFlashChunk(req, &resp);
+    return pw::OkStatus();
+  }
+
+  pw::Status GetStatus(const nearlybench_v1_Empty& /*req*/,
+                       nearlybench_v1_DapTargetInfo& resp) {
+    hal::DapGetStatus(&resp);
+    return pw::OkStatus();
+  }
+};
+
 SystemServiceImpl g_system_service;
 ScopeServiceImpl g_scope_service;
 AwgServiceImpl g_awg_service;
@@ -214,6 +248,7 @@ PowerSupplyServiceImpl g_psu_service;
 DmmServiceImpl g_dmm_service;
 BusPirateServiceImpl g_bp_service;
 CalibrationServiceImpl g_cal_service;
+DapServiceImpl g_dap_service;
 SimBenchServiceImpl g_sim_service;
 
 }  // namespace
@@ -221,7 +256,7 @@ SimBenchServiceImpl g_sim_service;
 void RegisterAllServices(pw::rpc::Server& server) {
   server.RegisterService(g_system_service, g_scope_service, g_awg_service,
                          g_psu_service, g_dmm_service, g_bp_service,
-                         g_cal_service, g_sim_service);
+                         g_cal_service, g_dap_service, g_sim_service);
 }
 
 }  // namespace nearlybench::rpc

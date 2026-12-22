@@ -24,12 +24,12 @@ Auditing the initial draft pin table against NXP's `MCXN947VNL-pinctrl.h` reveal
 
 | Subsystem | Peripheral | Pin Count | Verified `MCXN947VNL` Signals / Pins | Notes / Pre-Layout Guardrail |
 | --- | --- | --- | --- | --- |
-| **High-Speed USB** | `USB1` HS PHY | 2 (+1) | Dedicated `USB1_DP`, `USB1_DM` (+ optional `PIO4_15` `USB1_VBUS_DIG`) | ADuM3165 Side-2 90 Ω diff pair + dedicated 24 MHz clock crystal/oscillator on BOM |
+| **High-Speed USB** | `USB1` HS PHY | 2 (+1) | Dedicated `USB1_DP`, `USB1_DM` (+ optional `PIO4_15` `USB1_VBUS_DIG`) | ADuM3165 Side-2 90 Ω diff pair + 24 MHz clock; Composite IF0 WebUSB + IF1-4 2× CDC-ACM + **IF5 CMSIS-DAP v2 Bulk** (6/7 EP pairs) |
 | **Dual Scope ADC (AD9288)** | `FLEXIO0` / SmartDMA + `CTIMER1` | 17 | `PIO0_16..PIO0_23` (`FLEXIO0_D0..D7`), `PIO2_0..PIO2_7` (`FLEXIO0_D8..D15`), `PIO1_2` (`CT1_MAT0` 40 MHz clock) | 16-bit parallel bus; Burst Mode ≤ 40 MSPS SRAM, Stream Mode ≤ 15 MSPS USB-HS |
 | **AWG Outputs** | `DAC0`, `DAC1` (12-bit) | 2 | `PIO4_2` (`DAC0_OUT`), `PIO4_3` (`DAC1_OUT`) | Internal 12-bit DACs (100 Hz – 200 kHz sine); LMH6643 50 Ω drivers |
 | **BIST HF Step / Harmonic + Aux DAC** | `FlexPWM0` / `DAC2` | 2 | `PIO3_0` (`PWM0_A0`), `PIO4_6` (`DAC2_OUT`, 14-bit optional) | `PWM0_A0` feeds cal mux for HF AC flatness step/harmonic BIST (no external DDS) |
 | **Analog Trigger Comparator** | `LPCMP0` | 2 | `PIO1_3` (`CMP0_IN1`), `PIO1_4` (`CMP0_IN2`) | Hardware analog edge trigger; avoids `CMP0_IN4N/5N` on `DAC0/1` |
-| **Digital I/O (DIO 0–7)** | `GPIO3` / `FC6`–`FC8` | 8 | `PIO3_6`, `PIO3_7`, `PIO3_8`, `PIO3_9`, `PIO3_10`, `PIO3_11`, `PIO3_14`, `PIO3_15` | Through TXS0108E + 220 Ω 0603 PTC + BAT54S; retains HW I2C/SPI/UART (`FC6`/`FC7`/`FC8`) |
+| **Digital I/O (DIO 0–7) & CMSIS-DAP SWD** | `GPIO3` / `zephyr,swdp-gpio` / `FC6`–`FC8` | 9 | `PIO3_6` (`DIO0`/`SWCLK`), `PIO3_7` (`DIO1`/`SWDIO`), `PIO3_8` (`DIO2`/`nRESET`), `PIO3_9` (`DIO3`/Target RX), `PIO3_10` (`DIO4`/Target TX), `PIO3_11`, `PIO3_14`, `PIO3_15`, plus `PIO3_16` (`SWDIO_DIR` / `noe-gpios`) | `DIO0–3` via direction-controlled `SN74LVC4T245` (1.65V–5.5V, clean 4–10 MHz SWD turnaround) + `DIO4–7` via `TXS0108E`, all protected by 220 Ω 0603 PTC + BAT54S |
 | **AFE Gain & Coupling** | `GPIO1` | 6 | `PIO1_12`, `PIO1_13`, `PIO1_14`, `PIO1_15`, `PIO1_30`, `PIO1_31` | 74HC4051 muxes for CH1/CH2 AC/DC & 1x/10x attenuation |
 | **Telemetry & PD Control** | `LPI2C2` (`FC2`) | 2 | `PIO4_0` (`FC2_P0` SDA), `PIO4_1` (`FC2_P1` SCL) | HUSB238 (`0x08` via ISO1640) + 3× INA219/INA226 (`0x40`, `0x41`, `0x44`) |
 | **PSU Setpoints** | `LPSPI4` (`FC4`) | 4 | `PIO1_8`..`PIO1_11` (`FC4_P0..P3` SCK/MOSI/MISO/CS) | MCP4251 dual digipot + V_PWR buck setpoint steering |
@@ -37,7 +37,7 @@ Auditing the initial draft pin table against NXP's `MCXN947VNL-pinctrl.h` reveal
 | **BIST Calibration Mux & Load** | `GPIO4` | 3 | `PIO4_4`, `PIO4_5`, `PIO4_7` | Controls 74HC4053/TMUX1108 + 100 Ω test load N-FET |
 | **Clocks & SWD Debug** | `XTAL`, `SWD` | 5 | Dedicated `EXTAL`/`XTAL` (24 MHz), `PIO0_0` (`SWDIO`), `PIO0_1` (`SWCLK`), `PIO0_2` (`SWO`) | 24 MHz fundamental crystal + 10-pin Cortex SWD header |
 
-*(52 total signal pins allocated out of 78 bonded PIO + dedicated USB/XTAL pins on `MCXN947VNL`, leaving >25 spare GPIOs for LEDs, VREF_OUT switch, and revision straps.)*
+*(53 total signal pins allocated out of 78 bonded PIO + dedicated USB/XTAL pins on `MCXN947VNL`, leaving 25 spare GPIOs for LEDs, VREF_OUT switch, and revision straps.)*
 
 ---
 

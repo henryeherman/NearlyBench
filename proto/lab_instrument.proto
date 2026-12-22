@@ -325,6 +325,53 @@ message CalibrationData {
 }
 
 // ============================================================================
+// CMSIS-DAP v2 Target Programmer / Debugger (SWD on DIO0-2 + VREF_OUT)
+// ============================================================================
+
+message DapConfig {
+  bool enabled = 1;               // Switch DIO0-2 into CMSIS-DAP SWD mode
+  uint32 swd_clock_hz = 2;        // Requested SWCLK frequency (e.g. 1000000 Hz)
+  VrefLevel vref = 3;             // Target I/O reference (1.8V / 3.3V / 5.0V)
+  bool target_uart_bridge = 4;    // Route DIO3/DIO4 target UART to CDC-ACM #2
+}
+
+message DapTargetInfo {
+  bool enabled = 1;
+  bool connected = 2;             // True when target SWD DPIDR responded
+  uint32 dpidr = 3;               // ARM SW-DP IDCODE (e.g. 0x2BA01477)
+  string target_name = 4;         // Identified MCU / Core description
+  uint32 flash_size_kb = 5;
+  uint32 sram_size_kb = 6;
+  uint32 swd_clock_hz = 7;
+  VrefLevel vref = 8;
+  bool target_uart_bridge = 9;
+  bool halted = 10;
+  bool in_reset = 11;
+  uint32 last_flash_bytes = 12;
+  uint32 last_flash_crc32 = 13;
+  string status_message = 14;
+}
+
+message DapResetRequest {
+  bool hold_in_reset = 1;         // Assert nRESET continuously (or release)
+  bool halt_after_reset = 2;      // Halt target Cortex-M core at reset vector
+}
+
+message DapFlashRequest {
+  uint32 address = 1;             // Target flash start address (e.g. 0x08000000)
+  bytes data = 2;                 // Up to 256 bytes per RPC chunk
+  bool erase_first = 3;
+  bool verify = 4;
+}
+
+message DapFlashResponse {
+  bool ok = 1;
+  uint32 bytes_written = 2;
+  uint32 crc32 = 3;               // IEEE CRC-32 of verified flash chunk
+  string message = 4;
+}
+
+// ============================================================================
 // Pigweed RPC Services
 // ============================================================================
 
@@ -365,4 +412,12 @@ service CalibrationService {
   rpc RunSelfTest(Empty) returns (SelfTestReport);
   rpc RunSelfCalibration(Empty) returns (CalibrationData);
   rpc GetCalibration(Empty) returns (CalibrationData);
+}
+
+service DapService {
+  rpc Configure(DapConfig) returns (DapTargetInfo);
+  rpc ProbeTarget(Empty) returns (DapTargetInfo);
+  rpc ResetTarget(DapResetRequest) returns (DapTargetInfo);
+  rpc FlashChunk(DapFlashRequest) returns (DapFlashResponse);
+  rpc GetStatus(Empty) returns (DapTargetInfo);
 }

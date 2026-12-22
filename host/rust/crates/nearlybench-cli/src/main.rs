@@ -168,6 +168,19 @@ enum Cmd {
         #[arg(long)]
         dio_ptc: bool,
     },
+    /// Control CMSIS-DAP v2 SWD Target Programmer (enable/disable, probe, reset, flash)
+    Dap {
+        /// Action: status | enable | disable | probe | reset | halt | flash
+        #[arg(default_value = "status")]
+        action: String,
+        #[arg(long, default_value_t = 1_000_000)]
+        clock_hz: u32,
+        #[arg(long, default_value = "3.3")]
+        vref: String,
+        /// Optional hex payload (<=256 bytes) for `flash` action
+        #[arg(long, default_value = "0020002009010008")]
+        data_hex: String,
+    },
 }
 
 #[tokio::main]
@@ -450,6 +463,58 @@ async fn main() -> Result<()> {
                 })
                 .await?;
             println!("{}", serde_json::to_string_pretty(&st)?);
+        }
+        Cmd::Dap {
+            action,
+            clock_hz,
+            vref,
+            data_hex,
+        } => {
+            let vref_lvl = match vref.as_str() {
+                "1.8" | "1v8" => v1::VrefLevel::Vref1v8,
+                "5.0" | "5" | "5v0" => v1::VrefLevel::Vref5v0,
+                _ => v1::VrefLevel::Vref3v3,
+            };
+            match action.as_str() {
+                "status" => println!("{}", serde_json::to_string_pretty(&client.dap_get_status().await?)?),
+                "enable" | "disable" => {
+                    let info = client
+                        .dap_configure(&v1::DapConfig {
+                            enabled: action == "enable",
+                            swd_clock_hz: clock_hz,
+                            vref: vref_lvl as i32,
+                            target_uart_bridge: true,
+                        })
+                        .await?;
+                    println!("{}", serde_json::to_string_pretty(&info)?);
+                }
+                "probe" => println!("{}", serde_json::to_string_pretty(&client.dap_probe_target().await?)?),
+                "reset" | "halt" => {
+                    let info = client
+                        .dap_reset_target(&v1::DapResetRequest {
+                            hold_in_reset: false,
+                            halt_after_reset: action == "halt",
+                        })
+                        .await?;
+                    println!("{}", serde_json::to_string_pretty(&info)?);
+                }
+                "flash" => {
+                    let mut bytes = Vec::new();
+                    for i in (0..data_hex.len()).step_by(2) {
+                        bytes.push(u8::from_str_radix(&data_hex[i..i + 2], 16)?);
+                    }
+                    let resp = client
+                        .dap_flash_chunk(&v1::DapFlashRequest {
+                            address: 0x0800_0000,
+                            data: bytes,
+                            erase_first: true,
+                            verify: true,
+                        })
+                        .await?;
+                    println!("{}", serde_json::to_string_pretty(&resp)?);
+                }
+                other => return Err(anyhow!("unknown dap action '{other}'")),
+            }
         }
         Cmd::App { .. } | Cmd::Sump { .. } | Cmd::Bp { raw_tcp: true, .. } => unreachable!(),
     }

@@ -19,6 +19,7 @@ pub enum ActiveTab {
     Awg,
     PowerDmm,
     BusPirateBist,
+    Dap,
     SimBench,
 }
 
@@ -30,6 +31,7 @@ impl ActiveTab {
             "awg" | "gen" | "generator" => Some(Self::Awg),
             "power_dmm" | "power" | "psu" | "dmm" => Some(Self::PowerDmm),
             "bus_pirate_bist" | "bus_pirate" | "bp" | "bist" | "cal" => Some(Self::BusPirateBist),
+            "dap" | "cmsis_dap" | "swd" | "probe" | "programmer" => Some(Self::Dap),
             "sim_bench" | "sim" | "virtual_bench" | "dut" => Some(Self::SimBench),
             _ => None,
         }
@@ -97,6 +99,7 @@ pub struct LiveAppSnapshot {
     pub last_bist: Option<v1::SelfTestReport>,
     pub last_cal: Option<v1::CalibrationData>,
     pub bp_recent_log: Vec<String>,
+    pub dap_status: Option<v1::DapTargetInfo>,
     pub sim_state: Option<sim_v1::SimBenchState>,
     pub teaching_banner: Option<TeachingBanner>,
     pub remote_activity: Vec<String>,
@@ -151,6 +154,7 @@ impl LiveAppSnapshot {
             last_bist: None,
             last_cal: None,
             bp_recent_log: Vec::new(),
+            dap_status: None,
             sim_state: None,
             teaching_banner: None,
             remote_activity: Vec::new(),

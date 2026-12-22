@@ -903,6 +903,158 @@ void GetCalibration(nearlybench_v1_CalibrationData* cal) {
   k_mutex_unlock(&g_sim_lock);
 }
 
+// ---- Virtual CMSIS-DAP v2 Target Probe (QEMU / native_sim) ----
+
+namespace {
+
+struct SimDapState {
+  bool enabled = false;
+  bool connected = false;
+  uint32_t swd_clock_hz = 1000000;
+  nearlybench_v1_VrefLevel vref = nearlybench_v1_VrefLevel_VREF_3V3;
+  bool target_uart_bridge = true;
+  bool halted = false;
+  bool in_reset = false;
+  uint32_t last_flash_bytes = 0;
+  uint32_t last_flash_crc32 = 0;
+  char status_message[64] = "CMSIS-DAP idle (DIO0-7 in Logic/Bus Pirate mode)";
+};
+
+SimDapState g_sim_dap;
+
+void PopulateDapInfoLocked(nearlybench_v1_DapTargetInfo* out) {
+  *out = nearlybench_v1_DapTargetInfo_init_zero;
+  out->enabled = g_sim_dap.enabled;
+  out->connected = g_sim_dap.connected;
+  out->swd_clock_hz = g_sim_dap.swd_clock_hz;
+  out->vref = g_sim_dap.vref;
+  out->target_uart_bridge = g_sim_dap.target_uart_bridge;
+  out->halted = g_sim_dap.halted;
+  out->in_reset = g_sim_dap.in_reset;
+  out->last_flash_bytes = g_sim_dap.last_flash_bytes;
+  out->last_flash_crc32 = g_sim_dap.last_flash_crc32;
+  if (g_sim_dap.connected) {
+    out->dpidr = 0x2BA01477u;  // Standard ARM Cortex-M4 SW-DP IDCODE
+    std::strncpy(out->target_name, "STM32G431CB (Virtual Cortex-M4)",
+                 sizeof(out->target_name) - 1);
+    out->flash_size_kb = 128;
+    out->sram_size_kb = 32;
+  }
+  std::strncpy(out->status_message, g_sim_dap.status_message,
+               sizeof(out->status_message) - 1);
+}
+
+}  // namespace
+
+void DapConfigure(const nearlybench_v1_DapConfig& cfg,
+                  nearlybench_v1_DapTargetInfo* info) {
+  k_mutex_lock(&g_sim_lock, K_FOREVER);
+  g_sim_dap.enabled = cfg.enabled;
+  g_sim_dap.swd_clock_hz =
+      std::clamp(cfg.swd_clock_hz ? cfg.swd_clock_hz : 1000000u, 100000u, 10000000u);
+  g_sim_dap.vref = cfg.vref;
+  g_sim_dap.target_uart_bridge = cfg.target_uart_bridge;
+  g_sim.dio_cfg.vref = cfg.vref;
+  if (!cfg.enabled) {
+    g_sim_dap.connected = false;
+    g_sim_dap.halted = false;
+    g_sim_dap.in_reset = false;
+    std::strncpy(g_sim_dap.status_message,
+                 "CMSIS-DAP disabled (DIO0-7 returned to Logic/BP)",
+                 sizeof(g_sim_dap.status_message) - 1);
+  } else if (g_sim.faults.dio_damaged_ptc) {
+    g_sim_dap.connected = false;
+    std::strncpy(g_sim_dap.status_message,
+                 "SWD fault: open DIO PTC polyfuse detected",
+                 sizeof(g_sim_dap.status_message) - 1);
+  } else {
+    g_sim_dap.connected = true;
+    std::strncpy(g_sim_dap.status_message,
+                 "CMSIS-DAP v2 active (SWD connected @ virtual target)",
+                 sizeof(g_sim_dap.status_message) - 1);
+  }
+  PopulateDapInfoLocked(info);
+  k_mutex_unlock(&g_sim_lock);
+}
+
+void DapProbeTarget(nearlybench_v1_DapTargetInfo* info) {
+  k_mutex_lock(&g_sim_lock, K_FOREVER);
+  if (!g_sim_dap.enabled) {
+    g_sim_dap.connected = false;
+    std::strncpy(g_sim_dap.status_message,
+                 "Enable CMSIS-DAP mode before probing SWD target",
+                 sizeof(g_sim_dap.status_message) - 1);
+  } else if (g_sim.faults.dio_damaged_ptc) {
+    g_sim_dap.connected = false;
+    std::strncpy(g_sim_dap.status_message,
+                 "SWD no ACK: DIO PTC polyfuse fault",
+                 sizeof(g_sim_dap.status_message) - 1);
+  } else {
+    g_sim_dap.connected = true;
+    std::strncpy(g_sim_dap.status_message,
+                 "SWD DPIDR 0x2BA01477 detected (Cortex-M4)",
+                 sizeof(g_sim_dap.status_message) - 1);
+  }
+  PopulateDapInfoLocked(info);
+  k_mutex_unlock(&g_sim_lock);
+}
+
+void DapResetTarget(const nearlybench_v1_DapResetRequest& req,
+                    nearlybench_v1_DapTargetInfo* info) {
+  k_mutex_lock(&g_sim_lock, K_FOREVER);
+  if (!g_sim_dap.enabled || !g_sim_dap.connected) {
+    std::strncpy(g_sim_dap.status_message,
+                 "Target not connected; probe first",
+                 sizeof(g_sim_dap.status_message) - 1);
+  } else {
+    g_sim_dap.in_reset = req.hold_in_reset;
+    g_sim_dap.halted = !req.hold_in_reset && req.halt_after_reset;
+    if (req.hold_in_reset) {
+      std::strncpy(g_sim_dap.status_message, "Target held in nRESET",
+                   sizeof(g_sim_dap.status_message) - 1);
+    } else if (req.halt_after_reset) {
+      std::strncpy(g_sim_dap.status_message, "Target reset & halted at vector",
+                   sizeof(g_sim_dap.status_message) - 1);
+    } else {
+      std::strncpy(g_sim_dap.status_message, "Target reset & running",
+                   sizeof(g_sim_dap.status_message) - 1);
+    }
+  }
+  PopulateDapInfoLocked(info);
+  k_mutex_unlock(&g_sim_lock);
+}
+
+void DapFlashChunk(const nearlybench_v1_DapFlashRequest& req,
+                   nearlybench_v1_DapFlashResponse* resp) {
+  k_mutex_lock(&g_sim_lock, K_FOREVER);
+  *resp = nearlybench_v1_DapFlashResponse_init_zero;
+  if (!g_sim_dap.enabled || !g_sim_dap.connected) {
+    resp->ok = false;
+    std::strncpy(resp->message, "CMSIS-DAP not connected to target",
+                 sizeof(resp->message) - 1);
+  } else if (req.data.size == 0) {
+    resp->ok = false;
+    std::strncpy(resp->message, "Empty flash chunk", sizeof(resp->message) - 1);
+  } else {
+    uint32_t crc = crc32_ieee(req.data.bytes, req.data.size);
+    g_sim_dap.last_flash_bytes = req.data.size;
+    g_sim_dap.last_flash_crc32 = crc;
+    resp->ok = true;
+    resp->bytes_written = req.data.size;
+    resp->crc32 = crc;
+    std::strncpy(resp->message,
+                 req.verify ? "Programmed & CRC-32 verified" : "Programmed",
+                 sizeof(resp->message) - 1);
+  }
+  k_mutex_unlock(&g_sim_lock);
+}
+
+void DapGetStatus(nearlybench_v1_DapTargetInfo* info) {
+  k_mutex_lock(&g_sim_lock, K_FOREVER);
+  PopulateDapInfoLocked(info);
+  k_mutex_unlock(&g_sim_lock);
+}
+
 bool SimConfigureBench(const nearlybench_sim_v1_SimBenchConfig& cfg,
                        nearlybench_sim_v1_SimBenchState* state) {
   k_mutex_lock(&g_sim_lock, K_FOREVER);

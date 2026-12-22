@@ -310,6 +310,33 @@ impl NearlyBenchClient {
         .await
     }
 
+    // ---- DapService (CMSIS-DAP v2 Target Programmer / Debugger) ----
+
+    pub async fn dap_configure(&self, cfg: &v1::DapConfig) -> Result<v1::DapTargetInfo> {
+        self.call_unary("nearlybench.v1.DapService", "Configure", cfg)
+            .await
+    }
+
+    pub async fn dap_probe_target(&self) -> Result<v1::DapTargetInfo> {
+        self.call_unary("nearlybench.v1.DapService", "ProbeTarget", &v1::Empty {})
+            .await
+    }
+
+    pub async fn dap_reset_target(&self, req: &v1::DapResetRequest) -> Result<v1::DapTargetInfo> {
+        self.call_unary("nearlybench.v1.DapService", "ResetTarget", req)
+            .await
+    }
+
+    pub async fn dap_flash_chunk(&self, req: &v1::DapFlashRequest) -> Result<v1::DapFlashResponse> {
+        self.call_unary("nearlybench.v1.DapService", "FlashChunk", req)
+            .await
+    }
+
+    pub async fn dap_get_status(&self) -> Result<v1::DapTargetInfo> {
+        self.call_unary("nearlybench.v1.DapService", "GetStatus", &v1::Empty {})
+            .await
+    }
+
     // ---- SimBenchService (QEMU / native_sim only) ----
 
     pub async fn sim_configure_bench(
