@@ -1,0 +1,170 @@
+# Getting Started & Full Recreation Guide
+
+This guide walks through recreating the entire **NearlyBench** build, QEMU Cortex-M33 simulator, firmware, and Rust CLI / AI-Agent stack from a fresh clone on any Linux (or WSL2 / macOS) machine with Docker.
+
+---
+
+## 1. Prerequisites
+
+Only three host tools are required — **no local Zephyr SDK, ARM cross-compiler, QEMU, Rust, or `protoc` installation is needed**:
+
+- **Git**
+- **GNU Make**
+- **Docker** (daemon running; user in `docker` group or running with `sudo`)
+- ~4–5 GB free disk space for the Docker image, Zephyr/Pigweed modules, and Cargo cache
+
+Verify Docker works:
+
+```bash
+docker version
+```
+
+---
+
+## 2. One-Command Recreation From a Fresh Clone
+
+```bash
+git clone <your-repo-url> NearlyBench
+cd NearlyBench
+
+# Builds the Docker image, fetches Zephyr v4.4.0 + Pigweed, builds QEMU & FRDM-MCXN947
+# firmware, builds & unit-tests the Rust workspace, and runs the 7-stage QEMU E2E suite:
+make setup
+```
+
+Or run each stage individually:
+
+```bash
+# 1. Build reproducible toolchain container (~2-3 min first time; cached afterwards)
+make docker-build
+
+# 2. Fetch Zephyr v4.4.0 + narrow HAL/Nanopb modules + Pigweed (~2-3 min first time)
+make west-init
+
+# 3. Build QEMU Cortex-M33 firmware, FRDM-MCXN947 firmware, and Rust host workspace
+make all
+
+# 4. Run Rust unit tests (HDLC framing, Pigweed RPC hashing, FFT peak detector)
+make rust-test
+
+# 5. Run the automated 7-stage end-to-end verification against live QEMU firmware
+make verify-e2e
+```
+
+### Expected Verification Output
+
+`make verify-e2e` boots the real ARM Cortex-M33 Zephyr + Pigweed ELF inside QEMU (`mps2-an521`) and verifies:
+
+1. QEMU boot + Pigweed `pw_rpc` over `pw_hdlc` + AI-Agent HTTP API health check.
+2. `SystemService` (`GetDeviceInfo`, `Ping`) and `CalibrationService` (all 8 Section 9 BIST checks + CRC-32 self-calibration).
+3. Virtual RC low-pass filter physics ($R = 1\text{ k}\Omega, C = 100\text{ nF}, f_c \approx 1.59\text{ kHz}$): CH2 attenuation at 500 Hz (~3.79 Vpp) vs 5 kHz (~1.19 Vpp).
+4. Programmable PSU rails (`V+`, `V-`, `V_PWR`), short-circuit foldback breaker trip, ±30V DMM PTC polyfuse trip, BIST failure detection, and soft-toggle recovery.
+5. SUMP logic analyzer on QEMU UART2 (`:4442`): responds `"1ALS"`, metadata, and 8-channel capture samples.
+6. Bus Pirate CLI via both `BusPirateService` RPC and raw VT100 TCP on QEMU UART3 (`:4443`).
+7. AI-Agent HTTP JSON API (`:8080`) and MCP JSON-RPC stdio server (`nb-agent --mcp`).
+
+---
+
+## 3. Running the Interactive QEMU Simulator
+
+### Terminal 1 — Start QEMU + Multi-Client Bridge + HTTP API
+
+```bash
+make sim-up
+```
+
+This starts `qemu-system-arm -M mps2-an521 -cpu cortex-m33` and exposes:
+
+| Port | Interface | Protocol / Purpose |
+| --- | --- | --- |
+| `4440` | QEMU `UART0` | Zephyr console / boot logs |
+| `4441` | `nb-sim` Mux → `UART1` | Multi-client Pigweed `pw_rpc` over `pw_hdlc` |
+| `4442` | QEMU `UART2` | SUMP / OpenBench Logic Sniffer (PulseView / sigrok) |
+| `4443` | QEMU `UART3` | Bus Pirate interactive VT100 CLI |
+| `8080` | `nb-sim` HTTP | AI-Agent REST/JSON API (`/api/v1/tools`) |
+
+### Terminal 2 — Control the Virtual Bench via CLI (`nb`)
+
+```bash
+# Query device info & run 8-check Built-In Self-Test
+make nb ARGS="info"
+make nb ARGS="bist"
+
+# Select virtual RC low-pass filter (1 kOhm, 100 nF) and drive 1 kHz 4 Vpp sine on AWG1
+make nb ARGS="sim-dut rc_lowpass --r-ohms 1000 --c-farads 1e-7"
+make nb ARGS="awg --ch 0 --wave sine --freq 1000 --vpp 4.0"
+
+# Capture oscilloscope frame with hardware stats + top FFT peaks
+make nb ARGS="scope --rate 100000 --samples 256 --fft"
+
+# Enable programmable power supplies (+5V, -5V, +12V V_PWR)
+make nb ARGS="psu --vplus 5.0 --vminus -5.0 --vpwr 12.0"
+
+# Inject a student short on V+ and verify foldback protection, then recover
+make nb ARGS="sim-fault --short-vplus"
+make nb ARGS="psu"
+make nb ARGS="sim-fault"
+make nb ARGS="psu --vplus 5.0 --clear-faults"
+
+# Probe SUMP logic analyzer (UART2) and Bus Pirate (UART3)
+make nb ARGS="sump --samples 64"
+make nb ARGS='bp "m i2c"'
+make nb ARGS='bp "[0x08 r:2]"'
+```
+
+### Connect PulseView / sigrok to QEMU SUMP (`:4442`)
+
+Bridge TCP `:4442` to a local virtual serial port with `socat`, then select **OpenBench Logic Sniffer & SUMP compatibles (ols)** in PulseView:
+
+```bash
+socat PTY,link=/tmp/nb-sump,raw,echo=0 TCP:127.0.0.1:4442
+# In PulseView: Connect to Device -> ols -> Serial Port /tmp/nb-sump @ 115200
+```
+
+### Connect to the Interactive Bus Pirate VT100 CLI (`:4443`)
+
+```bash
+nc 127.0.0.1 4443
+# Try typing: ?, i, v, m i2c, [0x08 r:2], vref 1.8
+```
+
+---
+
+## 4. Connecting an AI Agent (HTTP API or MCP)
+
+### Option A: HTTP JSON API (already running with `make sim-up`)
+
+```bash
+# Discover all available tools & JSON schemas
+curl -s http://127.0.0.1:8080/api/v1/tools | python3 -m json.tool
+
+# Capture a scope frame with stats & FFT peaks
+curl -s -X POST http://127.0.0.1:8080/api/v1/scope/capture \
+  -H 'Content-Type: application/json' \
+  -d '{"sample_rate_hz": 100000, "num_samples": 256}' | python3 -m json.tool
+```
+
+### Option B: Model Context Protocol (MCP over stdio)
+
+Start `make sim-up`, then point any MCP-compatible AI client at:
+
+```bash
+make mcp
+# or directly inside Docker / native binary:
+# host/rust/target/debug/nb-agent --rpc 127.0.0.1:4441 --mcp
+```
+
+Exposed MCP tools:
+`nb_get_device_info`, `nb_configure_awg`, `nb_capture_scope`, `nb_set_power_rails`, `nb_get_power_telemetry`, `nb_measure_dmm`, `nb_run_bist`, `nb_run_self_calibration`, `nb_bus_pirate`, `nb_sim_configure_dut`, `nb_sim_inject_fault`.
+
+---
+
+## 5. Troubleshooting & Clean Rebuilds
+
+| Issue | Fix |
+| --- | --- |
+| Clean firmware & Rust build artifacts | `make clean` |
+| Force fresh Docker image rebuild (no cache) | `docker build --no-cache -t nearlybench-dev:latest -f docker/Dockerfile .` |
+| Re-sync Zephyr + Pigweed modules | `rm -rf firmware/.west firmware/zephyr firmware/modules firmware/deps && make west-init` |
+| Reset Cargo crate cache volume | `docker volume rm nearlybench-cargo-cache && make docker-build` |
+| Open an interactive shell inside the build container | `make shell` |

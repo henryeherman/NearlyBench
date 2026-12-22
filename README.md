@@ -10,44 +10,54 @@ An open-source, student-proof, at-cost (~$38.50 BOM) USB test and measurement in
   - `V+`: 0V to +10V @ 300 mA (linear, foldback protected)
   - `V-`: 0V to -10V @ 300 mA (linear, foldback protected)
   - `V_PWR`: 0.8V to 18V @ up to 2.5A (dynamically power-budgeted to negotiated USB-C PD + 30W isolated DC-DC brick)
-- **Student-Proof DMM (V / Ω / Diode):** ±30V tolerant even in Ω mode via PTC + blocking diode.
+- **Student-Proof DMM (V / Ω / Diode):** ±30V tolerant even in Ω mode via 220 Ω PTC + blocking diode.
 - **8-Channel Logic Analyzer & Bus Pirate (DIO 0–7):** 1.8V / 3.3V / 5.0V selectable `VREF_OUT`, SUMP protocol (PulseView / sigrok compatible), and VT100 interactive Bus Pirate CLI.
 - **1.5 kV Galvanic Isolation:** ADuM3165 (480 Mbps USB) + ISO1640 (HUSB238 PD I2C) + 30W isolated DC-DC brick.
-- **Built-In Self-Test (BIST) & Self-Calibration:** 2.500V reference, 10.00 kΩ reference resistor, internal loopback mux, and NVS flash calibration storage.
-- **QEMU Dual Cortex-M33 Simulator:** Run real ARM Cortex-M33 Zephyr + Pigweed firmware in QEMU with a simulated analog/digital circuit plant before hardware arrives.
-- **Rust Host SDK, CLI & AI Agent API:** Scriptable CLI, WebSocket/PTY simulator bridge, HTTP JSON API, and Model Context Protocol (MCP) server for AI-assisted lab experiments.
+- **Built-In Self-Test (BIST) & Self-Calibration:** 2.500V reference, 10.00 kΩ reference resistor, internal loopback mux, and CRC-32 calibration storage.
+- **QEMU Dual Cortex-M33 Simulator:** Run real ARM Cortex-M33 Zephyr + Pigweed firmware in QEMU (`mps2-an521`) with a simulated analog/digital circuit plant before hardware arrives.
+- **Rust Host SDK, CLI & AI Agent API:** Scriptable `nb` CLI, multi-client QEMU bridge (`nb-sim`), HTTP JSON API, and Model Context Protocol (`nb-agent --mcp`) server.
 
-## Quick Start (Docker)
+## Quick Start (Docker Only — Zero Local Tooling)
 
-All firmware, QEMU simulator, and Rust host builds run inside a reproducible Docker image:
+Only `git`, `make`, and `docker` are needed on your machine:
 
 ```bash
-# 1. Build the Docker toolchain image (Zephyr SDK, QEMU, Rust, protoc)
-make docker-build
+# Full one-command setup, build, unit tests, and 7-stage live QEMU E2E verification
+make setup
 
-# 2. Fetch Zephyr + Pigweed west workspace (cached in Docker volume / local dir)
-make west-init
-
-# 3. Build Cortex-M33 QEMU firmware + compile-check FRDM-MCXN947 + build Rust workspace
-make all
-
-# 4. Run end-to-end automated verification against live QEMU firmware
-make verify-e2e
-
-# 5. Launch interactive QEMU simulator + Rust bridge (RPC, SUMP, Bus Pirate, AI Agent HTTP/MCP)
+# Launch interactive QEMU simulator + AI-Agent HTTP API (http://localhost:8080/api/v1/tools)
 make sim-up
+
+# In a second terminal, control the simulated instrument:
+make nb ARGS="info"
+make nb ARGS="bist"
+make nb ARGS="scope --rate 100000 --samples 256 --fft"
 ```
+
+See [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) for the complete step-by-step recreation guide, PulseView SUMP bridge, Bus Pirate terminal, and MCP AI-agent setup.
+
+## Documentation
+
+| Document | Contents |
+| --- | --- |
+| [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) | Zero-to-running Docker recreation, CLI examples, PulseView/Bus Pirate, HTTP & MCP AI API |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | HAL boundary, QEMU multi-UART mapping, virtual circuit plant, and Pigweed wire compatibility |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Protobuf codegen flow, adding RPCs/DUTs, and FRDM-MCXN947 hardware bring-up plan |
+| [docs/CONCEPT_SPEC.md](docs/CONCEPT_SPEC.md) | Full hardware, protection, power, pinout, BOM, and BIST engineering specification |
+| [docs/PINOUT_MCXN947.md](docs/PINOUT_MCXN947.md) | MCX N947VDF HLQFP-100 pin allocation and pre-layout verification checklist |
+| [hardware/README.md](hardware/README.md) | PCB layout guardrails and [Qty 25 BOM CSV](hardware/bom/bom_qty25.csv) |
 
 ## Repository Structure
 
 | Path | Description |
 | --- | --- |
 | `proto/` | Protobuf service schemas (`lab_instrument.proto`, `sim_bench.proto`) + Nanopb `.options` |
-| `firmware/` | Zephyr RTOS + Pigweed (`pw_rpc`, `pw_hdlc`) firmware, HAL (`sim` & `mcxn947`), SUMP, Bus Pirate |
+| `firmware/` | Zephyr 4.4 + Pigweed (`pw_rpc`, `pw_hdlc`) firmware, HAL (`sim` & `mcxn947`), SUMP, Bus Pirate |
 | `host/rust/` | Rust workspace (`nearlybench-proto`, `nearlybench-core`, `nearlybench-sim`, `nearlybench-cli`, `nearlybench-agent`) |
 | `docker/` | Reproducible Docker build & simulation environment |
 | `hardware/` | BOM, MCX N947 pinout matrix, KiCad workspace & PCB layout rules |
-| `docs/` | Concept spec, architecture, and bring-up documentation |
+| `scripts/` | Docker runner helper and automated 7-stage E2E verification suite |
+| `docs/` | Recreation, architecture, developer, and hardware specifications |
 
 ## Licensing
 
