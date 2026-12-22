@@ -159,6 +159,13 @@ impl HdlcDecoder {
 mod tests {
     use super::*;
 
+    fn hex_to_bytes(s: &str) -> Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
     #[test]
     fn roundtrip_with_escapes() {
         let payload = vec![0x01, 0x7E, 0x7D, 0x00, 0xFF, 0x7E];
@@ -170,5 +177,60 @@ mod tests {
         assert_eq!(frame.address, DEFAULT_RPC_ADDRESS);
         assert_eq!(frame.control, UI_CONTROL);
         assert_eq!(frame.data, payload);
+    }
+
+    #[test]
+    fn handles_byte_by_byte_streaming_garbage_prefix_and_back_to_back_flags() {
+        let p1 = vec![0xDE, 0xAD, 0x7E, 0x7D, 0xBE, 0xEF];
+        let p2 = vec![0x00, 0x11, 0x22, 0x33];
+        let mut wire = vec![0x55, 0xAA, 0x12, 0x7E, 0x7E];
+        wire.extend(encode_ui_frame(DEFAULT_RPC_ADDRESS, &p1));
+        wire.push(0x7E);
+        wire.extend(encode_ui_frame(16385, &p2)); // multi-byte extended address
+
+        let mut dec = HdlcDecoder::new();
+        let mut decoded = Vec::new();
+        for &b in &wire {
+            decoded.extend(dec.process_bytes(&[b]));
+        }
+        assert_eq!(decoded.len(), 2);
+        let f1 = decoded[0].as_ref().unwrap();
+        let f2 = decoded[1].as_ref().unwrap();
+        assert_eq!(f1.address, DEFAULT_RPC_ADDRESS);
+        assert_eq!(f1.data, p1);
+        assert_eq!(f2.address, 16385);
+        assert_eq!(f2.data, p2);
+    }
+
+    #[test]
+    fn rejects_bad_crc_and_short_frames() {
+        let mut encoded = encode_ui_frame(DEFAULT_RPC_ADDRESS, &[1, 2, 3, 4]);
+        let len = encoded.len();
+        encoded[len - 3] ^= 0xFF;
+
+        let mut dec = HdlcDecoder::new();
+        let res = dec.process_bytes(&encoded);
+        assert_eq!(res.len(), 1);
+        assert!(matches!(res[0], Err(HdlcError::BadCrc { .. })));
+
+        // Too-short frame between flags
+        let short = dec.process_bytes(&[FLAG, 0x01, 0x02, FLAG]);
+        assert_eq!(short.len(), 1);
+        assert!(matches!(short[0], Err(HdlcError::TooShort)));
+    }
+
+    #[test]
+    fn matches_cross_language_golden_wire_vectors() {
+        let payload = hex_to_bytes("017e7d00ff7e");
+        let encoded = encode_ui_frame(DEFAULT_RPC_ADDRESS, &payload);
+        let expected_hex = "7ea503017d5e7d5d00ff7d5e1f7815867e";
+        assert_eq!(
+            encoded,
+            hex_to_bytes(expected_hex),
+            "Rust HDLC frame must match tests/fixtures/pw_wire_vectors.json byte-for-byte"
+        );
+        let mut dec = HdlcDecoder::new();
+        let f = dec.process_bytes(&encoded).pop().unwrap().unwrap();
+        assert_eq!(f.data, payload);
     }
 }

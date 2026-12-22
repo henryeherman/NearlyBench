@@ -1,0 +1,18 @@
+{
+  "rpc_hashes": [
+    { "name": "", "hash": 0 },
+    { "name": "a", "hash": 6363104 },
+    { "name": "nearlybench.v1.SystemService", "hash": 821707362 },
+    { "name": "Ping", "hash": 2248956694 },
+    { "name": "nearlybench.v1.ScopeService", "hash": 111657274 },
+    { "name": "CaptureFrame", "hash": 25319155 }
+  ],
+  "hdlc_frames": [
+    {
+      "name": "rpc_escapes",
+      "address": 82,
+      "payload_hex": "017e7d00ff7e",
+      "frame_hex": "7ea503017d5e7d5d00ff7d5e1f7815867e"
+    }
+  ]
+}

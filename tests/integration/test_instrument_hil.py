@@ -271,6 +271,50 @@ class NearlyBenchIntegrationTests(unittest.TestCase):
         self.assertGreaterEqual(len(cap["ch1_volts"]), 16)
         self.assertGreaterEqual(len(cap["ch2_volts"]), 16)
 
+    def test_09_ac_coupling_morse_dut_pd_caps_and_error_paths(self) -> None:
+        # Error path verification (must fail cleanly with JSON-RPC error, not crash)
+        with self.assertRaises(RuntimeError):
+            self.rpc.call("app.nonexistent_method", {})
+        with self.assertRaises(RuntimeError):
+            self.rpc.call("app.set_tab", {"tab": "invalid_tab"})
+        with self.assertRaises(RuntimeError):
+            self.rpc.call("app.set_awg", {"waveform": "not_a_waveform"})
+
+        if self.is_hil:
+            return
+
+        # Verify 15W PD charger caps V_PWR budget <= 15W while 65W charger caps at 26W brick limit
+        self.rpc.call("app.sim_configure_dut", {"dut": "loopback", "usb_pd_wattage_w": 15})
+        psu15 = self.rpc.call("app.set_psu", {"v_pwr_enabled": True, "v_pwr_v": 5.0})
+        self.assertLessEqual(psu15["usb_pd"]["effective_vpwr_budget_mw"], 15_000)
+
+        self.rpc.call("app.sim_configure_dut", {"dut": "loopback", "usb_pd_wattage_w": 65})
+        psu65 = self.rpc.call("app.set_psu", {"v_pwr_enabled": True, "v_pwr_v": 12.0})
+        self.assertLessEqual(psu65["usb_pd"]["effective_vpwr_budget_mw"], 26_000)
+
+        # AC coupling on CH2 strips +2.0V DC offset while DC coupling on CH1 preserves it
+        self.rpc.call("app.set_awg", {
+            "channel": 0, "enabled": True, "waveform": "sine",
+            "frequency_hz": 1000.0, "amplitude_vpp": 2.0, "offset_v": 2.0,
+        })
+        self.rpc.call("app.configure_scope", {
+            "sample_rate_hz": 100_000, "record_length": 256,
+            "ch1_ac": False, "ch2_ac": True,
+        })
+        cap = self.rpc.call("app.capture_scope", {"include_samples": True})
+        self.assertGreater(cap["ch1_stats"]["vmean_v"], 1.4)
+        self.assertLess(abs(cap["ch2_stats"]["vmean_v"]), 0.4)
+
+        # IR Morse DUT produces clean 3.3V pulsed baseband envelope on CH1
+        self.rpc.call("app.configure_scope", {
+            "sample_rate_hz": 1_000, "record_length": 256,
+            "ch1_ac": False, "ch2_ac": False,
+        })
+        self.rpc.call("app.sim_configure_dut", {"dut": "morse_ir", "morse_text": "CQ NEARLYBENCH"})
+        morse_cap = self.rpc.call("app.capture_scope", {"include_samples": True})
+        ch1 = morse_cap["ch1_volts"]
+        self.assertGreater(max(ch1) - min(ch1), 2.5, "Expected 3.3V IR Morse pulse swing on CH1")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

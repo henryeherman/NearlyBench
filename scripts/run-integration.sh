@@ -32,5 +32,8 @@ done
 echo "=== Running Integration / HIL Test Suite ==="
 NB_APP_URL="http://127.0.0.1:8090" python3 /workspace/tests/integration/test_instrument_hil.py
 
+echo "=== Running Live Streaming RPC & Multi-Client HDLC Mux Stress Tests ==="
+(cd /workspace/host/rust && NB_RPC_ADDR="127.0.0.1:4441" cargo test -p nearlybench-core --test live_qemu_rpc)
+
 echo "=== Running EOL Manufacturing Acceptance Test ==="
 python3 /workspace/tests/eol_acceptance.py --url http://127.0.0.1:8090 --out-dir /tmp

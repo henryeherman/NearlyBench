@@ -2,6 +2,7 @@
 build/
 build-*/
 firmware/build*/
+firmware/flash.bin
 firmware/.west/
 firmware/deps/
 firmware/zephyr/
@@ -12,9 +13,10 @@ firmware/tools/
 # Rust
 host/rust/target/
 
-# Web (future)
+# Web
 host/web/node_modules/
 host/web/dist/
+host/web/coverage/
 
 # Python / OS / IDE
 __pycache__/

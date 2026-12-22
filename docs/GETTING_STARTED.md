@@ -45,8 +45,11 @@ make west-init
 # 3. Build QEMU Cortex-M33 firmware, FRDM-MCXN947 firmware, Rust workspace, and WebGL UI
 make all
 
-# 4. Run ALL test suites (Rust unit, Web UI unit, 9-stage QEMU E2E, 8-test Integration/HIL + EOL)
+# 4. Run ALL test suites (Firmware ztest ASan+UBSan, Clippy, Rust unit, Web unit, 9-stage QEMU E2E, Integration/HIL + streaming RPCs + EOL)
 make test
+
+# 5. Generate code coverage reports (Web V8 + Firmware native_sim gcov/lcov)
+make coverage
 ```
 
 ### Expected Verification Output

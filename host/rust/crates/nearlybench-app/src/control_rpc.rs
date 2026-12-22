@@ -686,3 +686,71 @@ pub fn build_control_router(ctx: ControlCtx) -> Router {
         .layer(middleware::from_fn(cors_middleware))
         .with_state(ctx)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::LiveAppSnapshot;
+    use std::collections::HashSet;
+    use std::sync::mpsc;
+
+    #[test]
+    fn method_catalog_has_unique_entries_and_active_tab_parses() {
+        let cat = method_catalog();
+        let arr = cat.as_array().unwrap();
+        assert!(arr.len() >= 14);
+        let mut seen = HashSet::new();
+        for entry in arr {
+            let name = entry["name"].as_str().unwrap();
+            assert!(name.starts_with("app."));
+            assert!(seen.insert(name.to_string()), "duplicate method {name}");
+        }
+        assert_eq!(ActiveTab::from_str_name("scope"), Some(ActiveTab::Scope));
+        assert_eq!(ActiveTab::from_str_name("bode_plotter"), Some(ActiveTab::Bode));
+        assert_eq!(ActiveTab::from_str_name("bus_pirate_bist"), Some(ActiveTab::BusPirateBist));
+        assert_eq!(ActiveTab::from_str_name("not_a_tab"), None);
+    }
+
+    #[tokio::test]
+    async fn control_router_handles_cors_state_and_unknown_rpc_error() {
+        use nearlybench_core::AppRpcClient;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let (cmd_tx, _cmd_rx) = mpsc::channel();
+        let shared = SharedState::new(LiveAppSnapshot::initial("127.0.0.1:4441".to_string()));
+        let app = build_control_router(ControlCtx { shared, cmd_tx });
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        // Raw OPTIONS preflight check (zero extra HTTP dev-deps)
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        stream
+            .write_all(
+                format!("OPTIONS /rpc HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n")
+                    .as_bytes(),
+            )
+            .await
+            .unwrap();
+        let mut resp_bytes = Vec::new();
+        stream.read_to_end(&mut resp_bytes).await.unwrap();
+        let resp_str = String::from_utf8_lossy(&resp_bytes);
+        assert!(resp_str.contains("204 No Content"), "unexpected: {resp_str}");
+        assert!(
+            resp_str
+                .to_ascii_lowercase()
+                .contains("access-control-allow-origin: *"),
+            "missing CORS header: {resp_str}"
+        );
+
+        let rpc = AppRpcClient::new(&format!("http://{addr}"));
+        let state = rpc.call("app.get_state", json!({})).await.unwrap();
+        assert_eq!(state["rpc_addr"], "127.0.0.1:4441");
+
+        let err = rpc.call("app.does_not_exist", json!({})).await.unwrap_err();
+        assert!(err.to_string().contains("Method not found"));
+    }
+}

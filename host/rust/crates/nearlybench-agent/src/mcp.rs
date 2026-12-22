@@ -209,3 +209,69 @@ pub async fn run_mcp_with_backend(backend: McpBackend) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn tool_schemas_are_unique_and_well_formed() {
+        let direct = tool_definitions();
+        let arr = direct.as_array().expect("tool_definitions must be an array");
+        assert!(arr.len() >= 10);
+        let mut names = HashSet::new();
+        for t in arr {
+            let name = t["name"].as_str().expect("tool name");
+            assert!(!name.is_empty());
+            assert!(t["description"].as_str().map(|s| !s.is_empty()).unwrap_or(false));
+            assert_eq!(t["inputSchema"]["type"].as_str(), Some("object"));
+            assert!(names.insert(name.to_string()), "duplicate tool {name}");
+        }
+
+        let app_tools = app_mode_tools();
+        let app_arr = app_tools.as_array().expect("app_mode_tools must be an array");
+        assert_eq!(app_arr.len(), arr.len() + 4);
+        let mut app_names = HashSet::new();
+        for t in app_arr {
+            let name = t["name"].as_str().unwrap();
+            assert!(app_names.insert(name.to_string()), "duplicate app tool {name}");
+        }
+        assert!(app_names.contains("nb_app_get_state"));
+        assert!(app_names.contains("nb_app_set_teaching_banner"));
+    }
+
+    #[tokio::test]
+    async fn dispatch_via_app_routes_rpc_and_rejects_unknown_tools() {
+        use axum::{routing::post, Json, Router};
+
+        let mock = Router::new().route(
+            "/rpc",
+            post(|Json(req): Json<Value>| async move {
+                let method = req["method"].as_str().unwrap_or("");
+                Json(json!({
+                    "jsonrpc": "2.0",
+                    "id": req["id"],
+                    "result": { "echo_method": method, "echo_params": req["params"] }
+                }))
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, mock).await;
+        });
+
+        let client = AppRpcClient::new(&format!("http://{addr}"));
+        let res = dispatch_via_app(&client, "nb_app_set_tab", &json!({ "tab": "bode" }))
+            .await
+            .unwrap();
+        assert_eq!(res["echo_method"], "app.set_tab");
+        assert_eq!(res["echo_params"]["tab"], "bode");
+
+        let err = dispatch_via_app(&client, "nb_nonexistent_tool", &json!({}))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("unknown tool"));
+    }
+}

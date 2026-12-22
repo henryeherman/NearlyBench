@@ -25,9 +25,13 @@ mod tests {
 
     #[test]
     fn hash_matches_pigweed_known_vectors() {
-        // Known upstream Pigweed test vectors from pw_rpc/internal/hash_test.cc
+        // Known upstream Pigweed test vectors + shared tests/fixtures/pw_wire_vectors.json
         assert_eq!(pw_rpc_hash(""), 0);
         // 1 + 65599 * 'a'(97) = 6,363,104 = 0x006117E0
         assert_eq!(pw_rpc_hash("a"), 0x006117E0);
+        assert_eq!(pw_rpc_hash("nearlybench.v1.SystemService"), 821_707_362);
+        assert_eq!(pw_rpc_hash("Ping"), 2_248_956_694);
+        assert_eq!(pw_rpc_hash("nearlybench.v1.ScopeService"), 111_657_274);
+        assert_eq!(pw_rpc_hash("CaptureFrame"), 25_319_155);
     }
 }

@@ -1,0 +1,422 @@
+// Copyright 2026 NearlyBench Contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Zephyr ztest suite running on native_sim/native/64 with ASan + UBSan:
+//   - HUSB238 USB-C PD sink I2C driver (emulated register map & PDO negotiation)
+//   - INA219 high-side V/I/P monitor I2C driver (signed shunt + bus voltage math)
+//   - MCP4251 dual SPI digipot driver (9-bit wiper framing & bounds clamping)
+//   - Zephyr NVS CalibrationData persistence & CRC-32 corruption rejection
+//   - Virtual circuit plant HAL safety, 30W isolated brick power-budgeting,
+//     foldback breakers, DMM PTC trip, BIST, AWG arbitrary LUT, AC coupling
+//   - Bus Pirate CLI command parser & buffer-truncation safety
+
+#include <zephyr/device.h>
+#include <zephyr/drivers/flash.h>
+#include <zephyr/drivers/i2c.h>
+#include <zephyr/drivers/spi.h>
+#include <zephyr/storage/flash_map.h>
+#include <zephyr/ztest.h>
+
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+
+#include "bus_pirate/bp_cli.h"
+#include "hal/drivers/husb238_pd.h"
+#include "hal/drivers/ina219_mon.h"
+#include "hal/drivers/mcp4251_psu.h"
+#include "hal/nb_hal.h"
+#include "storage/cal_storage.h"
+
+namespace {
+
+// ============================================================================
+// Deterministic In-Memory Mock I2C Controller (for HUSB238 & INA219 drivers)
+// ============================================================================
+
+struct MockI2cState {
+  bool husb_present = true;
+  uint8_t husb_regs[16] = {};
+  uint8_t husb_last_select = 0;
+  uint8_t husb_go_count = 0;
+
+  bool ina_present = true;
+  uint8_t ina_addr = 0x40;
+  uint16_t ina_config_written = 0;
+  int16_t ina_shunt_raw = 0;
+  uint16_t ina_bus_raw = 0;
+};
+
+MockI2cState g_i2c;
+
+int MockI2cConfigure(const struct device* /*dev*/, uint32_t /*cfg*/) { return 0; }
+
+int MockI2cTransfer(const struct device* /*dev*/, struct i2c_msg* msgs,
+                    uint8_t num_msgs, uint16_t addr) {
+  if (addr == nearlybench::drivers::Husb238Pd::kI2cAddr) {
+    if (!g_i2c.husb_present) return -EIO;
+    // Write single register: [reg, val]
+    if (num_msgs == 1 && (msgs[0].flags & I2C_MSG_READ) == 0 && msgs[0].len == 2) {
+      uint8_t reg = msgs[0].buf[0];
+      uint8_t val = msgs[0].buf[1];
+      if (reg < sizeof(g_i2c.husb_regs)) {
+        g_i2c.husb_regs[reg] = val;
+      }
+      if (reg == 0x08) g_i2c.husb_last_select = val;
+      if (reg == 0x09 && val == 0x01) g_i2c.husb_go_count++;
+      return 0;
+    }
+    // Write-then-read burst: msg0=[reg], msg1=read[len]
+    if (num_msgs == 2 && (msgs[0].flags & I2C_MSG_READ) == 0 &&
+        (msgs[1].flags & I2C_MSG_READ) != 0 && msgs[0].len >= 1) {
+      uint8_t reg = msgs[0].buf[0];
+      for (uint32_t i = 0; i < msgs[1].len; ++i) {
+        uint8_t idx = static_cast<uint8_t>(reg + i);
+        msgs[1].buf[i] = (idx < sizeof(g_i2c.husb_regs)) ? g_i2c.husb_regs[idx] : 0;
+      }
+      return 0;
+    }
+    return -EINVAL;
+  }
+
+  if (addr == g_i2c.ina_addr) {
+    if (!g_i2c.ina_present) return -EIO;
+    // Write 16-bit BE register: [reg, hi, lo]
+    if (num_msgs == 1 && (msgs[0].flags & I2C_MSG_READ) == 0 && msgs[0].len == 3) {
+      if (msgs[0].buf[0] == 0x00) {
+        g_i2c.ina_config_written =
+            static_cast<uint16_t>((msgs[0].buf[1] << 8) | msgs[0].buf[2]);
+      }
+      return 0;
+    }
+    // Write-then-read 16-bit BE register
+    if (num_msgs == 2 && (msgs[0].flags & I2C_MSG_READ) == 0 &&
+        (msgs[1].flags & I2C_MSG_READ) != 0 && msgs[0].len == 1 && msgs[1].len == 2) {
+      uint16_t val = 0;
+      if (msgs[0].buf[0] == 0x01) {
+        val = static_cast<uint16_t>(g_i2c.ina_shunt_raw);
+      } else if (msgs[0].buf[0] == 0x02) {
+        val = g_i2c.ina_bus_raw;
+      }
+      msgs[1].buf[0] = static_cast<uint8_t>((val >> 8) & 0xFFu);
+      msgs[1].buf[1] = static_cast<uint8_t>(val & 0xFFu);
+      return 0;
+    }
+    return -EINVAL;
+  }
+
+  return -EIO;
+}
+
+const struct i2c_driver_api g_mock_i2c_api = {
+    .configure = MockI2cConfigure,
+    .transfer = MockI2cTransfer,
+};
+
+DEVICE_DEFINE(mock_i2c_dev, "MOCK_I2C", nullptr, nullptr, nullptr, nullptr,
+              POST_KERNEL, 50, &g_mock_i2c_api);
+
+// ============================================================================
+// Deterministic In-Memory Mock SPI Controller (for MCP4251 Digipot driver)
+// ============================================================================
+
+struct MockSpiState {
+  int tx_count = 0;
+  uint8_t last_tx[2] = {};
+  uint8_t history[8][2] = {};
+};
+
+MockSpiState g_spi;
+
+int MockSpiTransceive(const struct device* /*dev*/,
+                      const struct spi_config* /*config*/,
+                      const struct spi_buf_set* tx_bufs,
+                      const struct spi_buf_set* /*rx_bufs*/) {
+  if (!tx_bufs || tx_bufs->count < 1 || tx_bufs->buffers[0].len != 2) {
+    return -EINVAL;
+  }
+  const uint8_t* p = static_cast<const uint8_t*>(tx_bufs->buffers[0].buf);
+  g_spi.last_tx[0] = p[0];
+  g_spi.last_tx[1] = p[1];
+  if (g_spi.tx_count < 8) {
+    g_spi.history[g_spi.tx_count][0] = p[0];
+    g_spi.history[g_spi.tx_count][1] = p[1];
+  }
+  g_spi.tx_count++;
+  return 0;
+}
+
+int MockSpiRelease(const struct device* /*dev*/,
+                   const struct spi_config* /*config*/) {
+  return 0;
+}
+
+const struct spi_driver_api g_mock_spi_api = {
+    .transceive = MockSpiTransceive,
+    .release = MockSpiRelease,
+};
+
+DEVICE_DEFINE(mock_spi_dev, "MOCK_SPI", nullptr, nullptr, nullptr, nullptr,
+              POST_KERNEL, 50, &g_mock_spi_api);
+
+}  // namespace
+
+// ============================================================================
+// Suite 1: MCX N947 Peripheral Drivers (HUSB238, INA219, MCP4251)
+// ============================================================================
+
+ZTEST_SUITE(nb_drivers, nullptr, nullptr, nullptr, nullptr, nullptr);
+
+ZTEST(nb_drivers, test_husb238_pdo_negotiation_and_status) {
+  g_i2c = MockI2cState{};
+  g_i2c.husb_present = true;
+  // Advertise 5V (0x02), 15V (0x05), and 20V (0x07) PDOs with bit7=detected
+  g_i2c.husb_regs[0x02] = 0x80 | 0x04;  // 5V @ 1500mA
+  g_i2c.husb_regs[0x05] = 0x80 | 0x0A;  // 15V @ 3000mA
+  g_i2c.husb_regs[0x07] = 0x80 | 0x08;  // 20V @ 2500mA
+  // Simulate negotiated status: 15V (code 0x04 << 4) @ 3000mA (code 0x0A), attached=1 (0x40)
+  g_i2c.husb_regs[0x00] = 0x4A;
+  g_i2c.husb_regs[0x01] = 0x40;
+
+  nearlybench::drivers::Husb238Pd pd;
+  // Cap at 15000 mV so it picks 15V (0x80) instead of 20V (0xA0)
+  zassert_true(pd.Init(DEVICE_GET(mock_i2c_dev), 15000), "HUSB238 Init failed");
+  zassert_equal(g_i2c.husb_last_select, 0x80, "Expected 15V PDO select (0x80)");
+  zassert_equal(g_i2c.husb_go_count, 1, "Expected GO command");
+
+  nearlybench::drivers::Husb238Status st{};
+  zassert_true(pd.ReadStatus(&st), "ReadStatus failed");
+  zassert_true(st.present);
+  zassert_true(st.attached);
+  zassert_equal(st.negotiated_mv, 15000u);
+  zassert_equal(st.max_current_ma, 3000u);
+  zassert_equal(st.negotiated_mw, 45000u);
+  zassert_equal(st.isolated_brick_budget_mw, 26000u);
+
+  // Verify absent chip fails gracefully
+  g_i2c.husb_present = false;
+  zassert_false(pd.Init(DEVICE_GET(mock_i2c_dev), 20000),
+                "Missing HUSB238 must return false");
+}
+
+ZTEST(nb_drivers, test_ina219_voltage_current_and_signed_shunt) {
+  g_i2c = MockI2cState{};
+  g_i2c.ina_present = true;
+  g_i2c.ina_addr = 0x40;
+  // Bus = 5.000V -> 5.000 / 0.004 = 1250 -> shifted left 3 = 10000
+  g_i2c.ina_bus_raw = static_cast<uint16_t>(1250u << 3);
+  // Shunt = +25 mV across 0.1 Ohm -> 250 mA -> 25 mV / 10 uV = 2500
+  g_i2c.ina_shunt_raw = 2500;
+
+  nearlybench::drivers::Ina219Monitor mon;
+  zassert_true(mon.Init(DEVICE_GET(mock_i2c_dev), 0x40, 0.1f));
+  zassert_equal(g_i2c.ina_config_written, 0x399Fu, "Unexpected INA219 config word");
+
+  nearlybench::drivers::Ina219Sample s{};
+  zassert_true(mon.Read(&s));
+  zassert_true(s.valid);
+  zassert_true(std::fabs(s.bus_voltage_v - 5.0f) < 0.01f);
+  zassert_true(std::fabs(s.current_ma - 250.0f) < 0.5f);
+  zassert_true(std::fabs(s.power_mw - 1250.0f) < 5.0f);
+
+  // Verify negative current (sinking / V- rail) decodes signed 16-bit properly
+  g_i2c.ina_shunt_raw = -1500;  // -15 mV / 0.1 Ohm = -150 mA
+  zassert_true(mon.Read(&s));
+  zassert_true(std::fabs(s.current_ma - (-150.0f)) < 0.5f);
+  zassert_true(s.power_mw > 0.0f, "Power magnitude must stay non-negative");
+
+  // Absent monitor NACKs cleanly
+  g_i2c.ina_present = false;
+  zassert_false(mon.Init(DEVICE_GET(mock_i2c_dev), 0x40, 0.1f));
+}
+
+ZTEST(nb_drivers, test_mcp4251_wiper_framing_and_clamping) {
+  g_spi = MockSpiState{};
+  nearlybench::drivers::Mcp4251Digipot pot;
+  zassert_true(pot.Init(DEVICE_GET(mock_spi_dev)));
+  // Safe startup zeroes both wiper 0 and wiper 1
+  zassert_equal(g_spi.tx_count, 2);
+  zassert_equal(g_spi.history[0][0], 0x00);
+  zassert_equal(g_spi.history[0][1], 0x00);
+  zassert_equal(g_spi.history[1][0], 0x10);
+  zassert_equal(g_spi.history[1][1], 0x00);
+
+  // Wiper 0 = 128 (0x00, 0x80)
+  zassert_true(pot.SetWiper(0, 128));
+  zassert_equal(g_spi.last_tx[0], 0x00);
+  zassert_equal(g_spi.last_tx[1], 0x80);
+
+  // Wiper 1 = 999 clamps to 256 -> D8=1 (0x11, 0x00)
+  zassert_true(pot.SetWiper(1, 999));
+  zassert_equal(g_spi.last_tx[0], 0x11);
+  zassert_equal(g_spi.last_tx[1], 0x00);
+
+  // Invalid channel rejected
+  zassert_false(pot.SetWiper(2, 50));
+}
+
+// ============================================================================
+// Suite 2: Real Zephyr NVS Calibration Persistence & CRC Corruption Rejection
+// ============================================================================
+
+ZTEST_SUITE(nb_nvs_storage, nullptr, nullptr, nullptr, nullptr, nullptr);
+
+ZTEST(nb_nvs_storage, test_cal_storage_save_load_and_crc_tamper_detection) {
+  zassert_true(nearlybench::storage::CalStorageInit(),
+               "CalStorageInit must succeed on native_sim flash_simulator");
+
+  nearlybench_v1_CalibrationData cal{};
+  nearlybench::storage::FillDefaultCalibration(&cal);
+  cal.ch1_gain_corr = 1.0125f;
+  cal.ch2_offset_v = -0.0042f;
+  cal.dmm_ohm_ref_corr = 0.9981f;
+
+  zassert_true(nearlybench::storage::CalStorageSave(&cal), "CalStorageSave failed");
+  uint32_t saved_crc = cal.crc32;
+  zassert_not_equal(saved_crc, 0u);
+
+  nearlybench_v1_CalibrationData loaded{};
+  zassert_true(nearlybench::storage::CalStorageLoad(&loaded), "CalStorageLoad failed");
+  zassert_true(loaded.valid);
+  zassert_equal(loaded.crc32, saved_crc);
+  zassert_true(std::fabs(loaded.ch1_gain_corr - 1.0125f) < 1e-6f);
+  zassert_true(std::fabs(loaded.ch2_offset_v - (-0.0042f)) < 1e-6f);
+  zassert_true(std::fabs(loaded.dmm_ohm_ref_corr - 0.9981f) < 1e-6f);
+
+  // Verify ComputeCalibrationCrc detects any single-field bit flip
+  loaded.v_pwr_gain_corr += 0.01f;
+  zassert_not_equal(nearlybench::storage::ComputeCalibrationCrc(loaded), saved_crc);
+}
+
+// ============================================================================
+// Suite 3: Virtual Bench HAL Safety, Power Budget, AWG LUT & Bus Pirate CLI
+// ============================================================================
+
+static void* HalSetup() {
+  nearlybench::hal::Init();
+  return nullptr;
+}
+
+ZTEST_SUITE(nb_hal_and_cli, nullptr, HalSetup, nullptr, nullptr, nullptr);
+
+ZTEST(nb_hal_and_cli, test_30w_isolated_brick_power_cap_across_pd_contracts) {
+  const uint32_t pd_watts[] = {15, 30, 45, 65};
+  for (uint32_t w : pd_watts) {
+    nearlybench_sim_v1_SimBenchConfig scfg = nearlybench_sim_v1_SimBenchConfig_init_zero;
+    scfg.dut = nearlybench_sim_v1_VirtualDutType_DUT_RC_LOWPASS;
+    scfg.r_ohms = 1000.0f;
+    scfg.c_farads = 100e-9f;
+    scfg.usb_pd_wattage_w = w;
+    nearlybench_sim_v1_SimBenchState st{};
+    zassert_true(nearlybench::hal::SimConfigureBench(scfg, &st));
+
+    nearlybench_v1_PowerTelemetry tel{};
+    nearlybench::hal::PsuGetTelemetry(&tel);
+    zassert_true(tel.has_usb_pd);
+    // Effective V_PWR budget must NEVER exceed the 26W net isolated DC-DC brick ceiling
+    zassert_true(tel.usb_pd.effective_vpwr_budget_mw <= 26000u,
+                 "V_PWR budget exceeded 26W isolated brick limit for %uW PD", w);
+    if (w == 15) {
+      zassert_true(tel.usb_pd.effective_vpwr_budget_mw <= 15000u,
+                   "15W PD charger must cap V_PWR below 15W");
+    }
+  }
+}
+
+ZTEST(nb_hal_and_cli, test_awg_arbitrary_lut_and_ac_coupling) {
+  // Switch to loopback DUT so CH1 and CH2 see AWG1 directly
+  nearlybench_sim_v1_SimBenchConfig scfg = nearlybench_sim_v1_SimBenchConfig_init_zero;
+  scfg.dut = nearlybench_sim_v1_VirtualDutType_DUT_LOOPBACK;
+  scfg.usb_pd_wattage_w = 45;
+  nearlybench_sim_v1_SimBenchState st{};
+  zassert_true(nearlybench::hal::SimConfigureBench(scfg, &st));
+
+  // Upload a constant high arbitrary LUT and verify Scope sees positive offset in DC
+  // vs ~0V mean in AC coupling
+  nearlybench_v1_ArbitraryBuffer arb = nearlybench_v1_ArbitraryBuffer_init_zero;
+  arb.channel = 0;
+  arb.samples_count = 64;
+  for (int i = 0; i < 64; ++i) {
+    arb.samples[i] = 1000;  // +1.0 V normalized arbitrary level
+  }
+  nearlybench_v1_AwgStatus awg_st{};
+  nearlybench::hal::AwgUploadArbitrary(arb, &awg_st);
+  zassert_true(awg_st.ok);
+
+  nearlybench_v1_AwgChannelConfig awg_cfg = nearlybench_v1_AwgChannelConfig_init_zero;
+  awg_cfg.channel = 0;
+  awg_cfg.enabled = true;
+  awg_cfg.waveform = nearlybench_v1_WaveformType_WAVEFORM_SINE;
+  awg_cfg.frequency_hz = 1000.0f;
+  awg_cfg.amplitude_vpp = 2.0f;
+  awg_cfg.offset_v = 2.0f;  // Large +2V DC offset
+  nearlybench::hal::AwgSetChannel(awg_cfg, &awg_st);
+
+  // Configure CH1=DC coupling, CH2=AC coupling
+  nearlybench_v1_ScopeConfig scope_cfg = nearlybench_v1_ScopeConfig_init_zero;
+  scope_cfg.sample_rate_hz = 100000;
+  scope_cfg.record_length = 256;
+  scope_cfg.has_ch1 = true;
+  scope_cfg.ch1.enabled = true;
+  scope_cfg.ch1.coupling = nearlybench_v1_Coupling_COUPLING_DC;
+  scope_cfg.ch1.vertical_scale_v_per_div = 1.0f;
+  scope_cfg.has_ch2 = true;
+  scope_cfg.ch2.enabled = true;
+  scope_cfg.ch2.coupling = nearlybench_v1_Coupling_COUPLING_AC;
+  scope_cfg.ch2.vertical_scale_v_per_div = 1.0f;
+  nearlybench_v1_ScopeStatus scope_st{};
+  nearlybench::hal::ScopeConfigure(scope_cfg, &scope_st);
+
+  nearlybench_v1_CaptureRequest req = nearlybench_v1_CaptureRequest_init_zero;
+  req.channel_mask = 3;
+  req.num_samples = 256;
+  nearlybench_v1_ScopeFrame frame{};
+  nearlybench::hal::ScopeCaptureFrame(req, &frame);
+  zassert_true(frame.has_ch1_stats && frame.has_ch2_stats);
+  zassert_true(frame.ch1_stats.vmean_v > 1.5f, "DC-coupled CH1 should preserve +2V offset");
+  zassert_true(std::fabs(frame.ch2_stats.vmean_v) < 0.35f,
+               "AC-coupled CH2 should strip DC offset");
+}
+
+ZTEST(nb_hal_and_cli, test_bist_and_fault_injection_isolation) {
+  // Clean state -> all 8 BIST checks pass
+  nearlybench_sim_v1_FaultInjection no_faults = nearlybench_sim_v1_FaultInjection_init_zero;
+  nearlybench_sim_v1_SimBenchState st{};
+  zassert_true(nearlybench::hal::SimInjectFault(no_faults, &st));
+
+  nearlybench_v1_SelfTestReport rep{};
+  nearlybench::hal::RunSelfTest(&rep);
+  zassert_true(rep.all_passed, "Clean BIST should pass all checks");
+  zassert_equal(rep.checks_count, 8);
+
+  // Inject damaged DIO polyfuse -> BIST must catch it
+  nearlybench_sim_v1_FaultInjection bad_dio = nearlybench_sim_v1_FaultInjection_init_zero;
+  bad_dio.dio_damaged_ptc = true;
+  zassert_true(nearlybench::hal::SimInjectFault(bad_dio, &st));
+  nearlybench::hal::RunSelfTest(&rep);
+  zassert_false(rep.all_passed, "Damaged DIO PTC must fail BIST");
+
+  // Clear faults
+  zassert_true(nearlybench::hal::SimInjectFault(no_faults, &st));
+}
+
+ZTEST(nb_hal_and_cli, test_bus_pirate_cli_commands_and_small_buffer_safety) {
+  char out[256] = {};
+  zassert_true(nearlybench::bus_pirate::ExecuteLine("?", out, sizeof(out)));
+  zassert_true(std::strstr(out, "Commands") != nullptr || std::strlen(out) > 10);
+
+  zassert_true(nearlybench::bus_pirate::ExecuteLine("m i2c", out, sizeof(out)));
+  zassert_true(nearlybench::bus_pirate::ExecuteLine("[0x08 r:2]", out, sizeof(out)));
+  zassert_true(std::strstr(out, "HUSB238") != nullptr);
+
+  zassert_true(nearlybench::bus_pirate::ExecuteLine("vref 1.8", out, sizeof(out)));
+  zassert_true(nearlybench::bus_pirate::ExecuteLine("vref 3.3", out, sizeof(out)));
+
+  // Unknown command must return false cleanly
+  zassert_false(nearlybench::bus_pirate::ExecuteLine("nonexistent_cmd_xyz", out, sizeof(out)));
+
+  // Tiny buffer must safely truncate with null terminator (verified under ASan)
+  char tiny[8] = {};
+  (void)nearlybench::bus_pirate::ExecuteLine("?", tiny, sizeof(tiny));
+  zassert_equal(tiny[sizeof(tiny) - 1], '\0');
+}

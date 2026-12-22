@@ -781,7 +781,7 @@ impl NearlyBenchApp {
 
                     if changed || ui.button("Apply").clicked() {
                         let _ = self.cmd_tx.send(AppCommand::SetAwg {
-                            cfg: cfg.clone(),
+                            cfg: *cfg,
                             reply: None,
                         });
                     }

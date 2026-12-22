@@ -97,6 +97,7 @@ pub struct ScopeSnapshot {
 }
 
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)]
 pub enum AppEvent {
     Connected {
         addr: String,
@@ -168,8 +169,8 @@ fn build_scope_snapshot(frame: v1::ScopeFrame) -> ScopeSnapshot {
         timestamp_ms: frame.timestamp_ms,
         sample_rate_hz: frame.sample_rate_hz,
         num_samples: ch1_v.len().max(ch2_v.len()),
-        ch1_stats: frame.ch1_stats.clone(),
-        ch2_stats: frame.ch2_stats.clone(),
+        ch1_stats: frame.ch1_stats,
+        ch2_stats: frame.ch2_stats,
         ch1_fft_peaks: top_spectral_peaks(&ch1_v, frame.sample_rate_hz, 3),
         ch2_fft_peaks: top_spectral_peaks(&ch2_v, frame.sample_rate_hz, 3),
     };
@@ -480,10 +481,10 @@ pub async fn run_worker_async(
                             if let Ok(st) = c.awg_get_state().await {
                                 shared.update(|s| {
                                     if let Some(c1) = &st.ch1 {
-                                        s.awg[0] = c1.clone();
+                                        s.awg[0] = *c1;
                                     }
                                     if let Some(c2) = &st.ch2 {
-                                        s.awg[1] = c2.clone();
+                                        s.awg[1] = *c2;
                                     }
                                 });
                                 emit(AppEvent::AwgState(st));
@@ -514,7 +515,7 @@ pub async fn run_worker_async(
                     };
                     match c.psu_set_rails(&sp).await {
                         Ok(t) => {
-                            shared.update(|s| s.psu_telemetry = Some(t.clone()));
+                            shared.update(|s| s.psu_telemetry = Some(t));
                             if is_remote {
                                 let note = if sp.clear_faults {
                                     "[RPC] PSU rails updated & faults cleared".to_string()
@@ -525,7 +526,7 @@ pub async fn run_worker_async(
                                 emit(AppEvent::RemoteActivity(note));
                                 emit(AppEvent::SyncPsuSetpoints(sp));
                             }
-                            emit(AppEvent::PsuTelemetry(t.clone()));
+                            emit(AppEvent::PsuTelemetry(t));
                             reply_ok(reply, serde_json::to_value(t).unwrap_or_default());
                         }
                         Err(e) => {
@@ -597,8 +598,8 @@ pub async fn run_worker_async(
                     };
                     match c.run_self_calibration().await {
                         Ok(cal) => {
-                            shared.update(|s| s.last_cal = Some(cal.clone()));
-                            emit(AppEvent::CalData(cal.clone()));
+                            shared.update(|s| s.last_cal = Some(cal));
+                            emit(AppEvent::CalData(cal));
                             reply_ok(reply, serde_json::to_value(cal).unwrap_or_default());
                         }
                         Err(e) => {
@@ -794,9 +795,9 @@ pub async fn run_worker_async(
             }
 
             poll_tick = poll_tick.wrapping_add(1);
-            if poll_tick % 4 == 0 {
+            if poll_tick.is_multiple_of(4) {
                 if let Ok(t) = c.psu_get_telemetry().await {
-                    shared.update(|s| s.psu_telemetry = Some(t.clone()));
+                    shared.update(|s| s.psu_telemetry = Some(t));
                     emit(AppEvent::PsuTelemetry(t));
                 }
                 if let Ok(d) = c.dmm_measure().await {
@@ -864,20 +865,20 @@ async fn try_connect(
                 if let Ok(awg) = c.awg_get_state().await {
                     shared.update(|s| {
                         if let Some(c1) = &awg.ch1 {
-                            s.awg[0] = c1.clone();
+                            s.awg[0] = *c1;
                         }
                         if let Some(c2) = &awg.ch2 {
-                            s.awg[1] = c2.clone();
+                            s.awg[1] = *c2;
                         }
                     });
                     emit(AppEvent::AwgState(awg));
                 }
                 if let Ok(psu) = c.psu_get_telemetry().await {
-                    shared.update(|s| s.psu_telemetry = Some(psu.clone()));
+                    shared.update(|s| s.psu_telemetry = Some(psu));
                     emit(AppEvent::PsuTelemetry(psu));
                 }
                 if let Ok(cal) = c.get_calibration().await {
-                    shared.update(|s| s.last_cal = Some(cal.clone()));
+                    shared.update(|s| s.last_cal = Some(cal));
                     emit(AppEvent::CalData(cal));
                 }
                 if info.is_simulator {

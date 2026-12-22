@@ -114,7 +114,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN apt-get update && apt-get install -y --no-install-recommends \
     nodejs \
     npm \
+    lcov \
     && rm -rf /var/lib/apt/lists/*
+
+# Rust clippy linter for CI static-analysis gate
+RUN rustup component add clippy \
+    && chmod -R a+rX /opt/rust \
+    && chmod -R a+rwX /opt/cargo-cache
 
 WORKDIR /workspace
 CMD ["/bin/bash"]

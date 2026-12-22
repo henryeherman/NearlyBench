@@ -125,7 +125,8 @@ async function pollOnce(): Promise<void> {
       currentBanner?.plot_marker_label,
     );
 
-    const morse = decodeMorseWave(ch2, frame.sample_rate_hz);
+    const morseCh1 = decodeMorseWave(ch1, frame.sample_rate_hz);
+    const morse = morseCh1.active && morseCh1.elements.length > 0 ? morseCh1 : decodeMorseWave(ch2, frame.sample_rate_hz);
     if (morse.active && morse.elements.length > 0) {
       $("morseText").textContent = morse.text || "(pulse detected)";
       $("morseMeta").textContent = `Elements: ${morse.elements} | Est. ${morse.wpm} WPM`;

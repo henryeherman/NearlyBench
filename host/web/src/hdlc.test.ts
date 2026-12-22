@@ -11,12 +11,34 @@ import {
   encodeRpcPacket,
   pwRpcHash,
 } from "./hdlc";
+import vectors from "../../../tests/fixtures/pw_wire_vectors.json";
+
+function hexToBytes(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
 
 describe("Pigweed pw_hdlc & pw_rpc TypeScript wire codec", () => {
-  it("matches upstream Pigweed pw_rpc hash vectors", () => {
-    expect(pwRpcHash("")).toBe(0);
-    expect(pwRpcHash("a")).toBe(0x006117e0);
-    expect(pwRpcHash("nearlybench.v1.SystemService")).toBeGreaterThan(0);
+  it("matches shared cross-language Pigweed pw_rpc hash vectors", () => {
+    for (const v of vectors.rpc_hashes) {
+      expect(pwRpcHash(v.name)).toBe(v.hash);
+    }
+  });
+
+  it("matches shared cross-language HDLC wire frames byte-for-byte", () => {
+    for (const f of vectors.hdlc_frames) {
+      const encoded = encodeHdlcUiFrame(f.address, hexToBytes(f.payload_hex));
+      expect(bytesToHex(encoded)).toBe(f.frame_hex);
+    }
   });
 
   it("round-trips HDLC frames containing 0x7E and 0x7D escape bytes", () => {

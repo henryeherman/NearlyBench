@@ -12,12 +12,11 @@ package pw.rpc.internal;
 enum PacketType {
   REQUEST = 0;
   RESPONSE = 1;
+  CLIENT_STREAM = 2;
   CLIENT_ERROR = 4;
   SERVER_ERROR = 5;
-  CLIENT_STREAM = 2;
-  SERVER_STREAM = 3;
-  CLIENT_REQUEST_COMPLETION = 6;
-  CANCEL = 7;
+  SERVER_STREAM = 7;
+  CLIENT_REQUEST_COMPLETION = 8;
 }
 
 message Packet {

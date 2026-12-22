@@ -169,8 +169,11 @@ export class HdlcDecoder {
 export const enum RpcPacketType {
   REQUEST = 0,
   RESPONSE = 1,
-  SERVER_STREAM = 6,
+  CLIENT_STREAM = 2,
+  CLIENT_ERROR = 4,
   SERVER_ERROR = 5,
+  SERVER_STREAM = 7,
+  CLIENT_REQUEST_COMPLETION = 8,
 }
 
 export interface RpcPacket {
