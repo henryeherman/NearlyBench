@@ -5,7 +5,7 @@ IMAGE ?= nearlybench-dev:latest
 DOCKER_RUN := ./scripts/docker-run.sh
 ARGS ?= --help
 
-.PHONY: help setup docker-build west-init fw-qemu fw-frdm fw-native rust-build rust-test sim-up app nb mcp verify-e2e clean all shell
+.PHONY: help setup docker-build west-init fw-qemu fw-frdm fw-native rust-build rust-test sim-up app mcp-app teach-demo nb mcp verify-e2e clean all shell
 
 help:
 	@echo "NearlyBench Docker-backed build & simulation targets:"
@@ -18,10 +18,12 @@ help:
 	@echo "  make rust-build    - Build Rust workspace (proto, core, sim, cli, agent, desktop app)"
 	@echo "  make rust-test     - Run Rust unit tests"
 	@echo "  make sim-up        - Launch QEMU Cortex-M33 + multi-client RPC mux & AI-Agent HTTP API on :8080"
-	@echo "  make app           - Launch NearlyBench Rust desktop workbench GUI (nb-app) via host X11"
-	@echo "  make nb ARGS='...' - Run NearlyBench CLI against running simulator (e.g. make nb ARGS='bist')"
-	@echo "  make mcp           - Run Model Context Protocol (MCP) stdio server against running simulator"
-	@echo "  make verify-e2e    - Run full automated 8-stage QEMU + RPC + SUMP + Bus Pirate + AI + Bode test"
+	@echo "  make app           - Launch NearlyBench desktop GUI (nb-app) with Live Control RPC on :8090"
+	@echo "  make teach-demo    - Run guided Python RC Low-Pass Filter & Safety Lab against live nb-app"
+	@echo "  make mcp-app       - Run MCP AI-Agent server co-piloting live nb-app (:8090, zero USB contention)"
+	@echo "  make nb ARGS='...' - Run NearlyBench CLI (supports both direct & 'nb app ...' live GUI control)"
+	@echo "  make mcp           - Run MCP stdio server directly against simulator (:4441)"
+	@echo "  make verify-e2e    - Run full automated 9-stage QEMU + RPC + SUMP + BP + AI + App RPC test"
 	@echo "  make all           - Build QEMU fw, FRDM-MCXN947 fw, and Rust host workspace"
 	@echo "  make shell         - Open interactive shell inside Docker container"
 	@echo "  make clean         - Remove firmware and Rust build artifacts"
@@ -58,15 +60,22 @@ rust-test:
 
 BASE_PORT ?= 4440
 HTTP_PORT ?= 8080
+APP_RPC_PORT ?= 8090
 
 sim-up:
 	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb-sim --elf /workspace/firmware/build-qemu/zephyr/zephyr.elf --base-port $(BASE_PORT) --http-bind 0.0.0.0:$(HTTP_PORT)'
 
 app:
-	DOCKER_EXTRA_ARGS="--network host -e DISPLAY=$${DISPLAY:-:0} -v /tmp/.X11-unix:/tmp/.X11-unix" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb-app --rpc 127.0.0.1:$$(( $(BASE_PORT) + 1 ))'
+	DOCKER_EXTRA_ARGS="--network host -e DISPLAY=$${DISPLAY:-:0} -v /tmp/.X11-unix:/tmp/.X11-unix" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb-app --rpc 127.0.0.1:$$(( $(BASE_PORT) + 1 )) --control-http 127.0.0.1:$(APP_RPC_PORT)'
+
+teach-demo:
+	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) 'python3 /workspace/examples/teach_rc_filter.py --url http://127.0.0.1:$(APP_RPC_PORT)'
+
+mcp-app:
+	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb-agent --app-rpc http://127.0.0.1:$(APP_RPC_PORT) --mcp'
 
 nb:
-	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb $(ARGS)'
+	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb --app-rpc http://127.0.0.1:$(APP_RPC_PORT) $(ARGS)'
 
 mcp:
 	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb-agent --rpc 127.0.0.1:$$(( $(BASE_PORT) + 1 )) --mcp'

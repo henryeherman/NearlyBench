@@ -1,42 +1,94 @@
 // Copyright 2026 NearlyBench Contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// Background Tokio RPC worker thread keeping the egui render loop 100% non-blocking.
+// Background Tokio worker owning the single hardware/QEMU RPC connection
+// (eliminating USB bus contention) AND hosting the nb-app live control RPC server.
 
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use nearlybench_core::analysis::{
-    compute_spectrum_dbv, decode_samples_volts, estimate_bode_point, logspace_hz, BodePoint,
+    compute_spectrum_dbv, decode_samples_volts, estimate_bode_point, logspace_hz,
+    top_spectral_peaks, BodePoint,
 };
 use nearlybench_core::{sim_v1, v1, NearlyBenchClient};
+use serde_json::{json, Value};
+use tokio::sync::oneshot;
+use tracing::{info, warn};
 
-#[derive(Debug, Clone)]
+use crate::control_rpc::{build_control_router, ControlCtx};
+use crate::state::{ActiveTab, ScopeSummary, SharedState, TeachingBanner};
+
+pub type RpcReply = Option<oneshot::Sender<Result<Value>>>;
+
+#[derive(Debug)]
 pub enum AppCommand {
     Connect(String),
+    SetTab {
+        tab: ActiveTab,
+        reply: RpcReply,
+    },
     SetRunning(bool),
-    SingleCapture,
-    ConfigureScope(v1::ScopeConfig),
-    SetAwg(v1::AwgChannelConfig),
-    SetPsu(v1::RailSetpoints),
-    SetDmmMode(v1::DmmMode),
-    RunBist,
-    RunSelfCal,
-    BusPirateCmd(String),
+    SetRunningRemote {
+        running: bool,
+        show_fft: Option<bool>,
+        reply: RpcReply,
+    },
+    SingleCapture {
+        reply: RpcReply,
+    },
+    ConfigureScope {
+        cfg: v1::ScopeConfig,
+        reply: RpcReply,
+    },
+    SetAwg {
+        cfg: v1::AwgChannelConfig,
+        reply: RpcReply,
+    },
+    SetPsu {
+        sp: v1::RailSetpoints,
+        reply: RpcReply,
+    },
+    SetDmmMode {
+        mode: v1::DmmMode,
+        reply: RpcReply,
+    },
+    RunBist {
+        reply: RpcReply,
+    },
+    RunSelfCal {
+        reply: RpcReply,
+    },
+    BusPirateCmd {
+        cmd: String,
+        reply: RpcReply,
+    },
     RunBodeSweep {
         f_start: f64,
         f_stop: f64,
         steps: usize,
         vpp: f32,
+        reply: RpcReply,
     },
-    SimConfigureDut(sim_v1::SimBenchConfig),
-    SimInjectFault(sim_v1::FaultInjection),
+    SimConfigureDut {
+        cfg: sim_v1::SimBenchConfig,
+        reply: RpcReply,
+    },
+    SimInjectFault {
+        faults: sim_v1::FaultInjection,
+        reply: RpcReply,
+    },
+    SetTeachingBanner {
+        banner: Option<TeachingBanner>,
+        reply: RpcReply,
+    },
 }
 
 #[derive(Debug, Clone)]
 pub struct ScopeSnapshot {
     pub frame: v1::ScopeFrame,
+    pub summary: ScopeSummary,
     pub ch1_time_ms: Vec<[f64; 2]>,
     pub ch2_time_ms: Vec<[f64; 2]>,
     pub ch1_fft_dbv: Vec<[f64; 2]>,
@@ -50,8 +102,15 @@ pub enum AppEvent {
         info: v1::DeviceInfo,
     },
     Disconnected(String),
+    SyncTab(ActiveTab),
+    SyncRunning {
+        running: bool,
+        show_fft: Option<bool>,
+    },
+    SyncScopeConfig(v1::ScopeConfig),
     ScopeData(ScopeSnapshot),
     AwgState(v1::AwgState),
+    SyncPsuSetpoints(v1::RailSetpoints),
     PsuTelemetry(v1::PowerTelemetry),
     DmmReading(v1::DmmReading),
     BistReport(v1::SelfTestReport),
@@ -60,6 +119,12 @@ pub enum AppEvent {
         cmd: String,
         output: String,
     },
+    BodeStarted {
+        f_start: f64,
+        f_stop: f64,
+        steps: usize,
+        vpp: f32,
+    },
     BodePoint {
         index: usize,
         total: usize,
@@ -67,6 +132,8 @@ pub enum AppEvent {
     },
     BodeDone(Vec<BodePoint>),
     SimState(sim_v1::SimBenchState),
+    TeachingBanner(Option<TeachingBanner>),
+    RemoteActivity(String),
     Status(String),
 }
 
@@ -95,12 +162,35 @@ fn build_scope_snapshot(frame: v1::ScopeFrame) -> ScopeSnapshot {
     let ch1_fft_dbv = compute_spectrum_dbv(&ch1_v, frame.sample_rate_hz);
     let ch2_fft_dbv = compute_spectrum_dbv(&ch2_v, frame.sample_rate_hz);
 
+    let summary = ScopeSummary {
+        frame_id: frame.frame_id,
+        timestamp_ms: frame.timestamp_ms,
+        sample_rate_hz: frame.sample_rate_hz,
+        num_samples: ch1_v.len().max(ch2_v.len()),
+        ch1_stats: frame.ch1_stats.clone(),
+        ch2_stats: frame.ch2_stats.clone(),
+        ch1_fft_peaks: top_spectral_peaks(&ch1_v, frame.sample_rate_hz, 3),
+        ch2_fft_peaks: top_spectral_peaks(&ch2_v, frame.sample_rate_hz, 3),
+    };
+
     ScopeSnapshot {
         frame,
+        summary,
         ch1_time_ms,
         ch2_time_ms,
         ch1_fft_dbv,
         ch2_fft_dbv,
+    }
+}
+
+fn dmm_mode_name(m: i32) -> &'static str {
+    match v1::DmmMode::try_from(m) {
+        Ok(v1::DmmMode::DmmVoltsDc) => "volts_dc",
+        Ok(v1::DmmMode::DmmVoltsAc) => "volts_ac",
+        Ok(v1::DmmMode::DmmOhms) => "ohms",
+        Ok(v1::DmmMode::DmmDiode) => "diode",
+        Ok(v1::DmmMode::DmmContinuity) => "continuity",
+        Err(_) => "volts_dc",
     }
 }
 
@@ -118,7 +208,6 @@ pub async fn run_bode_sweep(
     let mut results = Vec::with_capacity(total);
 
     for (idx, freq) in freqs.into_iter().enumerate() {
-        // Choose sample rate so 256 samples capture ~6 full sine cycles at `freq`
         let target_rate = (freq * 42.0).clamp(5_000.0, 4_000_000.0) as u32;
         client
             .awg_set_channel(&v1::AwgChannelConfig {
@@ -177,7 +266,7 @@ pub async fn run_bode_sweep(
     Ok(results)
 }
 
-/// Estimates the -3 dB cutoff frequency from a low-pass Bode sweep (linear interpolation).
+/// Estimates the -3 dB cutoff frequency from a low-pass Bode sweep.
 pub fn estimate_cutoff_3db_hz(points: &[BodePoint]) -> Option<f64> {
     if points.len() < 2 {
         return None;
@@ -199,268 +288,610 @@ pub fn estimate_cutoff_3db_hz(points: &[BodePoint]) -> Option<f64> {
     None
 }
 
-/// Spawns the dedicated background Tokio worker handling all Pigweed RPC calls.
+fn reply_ok(reply: RpcReply, val: Value) {
+    if let Some(tx) = reply {
+        let _ = tx.send(Ok(val));
+    }
+}
+
+fn reply_err(reply: RpcReply, err: anyhow::Error) {
+    if let Some(tx) = reply {
+        let _ = tx.send(Err(err));
+    }
+}
+
+/// Runs the worker loop (and embedded Axum control RPC server if `control_bind` is non-empty).
+pub async fn run_worker_async(
+    initial_addr: String,
+    control_bind: String,
+    shared: SharedState,
+    cmd_tx_for_rpc: Sender<AppCommand>,
+    cmd_rx: Receiver<AppCommand>,
+    evt_tx: Option<Sender<AppEvent>>,
+    repaint_cb: Option<Box<dyn Fn() + Send + Sync>>,
+) {
+    let emit = |evt: AppEvent| {
+        if let Some(tx) = &evt_tx {
+            let _ = tx.send(evt);
+        }
+        if let Some(cb) = &repaint_cb {
+            cb();
+        }
+    };
+
+    if !control_bind.is_empty() {
+        let ctx = ControlCtx {
+            shared: shared.clone(),
+            cmd_tx: cmd_tx_for_rpc,
+        };
+        let app = build_control_router(ctx);
+        match tokio::net::TcpListener::bind(&control_bind).await {
+            Ok(listener) => {
+                info!(
+                    "nb-app Live Control RPC listening on http://{control_bind}/rpc (state: /api/v1/state, SSE: /api/v1/events)"
+                );
+                tokio::spawn(async move {
+                    if let Err(e) = axum::serve(listener, app).await {
+                        warn!("nb-app control HTTP server error: {e}");
+                    }
+                });
+            }
+            Err(e) => {
+                warn!("Could not bind nb-app control RPC on {control_bind}: {e}");
+            }
+        }
+    }
+
+    let mut client: Option<NearlyBenchClient> = None;
+    let mut running = true;
+    let mut record_len = 256u32;
+    let mut poll_tick = 0u32;
+
+    try_connect(&initial_addr, &mut client, &shared, &emit).await;
+
+    loop {
+        while let Ok(cmd) = cmd_rx.try_recv() {
+            match cmd {
+                AppCommand::Connect(addr) => {
+                    try_connect(&addr, &mut client, &shared, &emit).await;
+                }
+                AppCommand::SetTab { tab, reply } => {
+                    shared.update(|s| s.active_tab = tab);
+                    if reply.is_some() {
+                        let note = format!("[RPC] Switched view -> {tab:?}");
+                        shared.push_remote_activity(note.clone());
+                        emit(AppEvent::RemoteActivity(note));
+                    }
+                    emit(AppEvent::SyncTab(tab));
+                    reply_ok(reply, json!({ "active_tab": tab }));
+                }
+                AppCommand::SetRunning(r) => {
+                    running = r;
+                    shared.update(|s| s.running = r);
+                }
+                AppCommand::SetRunningRemote {
+                    running: r,
+                    show_fft,
+                    reply,
+                } => {
+                    running = r;
+                    shared.update(|s| {
+                        s.running = r;
+                        if let Some(f) = show_fft {
+                            s.show_fft = f;
+                        }
+                    });
+                    let note = format!("[RPC] Scope {}", if r { "RUN" } else { "STOP" });
+                    shared.push_remote_activity(note.clone());
+                    emit(AppEvent::RemoteActivity(note));
+                    emit(AppEvent::SyncRunning {
+                        running: r,
+                        show_fft,
+                    });
+                    reply_ok(reply, json!({ "running": r, "show_fft": show_fft }));
+                }
+                AppCommand::SingleCapture { reply } => {
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    match c
+                        .scope_capture(&v1::CaptureRequest {
+                            channel_mask: 3,
+                            num_samples: record_len,
+                        })
+                        .await
+                    {
+                        Ok(f) => {
+                            let snap = build_scope_snapshot(f);
+                            let summary_val =
+                                serde_json::to_value(&snap.summary).unwrap_or_else(|_| json!({}));
+                            shared.update(|s| s.last_scope = Some(snap.summary.clone()));
+                            emit(AppEvent::ScopeData(snap));
+                            reply_ok(reply, summary_val);
+                        }
+                        Err(e) => reply_err(reply, e),
+                    }
+                }
+                AppCommand::ConfigureScope { cfg, reply } => {
+                    record_len = cfg.record_length.clamp(16, 512);
+                    let is_remote = reply.is_some();
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    match c.scope_configure(&cfg).await {
+                        Ok(st) => {
+                            shared.update(|s| {
+                                s.scope_rate_hz = st.actual_sample_rate_hz;
+                                s.scope_samples = st.actual_record_length;
+                                if let Some(ch1) = &cfg.ch1 {
+                                    s.ch1_enabled = ch1.enabled;
+                                    s.ch1_ac = ch1.coupling == v1::Coupling::Ac as i32;
+                                }
+                                if let Some(ch2) = &cfg.ch2 {
+                                    s.ch2_enabled = ch2.enabled;
+                                    s.ch2_ac = ch2.coupling == v1::Coupling::Ac as i32;
+                                }
+                            });
+                            if is_remote {
+                                let note = format!(
+                                    "[RPC] Scope {} Hz, {} pts",
+                                    st.actual_sample_rate_hz, st.actual_record_length
+                                );
+                                shared.push_remote_activity(note.clone());
+                                emit(AppEvent::RemoteActivity(note));
+                                emit(AppEvent::SyncScopeConfig(cfg));
+                            }
+                            emit(AppEvent::Status(format!(
+                                "Scope: {} Hz, {} samples ({})",
+                                st.actual_sample_rate_hz, st.actual_record_length, st.message
+                            )));
+                            reply_ok(reply, serde_json::to_value(st).unwrap_or_default());
+                        }
+                        Err(e) => {
+                            emit(AppEvent::Status(format!("Scope err: {e}")));
+                            reply_err(reply, e);
+                        }
+                    }
+                }
+                AppCommand::SetAwg { cfg, reply } => {
+                    let is_remote = reply.is_some();
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    match c.awg_set_channel(&cfg).await {
+                        Ok(status) => {
+                            if let Ok(st) = c.awg_get_state().await {
+                                shared.update(|s| {
+                                    if let Some(c1) = &st.ch1 {
+                                        s.awg[0] = c1.clone();
+                                    }
+                                    if let Some(c2) = &st.ch2 {
+                                        s.awg[1] = c2.clone();
+                                    }
+                                });
+                                emit(AppEvent::AwgState(st));
+                            }
+                            if is_remote {
+                                let note = format!(
+                                    "[RPC] AWG{} -> {:.1} Hz, {:.2} Vpp",
+                                    cfg.channel + 1,
+                                    cfg.frequency_hz,
+                                    cfg.amplitude_vpp
+                                );
+                                shared.push_remote_activity(note.clone());
+                                emit(AppEvent::RemoteActivity(note));
+                            }
+                            reply_ok(reply, serde_json::to_value(status).unwrap_or_default());
+                        }
+                        Err(e) => {
+                            emit(AppEvent::Status(format!("AWG err: {e}")));
+                            reply_err(reply, e);
+                        }
+                    }
+                }
+                AppCommand::SetPsu { sp, reply } => {
+                    let is_remote = reply.is_some();
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    match c.psu_set_rails(&sp).await {
+                        Ok(t) => {
+                            shared.update(|s| s.psu_telemetry = Some(t.clone()));
+                            if is_remote {
+                                let note = if sp.clear_faults {
+                                    "[RPC] PSU rails updated & faults cleared".to_string()
+                                } else {
+                                    "[RPC] PSU rails updated".to_string()
+                                };
+                                shared.push_remote_activity(note.clone());
+                                emit(AppEvent::RemoteActivity(note));
+                                emit(AppEvent::SyncPsuSetpoints(sp));
+                            }
+                            emit(AppEvent::PsuTelemetry(t.clone()));
+                            reply_ok(reply, serde_json::to_value(t).unwrap_or_default());
+                        }
+                        Err(e) => {
+                            emit(AppEvent::Status(format!("PSU err: {e}")));
+                            reply_err(reply, e);
+                        }
+                    }
+                }
+                AppCommand::SetDmmMode { mode, reply } => {
+                    let is_remote = reply.is_some();
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    match c
+                        .dmm_configure(&v1::DmmConfig {
+                            mode: mode as i32,
+                            auto_range: true,
+                            manual_range_idx: 0,
+                        })
+                        .await
+                    {
+                        Ok(r) => {
+                            shared.update(|s| {
+                                s.dmm_mode = dmm_mode_name(r.mode).to_string();
+                                s.dmm_reading = Some(r.clone());
+                            });
+                            if is_remote {
+                                let note = format!("[RPC] DMM -> {}", dmm_mode_name(r.mode));
+                                shared.push_remote_activity(note.clone());
+                                emit(AppEvent::RemoteActivity(note));
+                            }
+                            emit(AppEvent::DmmReading(r.clone()));
+                            reply_ok(reply, serde_json::to_value(r).unwrap_or_default());
+                        }
+                        Err(e) => reply_err(reply, e),
+                    }
+                }
+                AppCommand::RunBist { reply } => {
+                    let is_remote = reply.is_some();
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    match c.run_self_test().await {
+                        Ok(rep) => {
+                            shared.update(|s| s.last_bist = Some(rep.clone()));
+                            if is_remote {
+                                let note = format!(
+                                    "[RPC] BIST -> {}",
+                                    if rep.all_passed { "PASS" } else { "FAIL" }
+                                );
+                                shared.push_remote_activity(note.clone());
+                                emit(AppEvent::RemoteActivity(note));
+                            }
+                            emit(AppEvent::BistReport(rep.clone()));
+                            reply_ok(reply, serde_json::to_value(rep).unwrap_or_default());
+                        }
+                        Err(e) => {
+                            emit(AppEvent::Status(format!("BIST err: {e}")));
+                            reply_err(reply, e);
+                        }
+                    }
+                }
+                AppCommand::RunSelfCal { reply } => {
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    match c.run_self_calibration().await {
+                        Ok(cal) => {
+                            shared.update(|s| s.last_cal = Some(cal.clone()));
+                            emit(AppEvent::CalData(cal.clone()));
+                            reply_ok(reply, serde_json::to_value(cal).unwrap_or_default());
+                        }
+                        Err(e) => {
+                            emit(AppEvent::Status(format!("Cal err: {e}")));
+                            reply_err(reply, e);
+                        }
+                    }
+                }
+                AppCommand::BusPirateCmd { cmd: line, reply } => {
+                    let is_remote = reply.is_some();
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    match c.bus_pirate_exec(&line).await {
+                        Ok(r) => {
+                            shared.update(|s| {
+                                s.bp_recent_log.push(format!("> {line}"));
+                                for l in r.output.lines() {
+                                    s.bp_recent_log.push(l.to_string());
+                                }
+                                if s.bp_recent_log.len() > 60 {
+                                    let drop_n = s.bp_recent_log.len() - 60;
+                                    s.bp_recent_log.drain(0..drop_n);
+                                }
+                            });
+                            if is_remote {
+                                let note = format!("[RPC] Bus Pirate: {line}");
+                                shared.push_remote_activity(note.clone());
+                                emit(AppEvent::RemoteActivity(note));
+                            }
+                            emit(AppEvent::BusPirateReply {
+                                cmd: line,
+                                output: r.output.clone(),
+                            });
+                            reply_ok(reply, serde_json::to_value(r).unwrap_or_default());
+                        }
+                        Err(e) => {
+                            emit(AppEvent::Status(format!("BP err: {e}")));
+                            reply_err(reply, e);
+                        }
+                    }
+                }
+                AppCommand::RunBodeSweep {
+                    f_start,
+                    f_stop,
+                    steps,
+                    vpp,
+                    reply,
+                } => {
+                    let is_remote = reply.is_some();
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    shared.update(|s| {
+                        s.bode_running = true;
+                        s.bode_progress = (0, steps);
+                        s.bode_points.clear();
+                        s.bode_estimated_fc_hz = None;
+                    });
+                    emit(AppEvent::BodeStarted {
+                        f_start,
+                        f_stop,
+                        steps,
+                        vpp,
+                    });
+                    if is_remote {
+                        let note = format!("[RPC] Bode sweep {f_start:.0}..{f_stop:.0} Hz");
+                        shared.push_remote_activity(note.clone());
+                        emit(AppEvent::RemoteActivity(note));
+                    }
+                    emit(AppEvent::Status(format!(
+                        "Running Bode sweep {f_start:.0} Hz -> {f_stop:.0} Hz ({steps} pts)..."
+                    )));
+                    match run_bode_sweep(c, f_start, f_stop, steps, vpp, |i, n, pt| {
+                        shared.update(|s| {
+                            s.bode_progress = (i, n);
+                            s.bode_points.push(pt.clone());
+                        });
+                        emit(AppEvent::BodePoint {
+                            index: i,
+                            total: n,
+                            point: pt,
+                        });
+                    })
+                    .await
+                    {
+                        Ok(pts) => {
+                            let fc = estimate_cutoff_3db_hz(&pts);
+                            shared.update(|s| {
+                                s.bode_running = false;
+                                s.bode_points = pts.clone();
+                                s.bode_estimated_fc_hz = fc;
+                            });
+                            emit(AppEvent::BodeDone(pts.clone()));
+                            reply_ok(
+                                reply,
+                                json!({
+                                    "points_count": pts.len(),
+                                    "estimated_fc_hz": fc,
+                                    "points": pts,
+                                }),
+                            );
+                        }
+                        Err(e) => {
+                            shared.update(|s| s.bode_running = false);
+                            emit(AppEvent::Status(format!("Bode err: {e}")));
+                            reply_err(reply, e);
+                        }
+                    }
+                }
+                AppCommand::SimConfigureDut { cfg, reply } => {
+                    let is_remote = reply.is_some();
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    match c.sim_configure_bench(&cfg).await {
+                        Ok(st) => {
+                            shared.update(|s| s.sim_state = Some(st.clone()));
+                            if is_remote {
+                                let note = format!("[RPC] Virtual DUT updated (id={})", cfg.dut);
+                                shared.push_remote_activity(note.clone());
+                                emit(AppEvent::RemoteActivity(note));
+                            }
+                            emit(AppEvent::SimState(st.clone()));
+                            reply_ok(reply, serde_json::to_value(st).unwrap_or_default());
+                        }
+                        Err(e) => reply_err(reply, e),
+                    }
+                }
+                AppCommand::SimInjectFault { faults, reply } => {
+                    let is_remote = reply.is_some();
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    match c.sim_inject_fault(&faults).await {
+                        Ok(st) => {
+                            shared.update(|s| s.sim_state = Some(st.clone()));
+                            if is_remote {
+                                let note = "[RPC] Updated virtual bench faults".to_string();
+                                shared.push_remote_activity(note.clone());
+                                emit(AppEvent::RemoteActivity(note));
+                            }
+                            emit(AppEvent::SimState(st.clone()));
+                            reply_ok(reply, serde_json::to_value(st).unwrap_or_default());
+                        }
+                        Err(e) => reply_err(reply, e),
+                    }
+                }
+                AppCommand::SetTeachingBanner { banner, reply } => {
+                    shared.update(|s| s.teaching_banner = banner.clone());
+                    let note = match &banner {
+                        Some(b) => format!("[Lesson] {}", b.title),
+                        None => "[Lesson] Banner cleared".to_string(),
+                    };
+                    shared.push_remote_activity(note.clone());
+                    emit(AppEvent::RemoteActivity(note));
+                    emit(AppEvent::TeachingBanner(banner.clone()));
+                    reply_ok(reply, json!({ "teaching_banner": banner }));
+                }
+            }
+        }
+
+        // Periodic live capture & telemetry refresh
+        if let Some(c) = &client {
+            if running {
+                match c
+                    .scope_capture(&v1::CaptureRequest {
+                        channel_mask: 3,
+                        num_samples: record_len,
+                    })
+                    .await
+                {
+                    Ok(frame) => {
+                        let snap = build_scope_snapshot(frame);
+                        shared.update(|s| s.last_scope = Some(snap.summary.clone()));
+                        emit(AppEvent::ScopeData(snap));
+                    }
+                    Err(e) => {
+                        client = None;
+                        let msg = format!("{e}");
+                        shared.update(|s| {
+                            s.connected = false;
+                            s.status_line = msg.clone();
+                        });
+                        emit(AppEvent::Disconnected(msg));
+                        continue;
+                    }
+                }
+            }
+
+            poll_tick = poll_tick.wrapping_add(1);
+            if poll_tick % 4 == 0 {
+                if let Ok(t) = c.psu_get_telemetry().await {
+                    shared.update(|s| s.psu_telemetry = Some(t.clone()));
+                    emit(AppEvent::PsuTelemetry(t));
+                }
+                if let Ok(d) = c.dmm_measure().await {
+                    shared.update(|s| {
+                        s.dmm_mode = dmm_mode_name(d.mode).to_string();
+                        s.dmm_reading = Some(d.clone());
+                    });
+                    emit(AppEvent::DmmReading(d));
+                }
+            }
+        }
+
+        tokio::time::sleep(Duration::from_millis(80)).await;
+    }
+}
+
 pub fn spawn_worker(
     initial_addr: String,
+    control_bind: String,
+    shared: SharedState,
+    cmd_tx_for_rpc: Sender<AppCommand>,
     cmd_rx: Receiver<AppCommand>,
     evt_tx: Sender<AppEvent>,
+    repaint_cb: Box<dyn Fn() + Send + Sync>,
 ) {
     std::thread::spawn(move || {
-        let rt = tokio::runtime::Builder::new_current_thread()
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
             .enable_all()
             .build()
             .expect("tokio runtime");
 
-        rt.block_on(async move {
-            let mut client: Option<NearlyBenchClient> = None;
-            let mut running = true;
-            let mut record_len = 256u32;
-            let mut poll_tick = 0u32;
-
-            // Attempt initial connection automatically
-            try_connect(&initial_addr, &mut client, &evt_tx).await;
-
-            loop {
-                // Drain all pending UI commands first
-                while let Ok(cmd) = cmd_rx.try_recv() {
-                    match cmd {
-                        AppCommand::Connect(addr) => {
-                            try_connect(&addr, &mut client, &evt_tx).await;
-                        }
-                        AppCommand::SetRunning(r) => {
-                            running = r;
-                        }
-                        AppCommand::SingleCapture => {
-                            if let Some(c) = &client {
-                                if let Ok(f) = c
-                                    .scope_capture(&v1::CaptureRequest {
-                                        channel_mask: 3,
-                                        num_samples: record_len,
-                                    })
-                                    .await
-                                {
-                                    let _ = evt_tx.send(AppEvent::ScopeData(build_scope_snapshot(f)));
-                                }
-                            }
-                        }
-                        AppCommand::ConfigureScope(cfg) => {
-                            record_len = cfg.record_length.clamp(32, 512);
-                            if let Some(c) = &client {
-                                match c.scope_configure(&cfg).await {
-                                    Ok(st) => {
-                                        let _ = evt_tx.send(AppEvent::Status(format!(
-                                            "Scope: {} Hz, {} samples ({})",
-                                            st.actual_sample_rate_hz,
-                                            st.actual_record_length,
-                                            st.message
-                                        )));
-                                    }
-                                    Err(e) => {
-                                        let _ = evt_tx.send(AppEvent::Status(format!("Scope err: {e}")));
-                                    }
-                                }
-                            }
-                        }
-                        AppCommand::SetAwg(cfg) => {
-                            if let Some(c) = &client {
-                                match c.awg_set_channel(&cfg).await {
-                                    Ok(_) => {
-                                        if let Ok(st) = c.awg_get_state().await {
-                                            let _ = evt_tx.send(AppEvent::AwgState(st));
-                                        }
-                                    }
-                                    Err(e) => {
-                                        let _ = evt_tx.send(AppEvent::Status(format!("AWG err: {e}")));
-                                    }
-                                }
-                            }
-                        }
-                        AppCommand::SetPsu(sp) => {
-                            if let Some(c) = &client {
-                                match c.psu_set_rails(&sp).await {
-                                    Ok(t) => {
-                                        let _ = evt_tx.send(AppEvent::PsuTelemetry(t));
-                                    }
-                                    Err(e) => {
-                                        let _ = evt_tx.send(AppEvent::Status(format!("PSU err: {e}")));
-                                    }
-                                }
-                            }
-                        }
-                        AppCommand::SetDmmMode(mode) => {
-                            if let Some(c) = &client {
-                                if let Ok(r) = c
-                                    .dmm_configure(&v1::DmmConfig {
-                                        mode: mode as i32,
-                                        auto_range: true,
-                                        manual_range_idx: 0,
-                                    })
-                                    .await
-                                {
-                                    let _ = evt_tx.send(AppEvent::DmmReading(r));
-                                }
-                            }
-                        }
-                        AppCommand::RunBist => {
-                            if let Some(c) = &client {
-                                match c.run_self_test().await {
-                                    Ok(rep) => {
-                                        let _ = evt_tx.send(AppEvent::BistReport(rep));
-                                    }
-                                    Err(e) => {
-                                        let _ = evt_tx.send(AppEvent::Status(format!("BIST err: {e}")));
-                                    }
-                                }
-                            }
-                        }
-                        AppCommand::RunSelfCal => {
-                            if let Some(c) = &client {
-                                match c.run_self_calibration().await {
-                                    Ok(cal) => {
-                                        let _ = evt_tx.send(AppEvent::CalData(cal));
-                                    }
-                                    Err(e) => {
-                                        let _ = evt_tx.send(AppEvent::Status(format!("Cal err: {e}")));
-                                    }
-                                }
-                            }
-                        }
-                        AppCommand::BusPirateCmd(line) => {
-                            if let Some(c) = &client {
-                                match c.bus_pirate_exec(&line).await {
-                                    Ok(r) => {
-                                        let _ = evt_tx.send(AppEvent::BusPirateReply {
-                                            cmd: line,
-                                            output: r.output,
-                                        });
-                                    }
-                                    Err(e) => {
-                                        let _ = evt_tx.send(AppEvent::Status(format!("BP err: {e}")));
-                                    }
-                                }
-                            }
-                        }
-                        AppCommand::RunBodeSweep {
-                            f_start,
-                            f_stop,
-                            steps,
-                            vpp,
-                        } => {
-                            if let Some(c) = &client {
-                                let _ = evt_tx.send(AppEvent::Status(format!(
-                                    "Running Bode sweep {f_start:.0} Hz -> {f_stop:.0} Hz ({steps} pts)..."
-                                )));
-                                match run_bode_sweep(c, f_start, f_stop, steps, vpp, |i, n, pt| {
-                                    let _ = evt_tx.send(AppEvent::BodePoint {
-                                        index: i,
-                                        total: n,
-                                        point: pt,
-                                    });
-                                })
-                                .await
-                                {
-                                    Ok(pts) => {
-                                        let _ = evt_tx.send(AppEvent::BodeDone(pts));
-                                    }
-                                    Err(e) => {
-                                        let _ = evt_tx.send(AppEvent::Status(format!("Bode err: {e}")));
-                                    }
-                                }
-                            }
-                        }
-                        AppCommand::SimConfigureDut(cfg) => {
-                            if let Some(c) = &client {
-                                if let Ok(st) = c.sim_configure_bench(&cfg).await {
-                                    let _ = evt_tx.send(AppEvent::SimState(st));
-                                }
-                            }
-                        }
-                        AppCommand::SimInjectFault(faults) => {
-                            if let Some(c) = &client {
-                                if let Ok(st) = c.sim_inject_fault(&faults).await {
-                                    let _ = evt_tx.send(AppEvent::SimState(st));
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Periodic live capture & telemetry refresh
-                if let Some(c) = &client {
-                    if running {
-                        match c
-                            .scope_capture(&v1::CaptureRequest {
-                                channel_mask: 3,
-                                num_samples: record_len,
-                            })
-                            .await
-                        {
-                            Ok(frame) => {
-                                let _ = evt_tx
-                                    .send(AppEvent::ScopeData(build_scope_snapshot(frame)));
-                            }
-                            Err(e) => {
-                                client = None;
-                                let _ = evt_tx.send(AppEvent::Disconnected(format!("{e}")));
-                                continue;
-                            }
-                        }
-                    }
-
-                    // Refresh PSU + DMM every 4th tick (~3 Hz)
-                    poll_tick = poll_tick.wrapping_add(1);
-                    if poll_tick % 4 == 0 {
-                        if let Ok(t) = c.psu_get_telemetry().await {
-                            let _ = evt_tx.send(AppEvent::PsuTelemetry(t));
-                        }
-                        if let Ok(d) = c.dmm_measure().await {
-                            let _ = evt_tx.send(AppEvent::DmmReading(d));
-                        }
-                    }
-                }
-
-                tokio::time::sleep(Duration::from_millis(80)).await;
-            }
-        });
+        rt.block_on(run_worker_async(
+            initial_addr,
+            control_bind,
+            shared,
+            cmd_tx_for_rpc,
+            cmd_rx,
+            Some(evt_tx),
+            Some(repaint_cb),
+        ));
     });
 }
 
 async fn try_connect(
     addr: &str,
     client_slot: &mut Option<NearlyBenchClient>,
-    evt_tx: &Sender<AppEvent>,
+    shared: &SharedState,
+    emit: &impl Fn(AppEvent),
 ) {
     match NearlyBenchClient::connect_tcp(addr).await {
         Ok(c) => match c.get_device_info().await {
             Ok(info) => {
-                let _ = evt_tx.send(AppEvent::Connected {
+                shared.update(|s| {
+                    s.connected = true;
+                    s.rpc_addr = addr.to_string();
+                    s.device_info = Some(info.clone());
+                    s.status_line =
+                        format!("Connected to {} ({}) @ {}", info.serial_number, info.board_name, addr);
+                });
+                emit(AppEvent::Connected {
                     addr: addr.to_string(),
                     info: info.clone(),
                 });
                 if let Ok(awg) = c.awg_get_state().await {
-                    let _ = evt_tx.send(AppEvent::AwgState(awg));
+                    shared.update(|s| {
+                        if let Some(c1) = &awg.ch1 {
+                            s.awg[0] = c1.clone();
+                        }
+                        if let Some(c2) = &awg.ch2 {
+                            s.awg[1] = c2.clone();
+                        }
+                    });
+                    emit(AppEvent::AwgState(awg));
                 }
                 if let Ok(psu) = c.psu_get_telemetry().await {
-                    let _ = evt_tx.send(AppEvent::PsuTelemetry(psu));
+                    shared.update(|s| s.psu_telemetry = Some(psu.clone()));
+                    emit(AppEvent::PsuTelemetry(psu));
                 }
                 if let Ok(cal) = c.get_calibration().await {
-                    let _ = evt_tx.send(AppEvent::CalData(cal));
+                    shared.update(|s| s.last_cal = Some(cal.clone()));
+                    emit(AppEvent::CalData(cal));
                 }
                 if info.is_simulator {
                     if let Ok(sim) = c.sim_get_state().await {
-                        let _ = evt_tx.send(AppEvent::SimState(sim));
+                        shared.update(|s| s.sim_state = Some(sim.clone()));
+                        emit(AppEvent::SimState(sim));
                     }
                 }
                 *client_slot = Some(c);
             }
             Err(e) => {
                 *client_slot = None;
-                let _ = evt_tx.send(AppEvent::Disconnected(format!("RPC handshake failed: {e}")));
+                let msg = format!("RPC handshake failed: {e}");
+                shared.update(|s| {
+                    s.connected = false;
+                    s.status_line = msg.clone();
+                });
+                emit(AppEvent::Disconnected(msg));
             }
         },
         Err(e) => {
             *client_slot = None;
-            let _ = evt_tx.send(AppEvent::Disconnected(format!("Connect failed: {e}")));
+            let msg = format!("Connect failed: {e}");
+            shared.update(|s| {
+                s.connected = false;
+                s.status_line = msg.clone();
+            });
+            emit(AppEvent::Disconnected(msg));
         }
     }
 }

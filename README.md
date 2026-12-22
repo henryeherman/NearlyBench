@@ -15,22 +15,25 @@ An open-source, student-proof, at-cost (~$38.50 BOM) USB test and measurement in
 - **1.5 kV Galvanic Isolation:** ADuM3165 (480 Mbps USB) + ISO1640 (HUSB238 PD I2C) + 30W isolated DC-DC brick.
 - **Built-In Self-Test (BIST) & Self-Calibration:** 2.500V reference, 10.00 kΩ reference resistor, internal loopback mux, and CRC-32 calibration storage.
 - **QEMU Dual Cortex-M33 Simulator:** Run real ARM Cortex-M33 Zephyr + Pigweed firmware in QEMU (`mps2-an521`) with a simulated analog/digital circuit plant before hardware arrives.
-- **Rust Desktop Workbench, SDK, CLI & AI Agent API:** Native GPU-accelerated `egui` desktop app (`nb-app`: Scope, Live FFT, Bode Plotter, AWG, PSU/DMM, Bus Pirate, BIST, QEMU Virtual Bench), scriptable `nb` CLI, multi-client QEMU bridge (`nb-sim`), HTTP JSON API, and Model Context Protocol (`nb-agent --mcp`) server.
+- **Rust Desktop Workbench with Live Control RPC (`nb-app`):** Native GPU-accelerated `egui` app (Scope, Live FFT, Bode Plotter, AWG, PSU/DMM, Bus Pirate, BIST, QEMU Virtual Bench) with an embedded **JSON-RPC 2.0 + SSE Control Server (`:8090`)**, live Teaching Banners & plot markers, `nb app` CLI client, and `nb-agent --app-rpc --mcp` AI co-pilot mode — eliminating USB bus contention so humans and AI tutors share one live instrument.
 
 ## Quick Start (Docker Only — Zero Local Tooling)
 
 Only `git`, `make`, and `docker` are needed on your machine:
 
 ```bash
-# Full one-command setup, build, unit tests, and 8-stage live QEMU E2E verification
+# Full one-command setup, build, unit tests, and 9-stage live QEMU E2E verification
 make setup
 
-# Launch interactive QEMU simulator + AI-Agent HTTP API (http://localhost:8080/api/v1/tools)
+# Terminal 1: Launch QEMU Cortex-M33 simulator
 make sim-up
 
-# In a second terminal, launch the Rust desktop GUI workbench or CLI:
+# Terminal 2: Launch the desktop GUI workbench (with Live Control RPC on :8090)
 make app
-make nb ARGS="scope --rate 100000 --samples 256 --fft"
+
+# Terminal 3: Run the guided Python RC Low-Pass Filter & Safety Lab live inside nb-app,
+# or control it via CLI (`make nb ARGS='app state'`) or MCP (`make mcp-app`):
+make teach-demo
 ```
 
 See [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) for the complete step-by-step recreation guide, PulseView SUMP bridge, Bus Pirate terminal, and MCP AI-agent setup.

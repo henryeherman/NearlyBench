@@ -5,14 +5,19 @@ use anyhow::{anyhow, Result};
 use clap::{Parser, Subcommand};
 use nearlybench_core::analysis::{decode_samples_volts, top_spectral_peaks};
 use nearlybench_core::sump::{bus_pirate_tcp_cmd, sump_probe_and_capture};
-use nearlybench_core::{sim_v1, v1, NearlyBenchClient};
+use nearlybench_core::{sim_v1, v1, AppRpcClient, NearlyBenchClient};
+use serde_json::{json, Value};
 
 #[derive(Parser)]
-#[command(name = "nb", about = "NearlyBench Instrument CLI (QEMU & Hardware)")]
+#[command(name = "nb", about = "NearlyBench Instrument & Live App CLI (QEMU & Hardware)")]
 struct Cli {
-    /// Pigweed RPC TCP address (QEMU UART1)
+    /// Direct Pigweed RPC TCP address (QEMU UART1 / nb-sim mux)
     #[arg(long, default_value = "127.0.0.1:4441")]
     rpc: String,
+
+    /// Live nb-app Control RPC URL (used by `nb app ...` commands; avoids USB contention)
+    #[arg(long, default_value = "http://127.0.0.1:8090")]
+    app_rpc: String,
 
     /// SUMP logic analyzer TCP address (QEMU UART2)
     #[arg(long, default_value = "127.0.0.1:4442")]
@@ -27,10 +32,62 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+enum AppCmd {
+    /// Dump the full live GUI & instrument state snapshot
+    State,
+    /// List all supported nb-app JSON-RPC 2.0 methods
+    Methods,
+    /// Switch the active tab in the open nb-app window
+    Tab {
+        /// scope | bode | awg | power_dmm | bus_pirate_bist | sim_bench
+        name: String,
+    },
+    /// Show (or clear) a live Teaching Banner and optional frequency marker on plots
+    Teach {
+        #[arg(long)]
+        title: Option<String>,
+        #[arg(long)]
+        message: Option<String>,
+        #[arg(long, default_value = "info")]
+        severity: String,
+        #[arg(long)]
+        step: Option<String>,
+        #[arg(long)]
+        marker_hz: Option<f64>,
+        #[arg(long)]
+        marker_label: Option<String>,
+        #[arg(long)]
+        clear: bool,
+    },
+    /// Run a live Bode sweep visible point-by-point inside nb-app
+    Bode {
+        #[arg(long, default_value_t = 100.0)]
+        start: f64,
+        #[arg(long, default_value_t = 20000.0)]
+        stop: f64,
+        #[arg(long, default_value_t = 16)]
+        steps: usize,
+        #[arg(long, default_value_t = 4.0)]
+        vpp: f32,
+    },
+    /// Invoke any nb-app JSON-RPC 2.0 method directly (e.g. `nb app rpc app.set_awg --params '{...}'`)
+    Rpc {
+        method: String,
+        #[arg(long, default_value = "{}")]
+        params: String,
+    },
+}
+
+#[derive(Subcommand)]
 enum Cmd {
-    /// Query firmware & device capabilities
+    /// Control & inspect a running nb-app desktop workbench live (teaching & shared USB access)
+    App {
+        #[command(subcommand)]
+        sub: AppCmd,
+    },
+    /// Query firmware & device capabilities directly
     Info,
-    /// Ping RPC endpoint
+    /// Ping RPC endpoint directly
     Ping {
         #[arg(default_value_t = 1)]
         seq: u32,
@@ -118,6 +175,61 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.cmd {
+        Cmd::App { sub } => {
+            let app = AppRpcClient::new(&cli.app_rpc);
+            let res = match sub {
+                AppCmd::State => app.call("app.get_state", json!({})).await?,
+                AppCmd::Methods => app.call("app.list_methods", json!({})).await?,
+                AppCmd::Tab { name } => app.call("app.set_tab", json!({ "tab": name })).await?,
+                AppCmd::Teach {
+                    title,
+                    message,
+                    severity,
+                    step,
+                    marker_hz,
+                    marker_label,
+                    clear,
+                } => {
+                    app.call(
+                        "app.set_teaching_banner",
+                        json!({
+                            "clear": clear,
+                            "title": title.unwrap_or_else(|| "Guided Lab Note".to_string()),
+                            "message": message.unwrap_or_default(),
+                            "severity": severity,
+                            "step_badge": step,
+                            "plot_marker_hz": marker_hz,
+                            "plot_marker_label": marker_label,
+                        }),
+                    )
+                    .await?
+                }
+                AppCmd::Bode {
+                    start,
+                    stop,
+                    steps,
+                    vpp,
+                } => {
+                    app.call(
+                        "app.run_bode_sweep",
+                        json!({
+                            "f_start": start,
+                            "f_stop": stop,
+                            "steps": steps,
+                            "vpp": vpp,
+                            "switch_tab": true,
+                        }),
+                    )
+                    .await?
+                }
+                AppCmd::Rpc { method, params } => {
+                    let parsed: Value = serde_json::from_str(&params)?;
+                    app.call(&method, parsed).await?
+                }
+            };
+            println!("{}", serde_json::to_string_pretty(&res)?);
+            return Ok(());
+        }
         Cmd::Sump { samples } => {
             let res = sump_probe_and_capture(&cli.sump, samples).await?;
             println!("{}", serde_json::to_string_pretty(&res)?);
@@ -137,8 +249,14 @@ async fn main() -> Result<()> {
     let client = NearlyBenchClient::connect_tcp(&cli.rpc).await?;
 
     match cli.cmd {
-        Cmd::Info => println!("{}", serde_json::to_string_pretty(&client.get_device_info().await?)?),
-        Cmd::Ping { seq } => println!("{}", serde_json::to_string_pretty(&client.ping(seq).await?)?),
+        Cmd::Info => println!(
+            "{}",
+            serde_json::to_string_pretty(&client.get_device_info().await?)?
+        ),
+        Cmd::Ping { seq } => println!(
+            "{}",
+            serde_json::to_string_pretty(&client.ping(seq).await?)?
+        ),
         Cmd::Scope { rate, samples, fft } => {
             client
                 .scope_configure(&v1::ScopeConfig {
@@ -174,7 +292,7 @@ async fn main() -> Result<()> {
                 frame.ch2_volts_per_lsb,
                 frame.ch2_offset_v,
             );
-            let mut out = serde_json::json!({
+            let mut out = json!({
                 "frame_id": frame.frame_id,
                 "sample_rate_hz": frame.sample_rate_hz,
                 "ch1_stats": frame.ch1_stats,
@@ -276,8 +394,14 @@ async fn main() -> Result<()> {
             let r = client.bus_pirate_exec(&command).await?;
             print!("{}", r.output);
         }
-        Cmd::Bist => println!("{}", serde_json::to_string_pretty(&client.run_self_test().await?)?),
-        Cmd::Cal => println!("{}", serde_json::to_string_pretty(&client.run_self_calibration().await?)?),
+        Cmd::Bist => println!(
+            "{}",
+            serde_json::to_string_pretty(&client.run_self_test().await?)?
+        ),
+        Cmd::Cal => println!(
+            "{}",
+            serde_json::to_string_pretty(&client.run_self_calibration().await?)?
+        ),
         Cmd::SimDut {
             dut,
             r_ohms,
@@ -327,7 +451,7 @@ async fn main() -> Result<()> {
                 .await?;
             println!("{}", serde_json::to_string_pretty(&st)?);
         }
-        Cmd::Sump { .. } | Cmd::Bp { raw_tcp: true, .. } => unreachable!(),
+        Cmd::App { .. } | Cmd::Sump { .. } | Cmd::Bp { raw_tcp: true, .. } => unreachable!(),
     }
 
     Ok(())

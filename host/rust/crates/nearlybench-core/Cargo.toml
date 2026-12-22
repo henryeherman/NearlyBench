@@ -9,5 +9,6 @@ anyhow.workspace = true
 nearlybench-proto = { path = "../nearlybench-proto" }
 prost.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

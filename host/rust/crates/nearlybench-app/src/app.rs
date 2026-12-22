@@ -1,28 +1,20 @@
 // Copyright 2026 NearlyBench Contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// NearlyBench Desktop Instrument Workbench (eframe / egui + egui_plot).
+// NearlyBench Desktop Instrument Workbench (eframe / egui + egui_plot)
+// with embedded live JSON-RPC 2.0 Control Server & Teaching Banner overlays.
 
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use eframe::egui::{self, Color32, RichText};
-use egui_plot::{Legend, Line, Plot, PlotPoints};
+use egui_plot::{Legend, Line, Plot, PlotPoints, VLine};
 use nearlybench_core::analysis::BodePoint;
 use nearlybench_core::{sim_v1, v1};
 
+use crate::state::{ActiveTab, LiveAppSnapshot, SharedState, TeachingBanner};
 use crate::worker::{
     estimate_cutoff_3db_hz, spawn_worker, AppCommand, AppEvent, ScopeSnapshot,
 };
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ActiveTab {
-    Scope,
-    Bode,
-    Awg,
-    PowerDmm,
-    BusPirateBist,
-    SimBench,
-}
 
 const COLOR_CH1: Color32 = Color32::from_rgb(255, 213, 79);   // Bench Scope Yellow
 const COLOR_CH2: Color32 = Color32::from_rgb(77, 208, 225);   // Bench Scope Cyan
@@ -33,13 +25,19 @@ const COLOR_VPWR: Color32 = Color32::from_rgb(255, 167, 38);  // Orange Banana J
 pub struct NearlyBenchApp {
     cmd_tx: Sender<AppCommand>,
     evt_rx: Receiver<AppEvent>,
+    shared: SharedState,
+    control_bind: String,
 
     // Connection & global state
     rpc_addr: String,
     connected_info: Option<v1::DeviceInfo>,
     status_line: String,
+    last_remote_note: String,
     active_tab: ActiveTab,
     running: bool,
+
+    // Teaching overlay (live-controlled by AI tutor or instructor script)
+    teaching_banner: Option<TeachingBanner>,
 
     // Scope & FFT
     scope_rate_hz: u32,
@@ -98,20 +96,39 @@ pub struct NearlyBenchApp {
 }
 
 impl NearlyBenchApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, initial_addr: String) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        initial_addr: String,
+        control_bind: String,
+    ) -> Self {
         cc.egui_ctx.set_visuals(egui::Visuals::dark());
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (evt_tx, evt_rx) = mpsc::channel();
-        spawn_worker(initial_addr.clone(), cmd_rx, evt_tx);
+        let shared = SharedState::new(LiveAppSnapshot::initial(initial_addr.clone()));
+
+        let ctx_clone = cc.egui_ctx.clone();
+        spawn_worker(
+            initial_addr.clone(),
+            control_bind.clone(),
+            shared.clone(),
+            cmd_tx.clone(),
+            cmd_rx,
+            evt_tx,
+            Box::new(move || ctx_clone.request_repaint()),
+        );
 
         Self {
             cmd_tx,
             evt_rx,
+            shared,
+            control_bind,
             rpc_addr: initial_addr,
             connected_info: None,
             status_line: "Connecting to NearlyBench...".to_string(),
+            last_remote_note: String::new(),
             active_tab: ActiveTab::Scope,
             running: true,
+            teaching_banner: None,
 
             scope_rate_hz: 100_000,
             scope_samples: 256,
@@ -199,6 +216,27 @@ impl NearlyBenchApp {
                     self.connected_info = None;
                     self.status_line = msg;
                 }
+                AppEvent::SyncTab(tab) => {
+                    self.active_tab = tab;
+                }
+                AppEvent::SyncRunning { running, show_fft } => {
+                    self.running = running;
+                    if let Some(f) = show_fft {
+                        self.show_fft = f;
+                    }
+                }
+                AppEvent::SyncScopeConfig(cfg) => {
+                    self.scope_rate_hz = cfg.sample_rate_hz;
+                    self.scope_samples = cfg.record_length;
+                    if let Some(ch1) = cfg.ch1 {
+                        self.ch1_enabled = ch1.enabled;
+                        self.ch1_ac = ch1.coupling == v1::Coupling::Ac as i32;
+                    }
+                    if let Some(ch2) = cfg.ch2 {
+                        self.ch2_enabled = ch2.enabled;
+                        self.ch2_ac = ch2.coupling == v1::Coupling::Ac as i32;
+                    }
+                }
                 AppEvent::ScopeData(snap) => {
                     self.last_scope = Some(snap);
                 }
@@ -210,22 +248,47 @@ impl NearlyBenchApp {
                         self.awg_cfg[1] = c2;
                     }
                 }
+                AppEvent::SyncPsuSetpoints(sp) => {
+                    if let Some(r) = sp.v_plus {
+                        self.psu_vplus_en = r.enabled;
+                        self.psu_vplus_v = r.voltage_v;
+                        self.psu_vplus_ma = r.current_limit_ma;
+                    }
+                    if let Some(r) = sp.v_minus {
+                        self.psu_vminus_en = r.enabled;
+                        self.psu_vminus_v = r.voltage_v;
+                        self.psu_vminus_ma = r.current_limit_ma;
+                    }
+                    if let Some(r) = sp.v_pwr {
+                        self.psu_vpwr_en = r.enabled;
+                        self.psu_vpwr_v = r.voltage_v;
+                        self.psu_vpwr_ma = r.current_limit_ma;
+                    }
+                }
                 AppEvent::PsuTelemetry(t) => {
                     self.last_psu = Some(t);
                 }
                 AppEvent::DmmReading(r) => {
+                    if let Ok(m) = v1::DmmMode::try_from(r.mode) {
+                        self.dmm_mode = m;
+                    }
                     self.last_dmm = Some(r);
                 }
                 AppEvent::BistReport(rep) => {
                     self.status_line = if rep.all_passed {
-                        format!("BIST PASSED ({} checks, {} ms)", rep.checks.len(), rep.duration_ms)
+                        format!(
+                            "BIST PASSED ({} checks, {} ms)",
+                            rep.checks.len(),
+                            rep.duration_ms
+                        )
                     } else {
                         format!("BIST FAILED (mask={:#04x})", rep.pass_bitmask)
                     };
                     self.last_bist = Some(rep);
                 }
                 AppEvent::CalData(cal) => {
-                    self.status_line = format!("Calibration valid={} CRC={:#010x}", cal.valid, cal.crc32);
+                    self.status_line =
+                        format!("Calibration valid={} CRC={:#010x}", cal.valid, cal.crc32);
                     self.last_cal = Some(cal);
                 }
                 AppEvent::BusPirateReply { cmd, output } => {
@@ -237,6 +300,20 @@ impl NearlyBenchApp {
                         let drop_n = self.bp_log.len() - 200;
                         self.bp_log.drain(0..drop_n);
                     }
+                }
+                AppEvent::BodeStarted {
+                    f_start,
+                    f_stop,
+                    steps,
+                    vpp,
+                } => {
+                    self.bode_start_hz = f_start;
+                    self.bode_stop_hz = f_stop;
+                    self.bode_steps = steps;
+                    self.bode_vpp = vpp;
+                    self.bode_running = true;
+                    self.bode_progress = (0, steps);
+                    self.bode_points.clear();
                 }
                 AppEvent::BodePoint {
                     index,
@@ -253,7 +330,8 @@ impl NearlyBenchApp {
                     self.bode_running = false;
                     self.bode_points = pts;
                     if let Some(fc) = estimate_cutoff_3db_hz(&self.bode_points) {
-                        self.status_line = format!("Bode sweep complete — est. -3 dB fc = {fc:.1} Hz");
+                        self.status_line =
+                            format!("Bode sweep complete — est. -3 dB fc = {fc:.1} Hz");
                     } else {
                         self.status_line = "Bode sweep complete".to_string();
                     }
@@ -276,6 +354,12 @@ impl NearlyBenchApp {
                         self.fault_dio_ptc = f.dio_damaged_ptc;
                     }
                 }
+                AppEvent::TeachingBanner(b) => {
+                    self.teaching_banner = b;
+                }
+                AppEvent::RemoteActivity(note) => {
+                    self.last_remote_note = note;
+                }
                 AppEvent::Status(s) => {
                     self.status_line = s;
                 }
@@ -284,59 +368,64 @@ impl NearlyBenchApp {
     }
 
     fn send_scope_config(&self) {
-        let _ = self.cmd_tx.send(AppCommand::ConfigureScope(v1::ScopeConfig {
-            sample_rate_hz: self.scope_rate_hz,
-            record_length: self.scope_samples,
-            mode: v1::AcquisitionMode::AcqModeBurst as i32,
-            ch1: Some(v1::ScopeChannelConfig {
-                enabled: self.ch1_enabled,
-                coupling: if self.ch1_ac {
-                    v1::Coupling::Ac as i32
-                } else {
-                    v1::Coupling::Dc as i32
-                },
-                vertical_scale_v_per_div: 1.0,
-                ..Default::default()
-            }),
-            ch2: Some(v1::ScopeChannelConfig {
-                enabled: self.ch2_enabled,
-                coupling: if self.ch2_ac {
-                    v1::Coupling::Ac as i32
-                } else {
-                    v1::Coupling::Dc as i32
-                },
-                vertical_scale_v_per_div: 1.0,
-                ..Default::default()
-            }),
-            trigger: None,
-        }));
+        let _ = self.cmd_tx.send(AppCommand::ConfigureScope {
+            cfg: v1::ScopeConfig {
+                sample_rate_hz: self.scope_rate_hz,
+                record_length: self.scope_samples,
+                mode: v1::AcquisitionMode::AcqModeBurst as i32,
+                ch1: Some(v1::ScopeChannelConfig {
+                    enabled: self.ch1_enabled,
+                    coupling: if self.ch1_ac {
+                        v1::Coupling::Ac as i32
+                    } else {
+                        v1::Coupling::Dc as i32
+                    },
+                    vertical_scale_v_per_div: 1.0,
+                    ..Default::default()
+                }),
+                ch2: Some(v1::ScopeChannelConfig {
+                    enabled: self.ch2_enabled,
+                    coupling: if self.ch2_ac {
+                        v1::Coupling::Ac as i32
+                    } else {
+                        v1::Coupling::Dc as i32
+                    },
+                    vertical_scale_v_per_div: 1.0,
+                    ..Default::default()
+                }),
+                trigger: None,
+            },
+            reply: None,
+        });
     }
 
     fn send_psu_setpoints(&self, clear_faults: bool) {
-        let _ = self.cmd_tx.send(AppCommand::SetPsu(v1::RailSetpoints {
-            v_plus: Some(v1::RailTarget {
-                enabled: self.psu_vplus_en,
-                voltage_v: self.psu_vplus_v,
-                current_limit_ma: self.psu_vplus_ma,
-            }),
-            v_minus: Some(v1::RailTarget {
-                enabled: self.psu_vminus_en,
-                voltage_v: self.psu_vminus_v,
-                current_limit_ma: self.psu_vminus_ma,
-            }),
-            v_pwr: Some(v1::RailTarget {
-                enabled: self.psu_vpwr_en,
-                voltage_v: self.psu_vpwr_v,
-                current_limit_ma: self.psu_vpwr_ma,
-            }),
-            clear_faults,
-        }));
+        let _ = self.cmd_tx.send(AppCommand::SetPsu {
+            sp: v1::RailSetpoints {
+                v_plus: Some(v1::RailTarget {
+                    enabled: self.psu_vplus_en,
+                    voltage_v: self.psu_vplus_v,
+                    current_limit_ma: self.psu_vplus_ma,
+                }),
+                v_minus: Some(v1::RailTarget {
+                    enabled: self.psu_vminus_en,
+                    voltage_v: self.psu_vminus_v,
+                    current_limit_ma: self.psu_vminus_ma,
+                }),
+                v_pwr: Some(v1::RailTarget {
+                    enabled: self.psu_vpwr_en,
+                    voltage_v: self.psu_vpwr_v,
+                    current_limit_ma: self.psu_vpwr_ma,
+                }),
+                clear_faults,
+            },
+            reply: None,
+        });
     }
 
     fn send_sim_dut(&self) {
-        let _ = self
-            .cmd_tx
-            .send(AppCommand::SimConfigureDut(sim_v1::SimBenchConfig {
+        let _ = self.cmd_tx.send(AppCommand::SimConfigureDut {
+            cfg: sim_v1::SimBenchConfig {
                 dut: self.sim_dut as i32,
                 r_ohms: self.sim_r_ohms,
                 c_farads: self.sim_c_nf * 1e-9,
@@ -346,20 +435,62 @@ impl NearlyBenchApp {
                 dmm_external_volts: 3.3,
                 dmm_external_ohms: 4700.0,
                 morse_text: self.sim_morse.clone(),
-            }));
+            },
+            reply: None,
+        });
     }
 
     fn send_sim_faults(&self) {
-        let _ = self
-            .cmd_tx
-            .send(AppCommand::SimInjectFault(sim_v1::FaultInjection {
+        let _ = self.cmd_tx.send(AppCommand::SimInjectFault {
+            faults: sim_v1::FaultInjection {
                 short_v_plus: self.fault_short_vp,
                 short_v_minus: self.fault_short_vm,
                 short_v_pwr: self.fault_short_vpwr,
                 dmm_overvoltage: self.fault_dmm_ov,
                 dio_damaged_ptc: self.fault_dio_ptc,
                 ..Default::default()
-            }));
+            },
+            reply: None,
+        });
+    }
+
+    fn ui_teaching_banner(&mut self, ui: &mut egui::Ui) {
+        let Some(banner) = self.teaching_banner.clone() else {
+            return;
+        };
+        let (fill, accent) = match banner.severity.as_str() {
+            "tip" => (Color32::from_rgb(20, 52, 36), Color32::from_rgb(102, 230, 145)),
+            "warning" => (Color32::from_rgb(64, 34, 18), Color32::from_rgb(255, 183, 77)),
+            "challenge" => (Color32::from_rgb(48, 24, 64), Color32::from_rgb(206, 147, 216)),
+            _ => (Color32::from_rgb(20, 42, 68), Color32::from_rgb(100, 181, 246)),
+        };
+
+        egui::Frame::new()
+            .fill(fill)
+            .stroke(egui::Stroke::new(1.5_f32, accent))
+            .corner_radius(6.0)
+            .inner_margin(egui::Margin::symmetric(12, 8))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if let Some(step) = &banner.step_badge {
+                        ui.label(RichText::new(format!("[{step}]")).strong().color(accent));
+                    }
+                    ui.label(RichText::new(&banner.title).size(15.0).strong().color(accent));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button("Dismiss").clicked() {
+                            self.teaching_banner = None;
+                            let _ = self.cmd_tx.send(AppCommand::SetTeachingBanner {
+                                banner: None,
+                                reply: None,
+                            });
+                        }
+                    });
+                });
+                if !banner.message.is_empty() {
+                    ui.label(RichText::new(&banner.message).color(Color32::from_gray(235)));
+                }
+            });
+        ui.add_space(6.0);
     }
 
     fn ui_scope_tab(&mut self, ui: &mut egui::Ui) {
@@ -378,24 +509,32 @@ impl NearlyBenchApp {
                     }
                 });
             ui.separator();
-            if ui.checkbox(&mut self.ch1_enabled, RichText::new("CH1").color(COLOR_CH1)).changed() {
+            if ui
+                .checkbox(&mut self.ch1_enabled, RichText::new("CH1").color(COLOR_CH1))
+                .changed()
+            {
                 self.send_scope_config();
             }
             if ui.checkbox(&mut self.ch1_ac, "AC").changed() {
                 self.send_scope_config();
             }
             ui.separator();
-            if ui.checkbox(&mut self.ch2_enabled, RichText::new("CH2").color(COLOR_CH2)).changed() {
+            if ui
+                .checkbox(&mut self.ch2_enabled, RichText::new("CH2").color(COLOR_CH2))
+                .changed()
+            {
                 self.send_scope_config();
             }
             if ui.checkbox(&mut self.ch2_ac, "AC").changed() {
                 self.send_scope_config();
             }
             ui.separator();
-            ui.checkbox(&mut self.show_fft, "Show FFT Spectrum");
+            if ui.checkbox(&mut self.show_fft, "Show FFT Spectrum").changed() {
+                let show_fft = self.show_fft;
+                self.shared.update(|s| s.show_fft = show_fft);
+            }
         });
 
-        // Live Measurement Chips
         if let Some(snap) = &self.last_scope {
             ui.horizontal_wrapped(|ui| {
                 if let Some(s) = &snap.frame.ch1_stats {
@@ -450,6 +589,10 @@ impl NearlyBenchApp {
 
         if self.show_fft {
             ui.add_space(4.0);
+            let marker = self
+                .teaching_banner
+                .as_ref()
+                .and_then(|b| b.plot_marker_hz.map(|hz| (hz, b.plot_marker_label.clone())));
             Plot::new("scope_fft_plot")
                 .height((avail_h * 0.36).max(120.0))
                 .legend(Legend::default())
@@ -471,6 +614,13 @@ impl NearlyBenchApp {
                                     .color(COLOR_CH2),
                             );
                         }
+                    }
+                    if let Some((hz, label)) = marker {
+                        plot_ui.vline(
+                            VLine::new(hz)
+                                .name(label.unwrap_or_else(|| format!("{hz:.0} Hz")))
+                                .color(Color32::LIGHT_GREEN),
+                        );
                     }
                 });
         }
@@ -496,6 +646,7 @@ impl NearlyBenchApp {
                     f_stop: self.bode_stop_hz,
                     steps: self.bode_steps,
                     vpp: self.bode_vpp,
+                    reply: None,
                 });
             }
 
@@ -523,10 +674,15 @@ impl NearlyBenchApp {
             .iter()
             .map(|p| [p.freq_hz.log10(), p.phase_deg])
             .collect();
+        let marker = self
+            .teaching_banner
+            .as_ref()
+            .and_then(|b| b.plot_marker_hz.map(|hz| (hz, b.plot_marker_label.clone())));
 
         let h = (ui.available_height() - 16.0).max(240.0);
         Plot::new("bode_mag")
             .height(h * 0.54)
+            .legend(Legend::default())
             .x_axis_label("log10(Frequency Hz)  [e.g. 2=100Hz, 3=1kHz, 4=10kHz]")
             .y_axis_label("Gain 20*log10(CH2/CH1) (dB)")
             .show(ui, |plot_ui| {
@@ -536,10 +692,20 @@ impl NearlyBenchApp {
                         .color(COLOR_CH2)
                         .width(2.5_f32),
                 );
+                if let Some((hz, ref label)) = marker {
+                    if hz > 0.0 {
+                        plot_ui.vline(
+                            VLine::new(hz.log10())
+                                .name(label.clone().unwrap_or_else(|| format!("{hz:.0} Hz")))
+                                .color(Color32::LIGHT_GREEN),
+                        );
+                    }
+                }
             });
 
         Plot::new("bode_phase")
             .height(h * 0.42)
+            .legend(Legend::default())
             .x_axis_label("log10(Frequency Hz)")
             .y_axis_label("Phase (deg)")
             .show(ui, |plot_ui| {
@@ -549,6 +715,15 @@ impl NearlyBenchApp {
                         .color(COLOR_CH1)
                         .width(2.0_f32),
                 );
+                if let Some((hz, label)) = marker {
+                    if hz > 0.0 {
+                        plot_ui.vline(
+                            VLine::new(hz.log10())
+                                .name(label.unwrap_or_else(|| format!("{hz:.0} Hz")))
+                                .color(Color32::LIGHT_GREEN),
+                        );
+                    }
+                }
             });
     }
 
@@ -592,7 +767,10 @@ impl NearlyBenchApp {
                         )
                         .changed();
                     changed |= ui
-                        .add(egui::Slider::new(&mut cfg.amplitude_vpp, 0.0..=10.0).text("Amplitude (Vpp Hi-Z)"))
+                        .add(
+                            egui::Slider::new(&mut cfg.amplitude_vpp, 0.0..=10.0)
+                                .text("Amplitude (Vpp Hi-Z)"),
+                        )
                         .changed();
                     changed |= ui
                         .add(egui::Slider::new(&mut cfg.offset_v, -5.0..=5.0).text("DC Offset (V)"))
@@ -602,7 +780,10 @@ impl NearlyBenchApp {
                         .changed();
 
                     if changed || ui.button("Apply").clicked() {
-                        let _ = self.cmd_tx.send(AppCommand::SetAwg(cfg.clone()));
+                        let _ = self.cmd_tx.send(AppCommand::SetAwg {
+                            cfg: cfg.clone(),
+                            reply: None,
+                        });
                     }
                 });
             }
@@ -629,14 +810,16 @@ impl NearlyBenchApp {
         }
 
         ui.columns(3, |cols| {
-            // V+ (Red)
             cols[0].group(|ui| {
                 ui.heading(RichText::new("V+ Positive (Red)").color(COLOR_VPLUS));
                 let mut chg = ui.checkbox(&mut self.psu_vplus_en, "Enable V+").changed();
                 chg |= ui.add(egui::Slider::new(&mut self.psu_vplus_v, 0.0..=10.0).text("V")).changed();
                 chg |= ui.add(egui::Slider::new(&mut self.psu_vplus_ma, 10.0..=300.0).text("Limit mA")).changed();
                 if let Some(r) = self.last_psu.as_ref().and_then(|p| p.v_plus.as_ref()) {
-                    ui.label(format!("Measured: {:.3} V | {:.1} mA | {:.0} mW", r.measured_v, r.measured_ma, r.power_mw));
+                    ui.label(format!(
+                        "Measured: {:.3} V | {:.1} mA | {:.0} mW",
+                        r.measured_v, r.measured_ma, r.power_mw
+                    ));
                     if r.fault_overcurrent {
                         ui.label(RichText::new("FOLDBACK BREAKER TRIPPED!").strong().color(Color32::RED));
                     }
@@ -646,14 +829,16 @@ impl NearlyBenchApp {
                 }
             });
 
-            // V- (Blue)
             cols[1].group(|ui| {
                 ui.heading(RichText::new("V- Negative (Blue)").color(COLOR_VMINUS));
                 let mut chg = ui.checkbox(&mut self.psu_vminus_en, "Enable V-").changed();
                 chg |= ui.add(egui::Slider::new(&mut self.psu_vminus_v, -10.0..=0.0).text("V")).changed();
                 chg |= ui.add(egui::Slider::new(&mut self.psu_vminus_ma, 10.0..=300.0).text("Limit mA")).changed();
                 if let Some(r) = self.last_psu.as_ref().and_then(|p| p.v_minus.as_ref()) {
-                    ui.label(format!("Measured: {:.3} V | {:.1} mA | {:.0} mW", r.measured_v, r.measured_ma, r.power_mw));
+                    ui.label(format!(
+                        "Measured: {:.3} V | {:.1} mA | {:.0} mW",
+                        r.measured_v, r.measured_ma, r.power_mw
+                    ));
                     if r.fault_overcurrent {
                         ui.label(RichText::new("FOLDBACK BREAKER TRIPPED!").strong().color(Color32::RED));
                     }
@@ -663,14 +848,16 @@ impl NearlyBenchApp {
                 }
             });
 
-            // V_PWR (Orange)
             cols[2].group(|ui| {
                 ui.heading(RichText::new("V_PWR High-Power (Orange)").color(COLOR_VPWR));
                 let mut chg = ui.checkbox(&mut self.psu_vpwr_en, "Enable V_PWR").changed();
                 chg |= ui.add(egui::Slider::new(&mut self.psu_vpwr_v, 0.8..=18.0).text("V")).changed();
                 chg |= ui.add(egui::Slider::new(&mut self.psu_vpwr_ma, 50.0..=2500.0).text("Limit mA")).changed();
                 if let Some(r) = self.last_psu.as_ref().and_then(|p| p.v_pwr.as_ref()) {
-                    ui.label(format!("Measured: {:.3} V | {:.1} mA | {:.0} mW", r.measured_v, r.measured_ma, r.power_mw));
+                    ui.label(format!(
+                        "Measured: {:.3} V | {:.1} mA | {:.0} mW",
+                        r.measured_v, r.measured_ma, r.power_mw
+                    ));
                     if r.fault_overcurrent {
                         ui.label(RichText::new("FOLDBACK BREAKER TRIPPED!").strong().color(Color32::RED));
                     }
@@ -692,7 +879,10 @@ impl NearlyBenchApp {
 
         ui.add_space(12.0);
         ui.group(|ui| {
-            ui.heading(RichText::new("Digital Multimeter (Yellow Banana Jack, ±30V Protected)").color(Color32::YELLOW));
+            ui.heading(
+                RichText::new("Digital Multimeter (Yellow Banana Jack, ±30V Protected)")
+                    .color(Color32::YELLOW),
+            );
             ui.horizontal(|ui| {
                 for (label, m) in [
                     ("Volts DC", v1::DmmMode::DmmVoltsDc),
@@ -703,17 +893,22 @@ impl NearlyBenchApp {
                 ] {
                     if ui.selectable_label(self.dmm_mode == m, label).clicked() {
                         self.dmm_mode = m;
-                        let _ = self.cmd_tx.send(AppCommand::SetDmmMode(m));
+                        let _ = self.cmd_tx.send(AppCommand::SetDmmMode {
+                            mode: m,
+                            reply: None,
+                        });
                     }
                 }
             });
             if let Some(d) = &self.last_dmm {
                 if d.protection_tripped {
                     ui.label(
-                        RichText::new("PTC POLY-FUSE PROTECTION TRIPPED (±30V Fault in Ohms/Diode Mode)")
-                            .size(20.0)
-                            .strong()
-                            .color(Color32::RED),
+                        RichText::new(
+                            "PTC POLY-FUSE PROTECTION TRIPPED (±30V Fault in Ohms/Diode Mode)",
+                        )
+                        .size(20.0)
+                        .strong()
+                        .color(Color32::RED),
                     );
                 } else {
                     ui.label(
@@ -729,13 +924,15 @@ impl NearlyBenchApp {
 
     fn ui_bp_bist_tab(&mut self, ui: &mut egui::Ui) {
         ui.columns(2, |cols| {
-            // Left: Bus Pirate CLI
             cols[0].group(|ui| {
                 ui.heading("Bus Pirate Interactive CLI");
                 ui.horizontal_wrapped(|ui| {
                     for preset in ["?", "i", "v", "m i2c", "[0x08 r:2]", "[0x40 r:2]", "vref 3.3"] {
                         if ui.button(preset).clicked() {
-                            let _ = self.cmd_tx.send(AppCommand::BusPirateCmd(preset.to_string()));
+                            let _ = self.cmd_tx.send(AppCommand::BusPirateCmd {
+                                cmd: preset.to_string(),
+                                reply: None,
+                            });
                         }
                     }
                 });
@@ -746,7 +943,10 @@ impl NearlyBenchApp {
                     {
                         let cmd = self.bp_input.trim().to_string();
                         if !cmd.is_empty() {
-                            let _ = self.cmd_tx.send(AppCommand::BusPirateCmd(cmd));
+                            let _ = self.cmd_tx.send(AppCommand::BusPirateCmd {
+                                cmd,
+                                reply: None,
+                            });
                             self.bp_input.clear();
                         }
                     }
@@ -758,21 +958,22 @@ impl NearlyBenchApp {
                 });
             });
 
-            // Right: Section 9 BIST & Self-Calibration
             cols[1].group(|ui| {
                 ui.heading("Built-In Self-Test (BIST) & Self-Calibration");
                 ui.horizontal(|ui| {
                     if ui.button("Run Self-Test (<2s)").clicked() {
-                        let _ = self.cmd_tx.send(AppCommand::RunBist);
+                        let _ = self.cmd_tx.send(AppCommand::RunBist { reply: None });
                     }
                     if ui.button("Run Self-Calibration").clicked() {
-                        let _ = self.cmd_tx.send(AppCommand::RunSelfCal);
+                        let _ = self.cmd_tx.send(AppCommand::RunSelfCal { reply: None });
                     }
                 });
 
                 if let Some(rep) = &self.last_bist {
                     let badge = if rep.all_passed {
-                        RichText::new("ALL CHECKS PASSED").strong().color(Color32::LIGHT_GREEN)
+                        RichText::new("ALL CHECKS PASSED")
+                            .strong()
+                            .color(Color32::LIGHT_GREEN)
                     } else {
                         RichText::new("FAULT DETECTED").strong().color(Color32::RED)
                     };
@@ -825,9 +1026,27 @@ impl NearlyBenchApp {
                         changed = true;
                     }
                 }
-                changed |= ui.add(egui::Slider::new(&mut self.sim_r_ohms, 100.0..=100_000.0).logarithmic(true).text("R (Ohm)")).changed();
-                changed |= ui.add(egui::Slider::new(&mut self.sim_c_nf, 1.0..=10_000.0).logarithmic(true).text("C (nF)")).changed();
-                changed |= ui.add(egui::Slider::new(&mut self.sim_l_mh, 0.1..=100.0).logarithmic(true).text("L (mH)")).changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(&mut self.sim_r_ohms, 100.0..=100_000.0)
+                            .logarithmic(true)
+                            .text("R (Ohm)"),
+                    )
+                    .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(&mut self.sim_c_nf, 1.0..=10_000.0)
+                            .logarithmic(true)
+                            .text("C (nF)"),
+                    )
+                    .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(&mut self.sim_l_mh, 0.1..=100.0)
+                            .logarithmic(true)
+                            .text("L (mH)"),
+                    )
+                    .changed();
                 ui.horizontal(|ui| {
                     ui.label("Simulated USB-C PD Charger:");
                     for &w in &[15u32, 30, 45, 65] {
@@ -850,11 +1069,21 @@ impl NearlyBenchApp {
             cols[1].group(|ui| {
                 ui.heading("Classroom Fault Injection");
                 let mut chg = false;
-                chg |= ui.checkbox(&mut self.fault_short_vp, "Short V+ to GND (trips 300 mA foldback)").changed();
-                chg |= ui.checkbox(&mut self.fault_short_vm, "Short V- to GND (trips 300 mA foldback)").changed();
-                chg |= ui.checkbox(&mut self.fault_short_vpwr, "Short V_PWR to GND (trips PD breaker)").changed();
-                chg |= ui.checkbox(&mut self.fault_dmm_ov, "Inject +24V onto DMM (trips 220R PTC in Ohms)").changed();
-                chg |= ui.checkbox(&mut self.fault_dio_ptc, "Open DIO2 PTC polyfuse (BIST detects)").changed();
+                chg |= ui
+                    .checkbox(&mut self.fault_short_vp, "Short V+ to GND (trips 300 mA foldback)")
+                    .changed();
+                chg |= ui
+                    .checkbox(&mut self.fault_short_vm, "Short V- to GND (trips 300 mA foldback)")
+                    .changed();
+                chg |= ui
+                    .checkbox(&mut self.fault_short_vpwr, "Short V_PWR to GND (trips PD breaker)")
+                    .changed();
+                chg |= ui
+                    .checkbox(&mut self.fault_dmm_ov, "Inject +24V onto DMM (trips 220R PTC in Ohms)")
+                    .changed();
+                chg |= ui
+                    .checkbox(&mut self.fault_dio_ptc, "Open DIO2 PTC polyfuse (BIST detects)")
+                    .changed();
                 if ui.button("Clear All Simulated Faults").clicked() {
                     self.fault_short_vp = false;
                     self.fault_short_vm = false;
@@ -880,8 +1109,8 @@ impl eframe::App for NearlyBenchApp {
             ui.horizontal(|ui| {
                 ui.heading(RichText::new("NearlyBench").strong());
                 ui.separator();
-                ui.label("RPC:");
-                ui.add(egui::TextEdit::singleline(&mut self.rpc_addr).desired_width(140.0));
+                ui.label("Device:");
+                ui.add(egui::TextEdit::singleline(&mut self.rpc_addr).desired_width(135.0));
                 if ui.button("Connect").clicked() {
                     let _ = self.cmd_tx.send(AppCommand::Connect(self.rpc_addr.clone()));
                 }
@@ -902,16 +1131,28 @@ impl eframe::App for NearlyBenchApp {
                 if ui.button("SINGLE").clicked() {
                     self.running = false;
                     let _ = self.cmd_tx.send(AppCommand::SetRunning(false));
-                    let _ = self.cmd_tx.send(AppCommand::SingleCapture);
+                    let _ = self.cmd_tx.send(AppCommand::SingleCapture { reply: None });
                 }
                 if ui.button("BIST").clicked() {
                     self.active_tab = ActiveTab::BusPirateBist;
-                    let _ = self.cmd_tx.send(AppCommand::RunBist);
+                    self.shared.update(|s| s.active_tab = ActiveTab::BusPirateBist);
+                    let _ = self.cmd_tx.send(AppCommand::RunBist { reply: None });
+                }
+
+                if !self.control_bind.is_empty() {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!("App RPC: http://{}/rpc", self.control_bind))
+                                .small()
+                                .color(Color32::from_rgb(130, 190, 255)),
+                        );
+                    });
                 }
             });
 
             ui.separator();
             ui.horizontal(|ui| {
+                let prev = self.active_tab;
                 ui.selectable_value(&mut self.active_tab, ActiveTab::Scope, "Oscilloscope & FFT");
                 ui.selectable_value(&mut self.active_tab, ActiveTab::Bode, "Bode Plotter");
                 ui.selectable_value(&mut self.active_tab, ActiveTab::Awg, "AWG (Gen 1/2)");
@@ -920,22 +1161,38 @@ impl eframe::App for NearlyBenchApp {
                 if self.connected_info.as_ref().map(|i| i.is_simulator).unwrap_or(true) {
                     ui.selectable_value(&mut self.active_tab, ActiveTab::SimBench, "QEMU Virtual Bench");
                 }
+                if self.active_tab != prev {
+                    let tab = self.active_tab;
+                    self.shared.update(|s| s.active_tab = tab);
+                }
             });
         });
 
         egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label(&self.status_line);
+                if !self.last_remote_note.is_empty() {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(&self.last_remote_note)
+                                .small()
+                                .color(Color32::from_rgb(180, 225, 160)),
+                        );
+                    });
+                }
             });
         });
 
-        egui::CentralPanel::default().show(ctx, |ui| match self.active_tab {
-            ActiveTab::Scope => self.ui_scope_tab(ui),
-            ActiveTab::Bode => self.ui_bode_tab(ui),
-            ActiveTab::Awg => self.ui_awg_tab(ui),
-            ActiveTab::PowerDmm => self.ui_power_dmm_tab(ui),
-            ActiveTab::BusPirateBist => self.ui_bp_bist_tab(ui),
-            ActiveTab::SimBench => self.ui_sim_tab(ui),
+        egui::CentralPanel::default().show(ctx, |ui| {
+            self.ui_teaching_banner(ui);
+            match self.active_tab {
+                ActiveTab::Scope => self.ui_scope_tab(ui),
+                ActiveTab::Bode => self.ui_bode_tab(ui),
+                ActiveTab::Awg => self.ui_awg_tab(ui),
+                ActiveTab::PowerDmm => self.ui_power_dmm_tab(ui),
+                ActiveTab::BusPirateBist => self.ui_bp_bist_tab(ui),
+                ActiveTab::SimBench => self.ui_sim_tab(ui),
+            }
         });
     }
 }

@@ -1,19 +1,123 @@
 // Copyright 2026 NearlyBench Contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio so any AI agent
-// can directly orchestrate NearlyBench measurements, power rails, and virtual DUTs.
+// Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio.
+// Supports two backends:
+//   1. Direct hardware/QEMU Pigweed RPC (`NearlyBenchClient`)
+//   2. Live `nb-app` Control RPC (`AppRpcClient`) — co-pilots the student's live GUI
+//      window AND eliminates USB bus contention when human & AI share one device!
 
 use std::sync::Arc;
 
-use anyhow::Result;
-use nearlybench_core::NearlyBenchClient;
+use anyhow::{anyhow, Result};
+use nearlybench_core::{AppRpcClient, NearlyBenchClient};
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use crate::tools::{dispatch_tool, tool_definitions};
 
+pub enum McpBackend {
+    Direct(Arc<NearlyBenchClient>),
+    ViaApp(Arc<AppRpcClient>),
+}
+
+fn app_mode_tools() -> Value {
+    let mut base = tool_definitions().as_array().cloned().unwrap_or_default();
+    base.extend([
+        json!({
+            "name": "nb_app_get_state",
+            "description": "Read the full live desktop GUI state (active tab, waveforms, Bode sweep, PSU telemetry, teaching banner) so the AI tutor sees what the student sees.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "nb_app_set_tab",
+            "description": "Switch the active workbench tab in the student's live nb-app window.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "tab": { "type": "string", "enum": ["scope","bode","awg","power_dmm","bus_pirate_bist","sim_bench"] }
+                },
+                "required": ["tab"]
+            }
+        }),
+        json!({
+            "name": "nb_app_set_teaching_banner",
+            "description": "Show (or clear) a live teaching callout banner and optional vertical frequency marker directly on the student's Scope FFT and Bode plots.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "clear": { "type": "boolean", "default": false },
+                    "title": { "type": "string" },
+                    "message": { "type": "string" },
+                    "severity": { "type": "string", "enum": ["info","tip","warning","challenge"], "default": "info" },
+                    "step_badge": { "type": "string" },
+                    "plot_marker_hz": { "type": "number" },
+                    "plot_marker_label": { "type": "string" }
+                }
+            }
+        }),
+        json!({
+            "name": "nb_app_run_bode_sweep",
+            "description": "Switch nb-app to the Bode Plotter tab and run a live logarithmic frequency sweep visible point-by-point to the student.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "f_start": { "type": "number", "default": 100.0 },
+                    "f_stop": { "type": "number", "default": 20000.0 },
+                    "steps": { "type": "integer", "default": 16 },
+                    "vpp": { "type": "number", "default": 4.0 }
+                }
+            }
+        }),
+    ]);
+    Value::Array(base)
+}
+
+async fn dispatch_via_app(app: &AppRpcClient, name: &str, args: &Value) -> Result<Value> {
+    match name {
+        "nb_app_get_state" => app.call("app.get_state", json!({})).await,
+        "nb_app_set_tab" => app.call("app.set_tab", args.clone()).await,
+        "nb_app_set_teaching_banner" => app.call("app.set_teaching_banner", args.clone()).await,
+        "nb_app_run_bode_sweep" => app.call("app.run_bode_sweep", args.clone()).await,
+        "nb_get_device_info" => {
+            let st = app.call("app.get_state", json!({})).await?;
+            Ok(st.get("device_info").cloned().unwrap_or(st))
+        }
+        "nb_configure_awg" => app.call("app.set_awg", args.clone()).await,
+        "nb_capture_scope" => {
+            if args.get("sample_rate_hz").is_some() || args.get("num_samples").is_some() {
+                let _ = app
+                    .call(
+                        "app.configure_scope",
+                        json!({
+                            "sample_rate_hz": args.get("sample_rate_hz").and_then(|v| v.as_u64()).unwrap_or(100000),
+                            "record_length": args.get("num_samples").and_then(|v| v.as_u64()).unwrap_or(256),
+                        }),
+                    )
+                    .await;
+            }
+            app.call("app.capture_scope", json!({})).await
+        }
+        "nb_set_power_rails" => app.call("app.set_psu", args.clone()).await,
+        "nb_get_power_telemetry" => {
+            let st = app.call("app.get_state", json!({})).await?;
+            Ok(st.get("psu_telemetry").cloned().unwrap_or(st))
+        }
+        "nb_measure_dmm" => app.call("app.set_dmm", args.clone()).await,
+        "nb_run_bist" => app.call("app.run_bist", json!({ "switch_tab": true })).await,
+        "nb_run_self_calibration" => app.call("app.run_self_cal", json!({})).await,
+        "nb_bus_pirate" => app.call("app.bus_pirate", args.clone()).await,
+        "nb_sim_configure_dut" => app.call("app.sim_configure_dut", args.clone()).await,
+        "nb_sim_inject_fault" => app.call("app.sim_inject_fault", args.clone()).await,
+        _ => Err(anyhow!("unknown tool '{name}'")),
+    }
+}
+
 pub async fn run_mcp_stdio(client: Arc<NearlyBenchClient>) -> Result<()> {
+    run_mcp_with_backend(McpBackend::Direct(client)).await
+}
+
+pub async fn run_mcp_with_backend(backend: McpBackend) -> Result<()> {
     let stdin = BufReader::new(tokio::io::stdin());
     let mut lines = stdin.lines();
     let mut stdout = tokio::io::stdout();
@@ -40,7 +144,6 @@ pub async fn run_mcp_stdio(client: Arc<NearlyBenchClient>) -> Result<()> {
         let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
         let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
 
-        // Notifications have no id -> no response required
         if req.get("id").is_none() {
             continue;
         }
@@ -58,15 +161,25 @@ pub async fn run_mcp_stdio(client: Arc<NearlyBenchClient>) -> Result<()> {
                     }
                 }
             }),
-            "tools/list" => json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "result": { "tools": tool_definitions() }
-            }),
+            "tools/list" => {
+                let tools = match &backend {
+                    McpBackend::Direct(_) => tool_definitions(),
+                    McpBackend::ViaApp(_) => app_mode_tools(),
+                };
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": { "tools": tools }
+                })
+            }
             "tools/call" => {
                 let tool_name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
                 let tool_args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-                match dispatch_tool(&client, tool_name, &tool_args).await {
+                let res = match &backend {
+                    McpBackend::Direct(c) => dispatch_tool(c, tool_name, &tool_args).await,
+                    McpBackend::ViaApp(app) => dispatch_via_app(app, tool_name, &tool_args).await,
+                };
+                match res {
                     Ok(val) => json!({
                         "jsonrpc": "2.0",
                         "id": id,

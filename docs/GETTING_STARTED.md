@@ -85,20 +85,43 @@ This starts `qemu-system-arm -M mps2-an521 -cpu cortex-m33` and exposes:
 
 ### Terminal 2 — Launch the Desktop Workbench GUI (`nb-app`)
 
-With `make sim-up` running in Terminal 1, launch the GPU-accelerated Rust `egui` workbench (Oscilloscope + Live FFT, Bode Plotter, Dual AWG, Triple PSU + Foldback Breakers, DMM, Bus Pirate CLI, BIST/Self-Cal, and QEMU Virtual Bench):
+With `make sim-up` running in Terminal 1, launch the GPU-accelerated Rust `egui` workbench (Oscilloscope + Live FFT, Bode Plotter, Dual AWG, Triple PSU + Foldback Breakers, DMM, Bus Pirate CLI, BIST/Self-Cal, and QEMU Virtual Bench).
+
+`nb-app` owns the single device/USB connection (eliminating USB bus contention when a human and AI agent collaborate on the same bench) and exposes a **Live Control RPC Server** on `http://127.0.0.1:8090`:
+
+- `POST /rpc` — JSON-RPC 2.0 (`app.get_state`, `app.set_tab`, `app.set_awg`, `app.set_psu`, `app.run_bode_sweep`, `app.set_teaching_banner`, etc.)
+- `GET /api/v1/state` — Full live GUI & hardware state snapshot JSON
+- `GET /api/v1/events` — Server-Sent Events (SSE) live state stream
+- `GET /api/v1/methods` — Self-describing method catalog
 
 ```bash
 # On Linux X11 desktop (run `xhost +local:` once if Docker needs X11 access):
 make app
 
 # Or run the native binary directly on Linux/macOS/Windows:
-./host/rust/target/debug/nb-app --rpc 127.0.0.1:4441
-
-# Or run a headless Bode sweep verification without a display:
-./host/rust/target/debug/nb-app --rpc 127.0.0.1:4441 --bode-smoke
+./host/rust/target/debug/nb-app --rpc 127.0.0.1:4441 --control-http 127.0.0.1:8090
 ```
 
-### Terminal 2 (Alternative) — Control the Virtual Bench via CLI (`nb`)
+### Terminal 3 — Script / Co-Pilot the Live GUI (`nb app`, Python Teaching Demo, or MCP)
+
+Every command below updates the **live open `nb-app` window** in real time so a student can watch sliders move, tabs switch, waveforms update, and teaching banners + plot markers appear:
+
+```bash
+# Run the built-in 4-step guided undergraduate RC Low-Pass Filter & Foldback Protection lab:
+make teach-demo
+
+# Control the live GUI from the CLI:
+make nb ARGS='app state'
+make nb ARGS='app tab scope'
+make nb ARGS='app teach --step "Step 1/3" --severity tip --title "Check Cutoff" --message "Notice CH2 drops to 70.7% at fc = 1.59 kHz" --marker-hz 1591.5 --marker-label "fc"'
+make nb ARGS='app bode --start 100 --stop 20000 --steps 16 --vpp 4.0'
+make nb ARGS='app rpc app.set_awg --params "{\"channel\":0,\"waveform\":\"sine\",\"frequency_hz\":1591.5,\"amplitude_vpp\":4.0}"'
+
+# Or connect an AI Tutor / Agent via MCP routed THROUGH nb-app (zero USB contention!):
+make mcp-app
+```
+
+### Terminal 2 (Alternative) — Control the Virtual Bench Directly via CLI (`nb`)
 
 ```bash
 # Query device info & run 8-check Built-In Self-Test
