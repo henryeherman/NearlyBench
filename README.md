@@ -1,23 +1,23 @@
 # NearlyBench
 
-An open-source, student-proof, at-cost (~$38.50 BOM) USB test and measurement instrument for undergraduate circuits education — built around the **NXP MCX N947** (dual ARM Cortex-M33), **Zephyr RTOS**, **Google Pigweed (`pw_rpc` / `pw_hdlc`)**, and a **Rust host SDK & AI-agent API**.
+An open-source, student-proof, at-cost (~$38.85 BOM @ Qty 25) USB test and measurement instrument for undergraduate circuits education — built around the **NXP MCX N947** (`MCXN947VNL` HLQFP-100, dual ARM Cortex-M33), **Zephyr RTOS**, **Google Pigweed (`pw_rpc` / `pw_hdlc`)**, and a **Rust host SDK / Desktop App / WebGL2+WebUSB UI / AI-agent API**.
 
 ## Features
 
-- **2-Channel Oscilloscope (CH1, CH2):** 1 MΩ || 15 pF, ±15V continuous fault tolerance, 40 MSPS dual-channel AD9288 (burst + continuous streaming).
-- **2-Channel Arbitrary Waveform Generator (AWG1, AWG2):** 50 Ω output, ±5V Hi-Z, short-circuit safe.
+- **2-Channel Oscilloscope (CH1, CH2):** 1 MΩ || 15 pF, ±15V continuous fault tolerance, 40 MSPS dual-channel AD9288 (**Burst Mode** up to 40 MSPS into SRAM; **Stream Mode** up to 15 MSPS continuous over USB-HS).
+- **2-Channel Arbitrary Waveform Generator (AWG1, AWG2):** 50 Ω output, ±5V Hi-Z, short-circuit safe (internal 12-bit DACs, 100 Hz–200 kHz sine; FlexPWM square-wave step/harmonic check for HF BIST).
 - **Triple Programmable Power Supply:**
   - `V+`: 0V to +10V @ 300 mA (linear, foldback protected)
   - `V-`: 0V to -10V @ 300 mA (linear, foldback protected)
-  - `V_PWR`: 0.8V to 18V @ up to 2.5A (dynamically power-budgeted to negotiated USB-C PD + 30W isolated DC-DC brick)
+  - `V_PWR`: 0.8V to 18V @ up to 2.5A (**~24W–25W continuous**, dynamically capped to `min(PD_contract, 26W - rail_overhead)` by the 30W isolated DC-DC brick)
 - **Student-Proof DMM (V / Ω / Diode):** ±30V tolerant even in Ω mode via 220 Ω PTC + blocking diode.
 - **8-Channel Logic Analyzer & Bus Pirate (DIO 0–7):** 1.8V / 3.3V / 5.0V selectable `VREF_OUT`, SUMP protocol (PulseView / sigrok compatible), and VT100 interactive Bus Pirate CLI.
-- **1.5 kV Galvanic Isolation:** ADuM3165 (480 Mbps USB) + ISO1640 (HUSB238 PD I2C) + 30W isolated DC-DC brick.
-- **Built-In Self-Test (BIST) & Self-Calibration:** 2.500V reference, 10.00 kΩ reference resistor, internal loopback mux, and CRC-32 calibration storage.
+- **1.5 kV Galvanic Isolation:** ADuM3165 (480 Mbps USB + dedicated 24 MHz clock) + ISO1640 (HUSB238 PD I2C) + 30W isolated DC-DC brick (~26W net @ ~87% efficiency).
+- **Built-In Self-Test (BIST) & Self-Calibration:** 2.500V reference, 10.00 kΩ reference resistor, internal loopback mux (100 Hz–200 kHz DAC sweep + FlexPWM HF step/harmonic check), and CRC-32 NVS calibration storage.
 - **QEMU Dual Cortex-M33 Simulator:** Run real ARM Cortex-M33 Zephyr + Pigweed firmware in QEMU (`mps2-an521`) with a simulated analog/digital circuit plant before hardware arrives.
 - **Rust Desktop Workbench with Live Control RPC (`nb-app`) & Direct USB (`nusb`):** Native GPU-accelerated `egui` app (Scope, Live FFT, Bode Plotter, AWG, PSU/DMM, Bus Pirate, BIST, QEMU Virtual Bench) supporting both QEMU TCP (`127.0.0.1:4441`) and direct High-Speed USB Bulk (`--rpc usb` / `usb://SERIAL`), with an embedded CORS-enabled **JSON-RPC 2.0 + SSE Control Server (`:8090`)**, live Teaching Banners & plot markers, `nb app` CLI client, and `nb-agent --app-rpc --mcp` AI co-pilot mode — eliminating USB bus contention so humans and AI tutors share one live instrument.
 - **Zero-Install WebGL2 + WebUSB Browser UI (`host/web/`):** Hardware-accelerated WebGL2 oscilloscope, live FFT spectrum, Guided IR Morse Decoder, AWG/PSU/DMM/BIST controls, and dual transport (Live `nb-app` Control RPC over HTTP/SSE or direct Chromium WebUSB Bulk speaking wire-identical Pigweed `pw_hdlc` / `pw_rpc`).
-- **Automated Integration/HIL & Qty-25 EOL Verification (`tests/` + GitHub Actions CI):** 9-stage QEMU E2E suite, 8-test Python Integration/HIL suite (reusable identically on physical FRDM-MCXN947 hardware via `NB_HIL=1`), and Qty-25 EOL manufacturing acceptance runner generating JSON QC reports.
+- **Automated Testing, Coverage & HIL/EOL CI (`make test`, `make coverage`, GitHub Actions):** Zephyr `ztest` firmware unit suite on `native_sim` (ASan+UBSan, `60.4%` line / `74.0%` function coverage), `cargo clippy -D warnings`, 13 Rust unit/contract tests, 11 Web unit/transport tests (`84–96%` V8 coverage), 9-stage QEMU E2E suite, 9-test Python Integration/HIL suite (reusable on physical silicon via `NB_HIL=1`), 2 live streaming/mux concurrency tests, and Qty-25 EOL manufacturing acceptance runner.
 
 ## Quick Start (Docker Only — Zero Local Tooling)
 

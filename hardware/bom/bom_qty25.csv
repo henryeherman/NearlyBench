@@ -1,18 +1,19 @@
 subsystem,part_name,recommended_mpn,qty,est_unit_usd,notes
 Isolated Power & USB,USB-C PD Sink Controller,HUSB238,1,0.55,I2C address 0x08; Adafruit PID 5807/5991 reference
 Isolated Power & USB,I2C Digital Isolator,ISO1640BDR,1,1.65,1.5kV+ bidirectional I2C across moat
-Isolated Power & USB,HS USB 2.0 Isolator,ADuM3165BRSZ,1,4.80,480 Mbps isolated USB; requires external clock crystal
-Isolated Power & USB,30W Isolated DC-DC Brick,TBD-30W-9-36V-TO-24V,1,4.10,+24V_ISO output; 1.5kV DC isolation
+Isolated Power & USB,HS USB 2.0 Isolator,ADuM3165BRSZ,1,4.80,480 Mbps isolated USB; clocked by dedicated 24 MHz crystal/oscillator
+Isolated Power & USB,ADuM3165 24 MHz Clock,24MHz-XTAL-3225 (or 24MHz CMOS Osc),1,0.35,Dedicated 24 MHz external clock crystal (+ load caps) or CMOS oscillator for ADuM3165BRSZ
+Isolated Power & USB,30W Isolated DC-DC Brick,TBD-30W-9-36V-TO-24V,1,4.10,+24V_ISO output (~26W net @ ~87% eff); 1.5kV DC isolation; firmware caps V_PWR to min(PD 26W-overhead)
 Isolated Power & USB,USB ESD & VBUS Protection,USBLC6-2SC6 + SMBJ24CA + AO3401A,1,0.40,Inrush limit <500mA + TVS
-MCU & ADC,Core Microcontroller,MCXN947VDF,1,5.20,HLQFP-100 dual Cortex-M33 @ 150MHz + USB1 HS PHY
+MCU & ADC,Core Microcontroller,MCXN947VNL (HLQFP-100),1,5.20,HLQFP-100 dual Cortex-M33 @ 150MHz + USB1 HS PHY (FRDM-MCXN947 dev kit uses VFBGA-184 MCXN947VDF)
 MCU & ADC,Dual 8-bit 40 MSPS ADC,AD9288BSTZ-40,1,2.80,Parallel 16-bit bus into FlexIO0/SmartDMA
 MCU & ADC,System Crystal & Passives,24MHz-XTAL,1,0.30,Main PLL clock + decoupling
 Power Stage,Inverting Regulator (-12V),TPS5430DDAR,1,0.95,-12V_ISO analog rail
 Power Stage,Logic Buck (+3.3V/+12V),TPS54302DDCR,2,0.85,Step-down from +24V_ISO
-Power Stage,High-Power Buck (V_PWR),MP2315GJ / TPS54302,1,1.10,0.8V-18V up to 2.5A with P-FET load switch
+Power Stage,High-Power Buck (V_PWR),MP2315GJ / TPS54302,1,1.10,0.8V-18V up to 2.5A (~24W-25W continuous cap via 30W isolated brick) with P-FET load switch
 Power Stage,Bipolar Power Op-Amp,OPA2544T,1,2.20,V+/V- linear ±10V @ 300mA foldback stage
-Power Stage,Digital Potentiometer,MCP4251-103E,1,0.75,SPI setpoint steering for PSU rails
-Power Stage,Current/Power Monitors,INA219AIDCNR / INA226,3,1.35,High-side telemetry on V+ V- V_PWR (LPI2C1)
+Power Stage,Digital Potentiometer,MCP4251-103E,1,0.75,SPI setpoint steering for PSU rails (LPSPI4 on HLQFP-100)
+Power Stage,Current/Power Monitors,INA219AIDCNR / INA226,3,1.35,High-side telemetry on V+ V- V_PWR (LPI2C2 on HLQFP-100)
 AFE AWG DIO,Scope Input Buffer,OPA2350UA,1,1.40,Rail-to-rail high-speed buffer after 1M divider
 AFE AWG DIO,AWG Line Driver,LMH6643MA,1,1.10,50-ohm short-circuit safe output driver
 AFE AWG DIO,Analog Muxes (AFE),74HC4051D,2,0.40,AC/DC coupling and 1x/10x attenuation select

@@ -6,7 +6,7 @@ System Engineering & Interface Specification — Target Qty 25 PCBA Revision
 
 * **Purpose:** NearlyBench is a low-cost, open-source, student-proof USB test and measurement instrument designed for introductory through advanced undergraduate circuits courses. Supports progressive curricula from basic DC/Ohm's law, to IR LED Morse code, audio/optical modulation, and intermediate RF/FM heterodyne demonstrations.  
 * **Target Unit Cost:** \~\$36.50 to \$38.50 per unit at quantity 25 via JLCPCB PCBA (surface-mount assembly with standard passives, 30W isolated DC-DC brick, ISO1640, and 3A programmable buck stage).  
-* **Core Microcontroller:** NXP MCX N947VDF (HLQFP-100 package, dual ARM Cortex-M33 cores @ 150 MHz, 2 MB on-chip Flash, integrated 480 Mbps High-Speed USB PHY, 3× 12-bit DACs, 3× internal operational amplifiers, and SmartDMA / FlexIO high-speed parallel peripherals).  
+* **Core Microcontroller:** NXP MCX N947VNL (HLQFP-100 package for custom PCB; FRDM-MCXN947 dev kit uses VFBGA-184 MCXN947VDF; dual ARM Cortex-M33 cores @ 150 MHz, 2 MB on-chip Flash, integrated 480 Mbps High-Speed USB PHY, 3× DACs, 3× internal operational amplifiers, and SmartDMA / FlexIO high-speed parallel peripherals).  
 * **High-Speed Data & Power Delivery:** Single USB-C interface providing up to 45W–65W USB-C PD sink capability (15V–20V negotiated dynamically via I2C-controlled HUSB238 bridged across the isolation barrier via an ISO1640 I2C isolator, based on Adafruit PID 5807/5991) and 480 Mbps High-Speed USB 2.0 communication. Galvanically isolated to 1.5 kV continuous across an isolation moat via an Analog Devices ADuM3165 digital isolator and a 30W isolated DC-DC brick converter (+24V\_ISO output).  
 * **Prototyping & Bring-Up Platform:** NXP FRDM-MCXN947 evaluation board (target delivery February 2027\) utilized for initial firmware driver verification, SmartDMA ADC ingestion, and USB stack deployment prior to final custom board spin.  
 * **Firmware & Software Stack:** Zephyr RTOS paired with Google Pigweed micro-framework (`pw_rpc`, `pw_web`, `pw_transfer`, `pw_system`, `pw_console`). Enables a zero-installation, browser-based WebUSB/WebGL client compatible with standard operating systems and student Chromebooks.  
@@ -24,7 +24,7 @@ The instrument is engineered onto a compact 100 mm × 80 mm four-layer stackup. 
 |  |  | **AWG 2** (Gen 2\) | 50 Ω output impedance, ±5V swing into Hi-Z (±2.5V into 50 Ω), independent DAC source. |
 | **Right Edge (Power & DMM)** | 5× 4 mm Shrouded Banana Jacks | **Red (V+)** | Precision bipolar positive DC supply: 0V to \+10V @ 300 mA, low-noise linear op-amp output with closed-loop telemetry and foldback. |
 |  |  | **Blue (V-)** | Precision bipolar negative DC supply: 0V to \-10V @ 300 mA, low-noise linear op-amp output with closed-loop telemetry and foldback. |
-|  |  | **Orange (V\_PWR)** | High-power single-ended DC supply: 0.8V to 18V @ 2.5A (45W max, dynamically capped to negotiated USB-C PD wattage), programmable buck \+ electronic fuse. |
+|  |  | **Orange (V\_PWR)** | High-power single-ended DC supply: 0.8V to 18V @ up to 2.5A (~24W–25W continuous, dynamically capped to `min(PD_contract, 26W - rail_overhead)` by the 30W isolated DC-DC brick), programmable buck + electronic fuse. |
 |  |  | **Black (GND)** | Common isolated reference node (`GND_ISO`). |
 |  |  | **Yellow (DMM)** | Multiplexed DMM input for Voltage, Resistance, and Diode drops. ±30V tolerant. |
 | **Front Edge (Digital)** | 1× 2×6 0.1" Shrouded Header | **Top Row** | DIO 0, DIO 1, DIO 2, DIO 3, DIO 4, DIO 5 (Logic Analyzer / Bus Pirate). |
@@ -167,12 +167,12 @@ The bill of materials is structured to leverage components commonly stocked in t
 
 | Subsystem Component Group | Primary Integrated Circuits & Passives | Est. Unit Cost (USD) |
 | :---- | :---- | :---- |
-| **Isolated Power & USB Data** | HUSB238 PD sink, ISO1640 I2C isolator, ADuM3165 480 Mbps isolator, 30W isolated DC-DC brick (+24V\_ISO), USBLC6-2SC6, SMBJ24CA | \$11.50 |
-| **Microcontroller & ADC** | NXP MCX N947VDF (HLQFP-100), AD9288BSTZ-40, 24 MHz crystals, passives | \$8.30 |
+| **Isolated Power & USB Data** | HUSB238 PD sink, ISO1640 I2C isolator, ADuM3165 480 Mbps isolator + dedicated 24 MHz clock crystal/osc, 30W isolated DC-DC brick (+24V\_ISO, ~26W net), USBLC6-2SC6, SMBJ24CA | \$11.85 |
+| **Microcontroller & ADC** | NXP MCX N947VNL (HLQFP-100), AD9288BSTZ-40, 24 MHz MCU crystal, passives | \$8.30 |
 | **Bipolar & High-Power Stage (±10V, V\_PWR)** | TPS5430 inverter, TPS54302 buck, V\_PWR 3A buck stage, OPA2544 dual power op-amp, MCP4251, 3× INA219/INA226 | \$7.20 |
 | **AFE, AWG & Protected DIO** | OPA2350, LMH6643, 74HC4051 muxes, TXS0108E translator, BAT54S arrays, 0603 PTCs | \$4.80 |
 | **Connectors & Fabrication** | 4× PCB-mount BNCs, 5× 4 mm shrouded bananas, 2×6 box header, 100×80 mm 4L PCB \+ PCBA | \$6.80 |
-| **Total Estimated Cost per Unit** | *(Target production assembly with 30W isolated DC-DC & V\_PWR; excludes external BNC probes/leads)* | **\$38.50** |
+| **Total Estimated Cost per Unit** | *(Target production assembly with 30W isolated DC-DC, ADuM3165 24 MHz clock & V\_PWR; excludes external BNC probes/leads)* | **\$38.85** |
 
 ## **8\. Next Steps & Bring-Up Roadmap (Dec 2026 – Feb 2027\)**
 
@@ -201,7 +201,7 @@ Adding built-in self-test (BIST) and self-calibration adds roughly \$1.50 to \$2
 
 ### **Subsystem Self-Test & Self-Calibration Coverage**
 
-* **Oscilloscope (CH1, CH2) & DMM Voltmeter:** Zero/offset calibration via GND\_ISO at 1x and 10x gain; gain calibration via 2.500V reference (turns 1% divider resistors into \~0.1% software-calibrated accuracy); AC flatness verification via AWG1 → CH1 frequency sweep (100 Hz to 10 MHz).  
+* **Oscilloscope (CH1, CH2) & DMM Voltmeter:** Zero/offset calibration via GND\_ISO at 1x and 10x gain; gain calibration via 2.500V reference (turns 1% divider resistors into ~0.1% software-calibrated accuracy); AC flatness verification via internal 12-bit DAC sine sweep (100 Hz – 200 kHz) plus a FlexPWM (`PWM0_A0`) square-wave step/harmonic check for high-frequency response (no external DDS/DAC needed).  
 * **AWG (AWG1, AWG2):** Uses calibrated CH1/CH2 inputs to measure and store DC offset and gain correction tuples across each DAC's output range.  
 * **Bipolar & High-Power Supply (V+, V-, V\_PWR):** Routes scaled V+/V- and V\_PWR into calibrated DMM ADC0 or reads INA219/INA226 bus voltages while sweeping the MCP4251 digipot/DAC setpoints (including V\_PWR from 1.0V to 18.0V); includes an optional N-FET-switched 100 Ω internal test load (verifies \~50 mA draw at \+5.0V), confirms 300 mA foldback on bipolar rails, and verifies dynamic USB-C PD current-limit foldback up to 2.5A.  
 * **Digital I/O & Logic Analyzer (DIO 0–7):** Walking-1/walking-0 check through the TXS0108E to detect damaged 220 Ω PTC polyfuses or shorts; verifies level-shifting across 1.8V, 3.3V, and 5V VREF\_OUT steps.  
