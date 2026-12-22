@@ -24,8 +24,9 @@ An open-source, student-proof, at-cost (~$38.50 BOM) USB test and measurement in
 Only `git`, `make`, and `docker` are needed on your machine:
 
 ```bash
-# Full one-command setup, build, unit tests, 9-stage QEMU E2E, and Integration/HIL + EOL tests
+# Full one-command setup, build, and all test suites (or run `make test` anytime)
 make setup
+make test
 
 # Terminal 1: Launch QEMU Cortex-M33 simulator
 make sim-up

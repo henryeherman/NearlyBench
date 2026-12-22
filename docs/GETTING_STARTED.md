@@ -45,13 +45,8 @@ make west-init
 # 3. Build QEMU Cortex-M33 firmware, FRDM-MCXN947 firmware, Rust workspace, and WebGL UI
 make all
 
-# 4. Run Rust & Web UI unit tests (HDLC framing, Pigweed RPC hashing, FFT, IR Morse decoder, nusb target parsing)
-make rust-test
-make web-test
-
-# 5. Run the automated 9-stage end-to-end verification + 8-test Integration/HIL & EOL suites
-make verify-e2e
-make test-integration
+# 4. Run ALL test suites (Rust unit, Web UI unit, 9-stage QEMU E2E, 8-test Integration/HIL + EOL)
+make test
 ```
 
 ### Expected Verification Output

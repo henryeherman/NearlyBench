@@ -5,11 +5,11 @@ IMAGE ?= nearlybench-dev:latest
 DOCKER_RUN := ./scripts/docker-run.sh
 ARGS ?= --help
 
-.PHONY: help setup docker-build west-init fw-qemu fw-frdm fw-native rust-build rust-test web-install web-build web-test web-dev sim-up app mcp-app teach-demo nb mcp verify-e2e test-integration eol-check clean all shell
+.PHONY: help setup docker-build west-init fw-qemu fw-frdm fw-native rust-build rust-test web-install web-build web-test web-dev sim-up app mcp-app teach-demo nb mcp verify-e2e test-integration test eol-check clean all shell
 
 help:
 	@echo "NearlyBench Docker-backed build & simulation targets:"
-	@echo "  make setup         - Full one-command bootstrap: docker-build + west-init + all + rust-test + verify-e2e"
+	@echo "  make setup         - Full one-command bootstrap: docker-build + west-init + all + test"
 	@echo "  make docker-build  - Build reproducible Docker image (Zephyr SDK, QEMU, Rust, protoc, GUI libs)"
 	@echo "  make west-init     - Initialize & update Zephyr + Pigweed west workspace"
 	@echo "  make fw-qemu       - Build Cortex-M33 firmware for QEMU (mps2/an521/cpu0)"
@@ -27,14 +27,15 @@ help:
 	@echo "  make mcp-app       - Run MCP AI-Agent server co-piloting live nb-app (:8090, zero USB contention)"
 	@echo "  make nb ARGS='...' - Run NearlyBench CLI (supports both direct & 'nb app ...' live GUI control)"
 	@echo "  make mcp           - Run MCP stdio server directly against simulator (:4441)"
+	@echo "  make test          - Run ALL test suites (rust-test, web-test, verify-e2e, test-integration)"
 	@echo "  make verify-e2e    - Run full automated 9-stage QEMU + RPC + SUMP + BP + AI + App RPC test"
 	@echo "  make test-integration - Run Python Integration/HIL & EOL acceptance suite against live QEMU"
 	@echo "  make eol-check     - Run Qty-25 EOL manufacturing acceptance test against running nb-app (:8090)"
-	@echo "  make all           - Build QEMU fw, FRDM-MCXN947 fw, and Rust host workspace"
+	@echo "  make all           - Build QEMU fw, FRDM-MCXN947 fw, Rust workspace, and WebGL UI"
 	@echo "  make shell         - Open interactive shell inside Docker container"
 	@echo "  make clean         - Remove firmware and Rust build artifacts"
 
-setup: docker-build west-init all rust-test web-test verify-e2e test-integration
+setup: docker-build west-init all test
 
 docker-build:
 	docker build -t $(IMAGE) -f docker/Dockerfile .
@@ -105,6 +106,8 @@ verify-e2e:
 
 test-integration:
 	$(DOCKER_RUN) './scripts/run-integration.sh'
+
+test: rust-test web-test verify-e2e test-integration
 
 eol-check:
 	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) 'python3 /workspace/tests/eol_acceptance.py --url http://127.0.0.1:$(APP_RPC_PORT) --out-dir /workspace/build'
