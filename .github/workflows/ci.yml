@@ -1,0 +1,52 @@
+# Copyright 2026 NearlyBench Contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Reproducible CI running inside NearlyBench's Docker build container:
+#   - Builds QEMU Cortex-M33 (mps2/an521/cpu0) & FRDM-MCXN947 firmware
+#   - Builds & unit-tests the Rust workspace (proto, core, sim, cli, agent, app)
+#   - Runs 9-stage QEMU E2E suite + full Python Integration/HIL & EOL suite
+
+name: NearlyBench CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker toolchain image
+        run: make docker-build
+
+      - name: Cache Zephyr & Pigweed west workspace
+        uses: actions/cache@v4
+        with:
+          path: |
+            firmware/.west
+            firmware/zephyr
+            firmware/modules
+            firmware/deps
+          key: west-${{ hashFiles('firmware/app/west.yml') }}
+
+      - name: Initialize Zephyr + Pigweed west workspace
+        run: make west-init
+
+      - name: Build QEMU Cortex-M33 & FRDM-MCXN947 firmware + Rust workspace
+        run: make all
+
+      - name: Run Rust unit tests
+        run: make rust-test
+
+      - name: Run 9-stage live QEMU E2E suite
+        run: make verify-e2e
+
+      - name: Run Integration / HIL & EOL acceptance suite against live QEMU
+        run: make test-integration

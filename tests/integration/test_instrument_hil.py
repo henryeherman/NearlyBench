@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""
+NearlyBench Integration & Hardware-in-the-Loop (HIL) Test Harness.
+Zero external dependencies (Python stdlib unittest + urllib).
+
+Runs the exact same integration suite against:
+  - QEMU Cortex-M33 (`nb-sim` + `nb-app --headless`) in CI / Docker
+  - Physical FRDM-MCXN947 / NearlyBench Rev1 (`NB_HIL=1` skips virtual DUT/fault steps)
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import threading
+import time
+import unittest
+import urllib.request
+from typing import Any
+
+
+class AppRpcClient:
+    """JSON-RPC 2.0 client targeting nb-app's Live Control Server."""
+
+    def __init__(self, base_url: str) -> None:
+        self.base_url = base_url.rstrip("/")
+        self._id = 0
+
+    def call(self, method: str, params: dict[str, Any] | None = None, timeout: float = 30.0) -> Any:
+        self._id += 1
+        payload = json.dumps({
+            "jsonrpc": "2.0",
+            "id": self._id,
+            "method": method,
+            "params": params or {},
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            f"{self.base_url}/rpc",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if "error" in data:
+            raise RuntimeError(f"RPC error ({method}): {data['error']}")
+        return data["result"]
+
+    def get_json(self, path: str, timeout: float = 10.0) -> Any:
+        with urllib.request.urlopen(f"{self.base_url}{path}", timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+
+class NearlyBenchIntegrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.base_url = os.environ.get("NB_APP_URL", "http://127.0.0.1:8090")
+        cls.is_hil = os.environ.get("NB_HIL", "0") == "1"
+        cls.rpc = AppRpcClient(cls.base_url)
+
+        # Wait briefly for nb-app control server & firmware handshake
+        deadline = time.time() + 10.0
+        last_err = None
+        while time.time() < deadline:
+            try:
+                st = cls.rpc.call("app.get_state")
+                if st.get("connected"):
+                    return
+            except Exception as exc:  # noqa: BLE001
+                last_err = exc
+            time.sleep(0.2)
+        raise RuntimeError(f"nb-app at {cls.base_url} did not become connected: {last_err}")
+
+    def test_01_device_info_and_method_catalog(self) -> None:
+        health = self.rpc.get_json("/api/v1/health")
+        self.assertTrue(health["ok"])
+
+        methods = self.rpc.call("app.list_methods")
+        names = {m["name"] for m in methods}
+        for required in (
+            "app.get_state",
+            "app.set_tab",
+            "app.set_awg",
+            "app.set_psu",
+            "app.run_bode_sweep",
+            "app.run_bist",
+            "app.set_teaching_banner",
+        ):
+            self.assertIn(required, names)
+
+        state = self.rpc.call("app.get_state")
+        self.assertTrue(state["connected"])
+        self.assertIsNotNone(state["device_info"])
+        self.assertEqual(state["device_info"]["max_scope_sample_rate_hz"], 40_000_000)
+
+    def test_02_bist_and_self_calibration(self) -> None:
+        if not self.is_hil:
+            self.rpc.call("app.sim_inject_fault", {})
+        bist = self.rpc.call("app.run_bist", {"switch_tab": True})
+        self.assertTrue(bist["all_passed"], f"BIST failed: {bist}")
+        self.assertGreaterEqual(len(bist["checks"]), 5)
+
+        cal = self.rpc.call("app.run_self_cal")
+        self.assertTrue(cal["valid"])
+        self.assertNotEqual(cal["crc32"], 0)
+
+    def test_03_rc_lowpass_bode_sweep(self) -> None:
+        if self.is_hil:
+            self.skipTest("Virtual RC DUT test applies to simulator mode (set NB_HIL=0)")
+        self.rpc.call("app.sim_configure_dut", {
+            "dut": "rc_lowpass",
+            "r_ohms": 1000.0,
+            "c_farads": 100e-9,
+        })
+        res = self.rpc.call("app.run_bode_sweep", {
+            "f_start": 100.0,
+            "f_stop": 20_000.0,
+            "steps": 14,
+            "vpp": 4.0,
+            "switch_tab": True,
+        })
+        self.assertEqual(res["points_count"], 14)
+        fc = res["estimated_fc_hz"]
+        self.assertIsNotNone(fc)
+        self.assertGreaterEqual(fc, 1250.0)
+        self.assertLessEqual(fc, 1950.0)
+        # Verify rolloff: gain at 20 kHz must be at least 15 dB below gain at 100 Hz
+        self.assertLess(res["points"][-1]["gain_db"], res["points"][0]["gain_db"] - 15.0)
+
+    def test_04_rlc_resonator_bandpass_peak(self) -> None:
+        if self.is_hil:
+            self.skipTest("Virtual RLC DUT test applies to simulator mode")
+        # R=200 Ohm, L=10 mH, C=100 nF -> f0 = 1/(2*pi*sqrt(1e-9)) = 5032.9 Hz
+        self.rpc.call("app.sim_configure_dut", {
+            "dut": "rlc_resonator",
+            "r_ohms": 200.0,
+            "l_henries": 10e-3,
+            "c_farads": 100e-9,
+        })
+        res = self.rpc.call("app.run_bode_sweep", {
+            "f_start": 1000.0,
+            "f_stop": 20_000.0,
+            "steps": 15,
+            "vpp": 4.0,
+        })
+        peak_pt = max(res["points"], key=lambda p: p["gain_db"])
+        self.assertGreaterEqual(peak_pt["freq_hz"], 3200.0)
+        self.assertLessEqual(peak_pt["freq_hz"], 7500.0)
+        self.assertGreater(peak_pt["gain_db"], -3.0)
+
+    def test_05_diode_clipper_and_dmm_modes(self) -> None:
+        if self.is_hil:
+            self.skipTest("Virtual Diode DUT test applies to simulator mode")
+        self.rpc.call("app.sim_configure_dut", {
+            "dut": "diode_clipper",
+            "dmm_external_volts": 3.30,
+            "dmm_external_ohms": 4700.0,
+        })
+        self.rpc.call("app.set_awg", {
+            "channel": 0, "enabled": True, "waveform": "sine",
+            "frequency_hz": 1000.0, "amplitude_vpp": 6.0,
+        })
+        self.rpc.call("app.configure_scope", {"sample_rate_hz": 100_000, "record_length": 256})
+        cap = self.rpc.call("app.capture_scope")
+        self.assertGreater(cap["ch1_stats"]["vpp_v"], 5.0)
+        # Clipped at +/-0.68V -> ~1.36 Vpp
+        self.assertLess(cap["ch2_stats"]["vpp_v"], 1.7)
+
+        diode = self.rpc.call("app.set_dmm", {"mode": "diode"})
+        self.assertAlmostEqual(diode["value"], 0.682, delta=0.05)
+
+        ohms = self.rpc.call("app.set_dmm", {"mode": "ohms"})
+        self.assertAlmostEqual(ohms["value"], 4700.0, delta=100.0)
+
+    def test_06_psu_foldback_and_dmm_ptc_fault_recovery(self) -> None:
+        if self.is_hil:
+            self.skipTest("Simulated fault injection applies to simulator mode")
+        # Power up rails cleanly
+        psu = self.rpc.call("app.set_psu", {
+            "v_plus_enabled": True, "v_plus_v": 5.0,
+            "v_minus_enabled": True, "v_minus_v": -5.0,
+            "v_pwr_enabled": True, "v_pwr_v": 12.0,
+            "clear_faults": True,
+        })
+        self.assertFalse(psu["v_plus"]["fault_overcurrent"])
+        self.assertAlmostEqual(psu["v_plus"]["measured_v"], 5.0, delta=0.1)
+
+        # Verify 30W isolated DC-DC brick budget caps V_PWR budget below 26W
+        self.assertLessEqual(psu["usb_pd"]["effective_vpwr_budget_mw"], 26_000)
+
+        # Inject shorts + DMM overvoltage + damaged DIO PTC
+        self.rpc.call("app.sim_inject_fault", {
+            "short_v_plus": True,
+            "dmm_overvoltage": True,
+            "dio_damaged_ptc": True,
+        })
+        tripped = self.rpc.call("app.set_psu", {"v_plus_enabled": True, "v_plus_v": 5.0})
+        self.assertTrue(tripped["v_plus"]["fault_overcurrent"])
+
+        dmm_fault = self.rpc.call("app.set_dmm", {"mode": "ohms"})
+        self.assertTrue(dmm_fault["protection_tripped"])
+
+        bist_fail = self.rpc.call("app.run_bist")
+        self.assertFalse(bist_fail["all_passed"])
+
+        # Clear faults & verify clean self-recovery
+        self.rpc.call("app.sim_inject_fault", {})
+        recovered = self.rpc.call("app.set_psu", {
+            "v_plus_enabled": True, "v_plus_v": 5.0, "clear_faults": True,
+        })
+        self.assertFalse(recovered["v_plus"]["fault_overcurrent"])
+        self.assertTrue(self.rpc.call("app.run_bist")["all_passed"])
+
+    def test_07_bus_pirate_teaching_banner_and_sse_stream(self) -> None:
+        bp1 = self.rpc.call("app.bus_pirate", {"command": "m i2c"})
+        self.assertTrue(bp1["ok"])
+        bp2 = self.rpc.call("app.bus_pirate", {"command": "[0x08 r:2]"})
+        self.assertIn("HUSB238", bp2["output"])
+
+        # Open SSE stream in background thread and verify live state event arrives on tab/banner update
+        sse_received: list[str] = []
+
+        def read_one_sse() -> None:
+            host_port = self.base_url.replace("http://", "")
+            host, port_s = host_port.split(":")
+            with socket.create_connection((host, int(port_s)), timeout=5.0) as sock:
+                sock.sendall(
+                    f"GET /api/v1/events HTTP/1.1\r\nHost: {host_port}\r\nAccept: text/event-stream\r\n\r\n".encode()
+                )
+                buf = b""
+                while b"event: state" not in buf or b"Live SSE Test" not in buf:
+                    chunk = sock.recv(4096)
+                    if not chunk:
+                        break
+                    buf += chunk
+                sse_received.append(buf.decode("utf-8", errors="ignore"))
+
+        t = threading.Thread(target=read_one_sse, daemon=True)
+        t.start()
+        time.sleep(0.15)
+
+        self.rpc.call("app.set_tab", {"tab": "scope"})
+        self.rpc.call("app.set_teaching_banner", {
+            "title": "Live SSE Test",
+            "message": "Teaching banner delivered over SSE!",
+            "severity": "tip",
+            "step_badge": "Test",
+            "plot_marker_hz": 1591.5,
+            "plot_marker_label": "fc",
+        })
+        t.join(timeout=4.0)
+        self.assertTrue(sse_received, "Did not receive SSE live state event")
+        self.assertIn("Live SSE Test", sse_received[0])
+
+        # Clean up teaching banner
+        self.rpc.call("app.set_teaching_banner", {"clear": True})
+        final_state = self.rpc.call("app.get_state")
+        self.assertIsNone(final_state["teaching_banner"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

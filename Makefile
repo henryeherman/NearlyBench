@@ -5,7 +5,7 @@ IMAGE ?= nearlybench-dev:latest
 DOCKER_RUN := ./scripts/docker-run.sh
 ARGS ?= --help
 
-.PHONY: help setup docker-build west-init fw-qemu fw-frdm fw-native rust-build rust-test sim-up app mcp-app teach-demo nb mcp verify-e2e clean all shell
+.PHONY: help setup docker-build west-init fw-qemu fw-frdm fw-native rust-build rust-test sim-up app mcp-app teach-demo nb mcp verify-e2e test-integration eol-check clean all shell
 
 help:
 	@echo "NearlyBench Docker-backed build & simulation targets:"
@@ -24,11 +24,13 @@ help:
 	@echo "  make nb ARGS='...' - Run NearlyBench CLI (supports both direct & 'nb app ...' live GUI control)"
 	@echo "  make mcp           - Run MCP stdio server directly against simulator (:4441)"
 	@echo "  make verify-e2e    - Run full automated 9-stage QEMU + RPC + SUMP + BP + AI + App RPC test"
+	@echo "  make test-integration - Run Python Integration/HIL & EOL acceptance suite against live QEMU"
+	@echo "  make eol-check     - Run Qty-25 EOL manufacturing acceptance test against running nb-app (:8090)"
 	@echo "  make all           - Build QEMU fw, FRDM-MCXN947 fw, and Rust host workspace"
 	@echo "  make shell         - Open interactive shell inside Docker container"
 	@echo "  make clean         - Remove firmware and Rust build artifacts"
 
-setup: docker-build west-init all rust-test verify-e2e
+setup: docker-build west-init all rust-test verify-e2e test-integration
 
 docker-build:
 	docker build -t $(IMAGE) -f docker/Dockerfile .
@@ -82,6 +84,12 @@ mcp:
 
 verify-e2e:
 	$(DOCKER_RUN) './scripts/verify-e2e.sh'
+
+test-integration:
+	$(DOCKER_RUN) './scripts/run-integration.sh'
+
+eol-check:
+	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) 'python3 /workspace/tests/eol_acceptance.py --url http://127.0.0.1:$(APP_RPC_PORT) --out-dir /workspace/build'
 
 all: fw-qemu fw-frdm rust-build
 
