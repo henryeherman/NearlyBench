@@ -1,0 +1,8 @@
+.git/
+firmware/zephyr/
+firmware/modules/
+firmware/deps/
+firmware/build*/
+firmware/.west/
+host/rust/target/
+host/web/node_modules/

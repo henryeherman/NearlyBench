@@ -1,0 +1,21 @@
+services:
+  dev:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: nearlybench-dev:latest
+    working_dir: /workspace
+    volumes:
+      - ..:/workspace
+      - cargo-cache:/opt/cargo-cache
+    ports:
+      - "4440:4440" # QEMU UART0 console
+      - "4441:4441" # QEMU UART1 pw_rpc (HDLC)
+      - "4442:4442" # QEMU UART2 SUMP logic analyzer
+      - "4443:4443" # QEMU UART3 Bus Pirate VT100 CLI
+      - "8080:8080" # Rust AI Agent HTTP API & WebSocket bridge
+    stdin_open: true
+    tty: true
+
+volumes:
+  cargo-cache:

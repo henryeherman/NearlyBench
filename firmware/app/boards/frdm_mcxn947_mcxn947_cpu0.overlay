@@ -1,0 +1,14 @@
+/*
+ * Copyright 2026 NearlyBench Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * NXP FRDM-MCXN947 bring-up devicetree overlay.
+ * Maps initial RPC/SUMP/BusPirate channels to available UARTs until
+ * High-Speed USB1 composite (udc-mcux-ehci) bring-up is verified on hardware.
+ */
+
+/ {
+	aliases {
+		nb-rpc-uart = &flexcomm4_lpuart4;
+	};
+};

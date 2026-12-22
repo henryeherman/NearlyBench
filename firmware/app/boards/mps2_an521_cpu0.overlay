@@ -1,0 +1,40 @@
+/*
+ * Copyright 2026 NearlyBench Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * QEMU ARM MPS2 AN521 (Dual Cortex-M33) overlay:
+ *   uart0 -> Zephyr console / logs      (QEMU -serial 0 / TCP :4440)
+ *   uart1 -> Pigweed RPC over HDLC      (QEMU -serial 1 / TCP :4441)
+ *   uart2 -> SUMP Logic Analyzer        (QEMU -serial 2 / TCP :4442)
+ *   uart3 -> Bus Pirate VT100 CLI       (QEMU -serial 3 / TCP :4443)
+ */
+
+/ {
+	aliases {
+		nb-rpc-uart = &uart1;
+		nb-sump-uart = &uart2;
+		nb-bp-uart = &uart3;
+	};
+};
+
+&uart0 {
+	status = "okay";
+	current-speed = <115200>;
+};
+
+&uart1 {
+	status = "okay";
+	current-speed = <115200>;
+};
+
+&uart2 {
+	status = "okay";
+	current-speed = <115200>;
+};
+
+&uart3 {
+	status = "okay";
+	current-speed = <115200>;
+	/delete-property/ pinctrl-0;
+	/delete-property/ pinctrl-names;
+};

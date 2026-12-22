@@ -1,0 +1,21 @@
+# Nanopb static allocation bounds for MCX N947 / Cortex-M33 firmware
+nearlybench.v1.DeviceInfo.firmware_version  max_size:32
+nearlybench.v1.DeviceInfo.board_name        max_size:32
+nearlybench.v1.DeviceInfo.mcu_name          max_size:32
+nearlybench.v1.DeviceInfo.serial_number     max_size:32
+
+nearlybench.v1.ScopeStatus.message          max_size:64
+nearlybench.v1.ScopeFrame.ch1_samples       max_size:512
+nearlybench.v1.ScopeFrame.ch2_samples       max_size:512
+
+nearlybench.v1.ArbitraryBuffer.samples      max_count:256
+nearlybench.v1.AwgStatus.message            max_size:64
+
+nearlybench.v1.DmmReading.unit              max_size:16
+
+nearlybench.v1.BusPirateCommand.command     max_size:128
+nearlybench.v1.BusPirateResponse.output     max_size:256
+
+nearlybench.v1.SelfTestCheck.name           max_size:32
+nearlybench.v1.SelfTestCheck.unit           max_size:16
+nearlybench.v1.SelfTestReport.checks        max_count:12

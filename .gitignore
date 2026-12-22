@@ -1,0 +1,28 @@
+# Build artifacts
+build/
+build-*/
+firmware/build*/
+firmware/.west/
+firmware/deps/
+firmware/zephyr/
+firmware/modules/
+firmware/bootloader/
+firmware/tools/
+
+# Rust
+host/rust/target/
+
+# Web (future)
+host/web/node_modules/
+host/web/dist/
+
+# Python / OS / IDE
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+*.swp
+.vscode/
+.idea/
+*.log
+/tmp/

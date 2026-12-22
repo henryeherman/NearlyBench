@@ -1,0 +1,17 @@
+CERN Open Hardware Licence Version 2 - Permissive (CERN-OHL-P-2.0)
+
+Hardware designs, schematics, PCB layouts, BOMs, mechanical files, and
+hardware documentation in the `hardware/` directory of NearlyBench are
+licensed under the CERN Open Hardware Licence Version 2 - Permissive
+(CERN-OHL-P-2.0).
+
+You may redistribute and modify this documentation and make products
+using it under the terms of the CERN-OHL-P v2. This documentation is
+distributed WITHOUT ANY EXPRESS OR IMPLIED WARRANTY, INCLUDING OF
+MERCHANTABILITY, SATISFACTORY QUALITY AND FITNESS FOR A PARTICULAR
+PURPOSE. Please see the CERN-OHL-P v2 for applicable conditions.
+
+Full official license text: https://ohwr.org/cern_ohl_p_v2.txt
+SPDX-License-Identifier: CERN-OHL-P-2.0
+
+Copyright 2026 NearlyBench Contributors.

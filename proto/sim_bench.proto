@@ -1,0 +1,53 @@
+// Copyright 2026 NearlyBench Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package nearlybench.sim.v1;
+
+import "lab_instrument.proto";
+
+// Virtual Device-Under-Test topologies for QEMU & native_sim
+enum VirtualDutType {
+  DUT_LOOPBACK = 0;       // AWG1 -> CH1, AWG2 -> CH2
+  DUT_RC_LOWPASS = 1;     // AWG1 -> CH1, RC low-pass -> CH2
+  DUT_RLC_RESONATOR = 2;  // AWG1 -> CH1, series RLC bandpass -> CH2
+  DUT_MORSE_IR = 3;       // Simulated IR LED Morse beacon on CH1 & DIO0
+  DUT_DIODE_CLIPPER = 4;  // Silicon diode clamp (0.68V drop) for Scope & DMM
+  DUT_RESISTOR_LOAD = 5;  // Precision resistor load on DMM + V_PWR
+}
+
+message SimBenchConfig {
+  VirtualDutType dut = 1;
+  float r_ohms = 2;              // Default 1000.0 Ohm
+  float c_farads = 3;            // Default 100e-9 F (fc ~ 1.59 kHz)
+  float l_henries = 4;           // Default 10e-3 H
+  float noise_mv_rms = 5;        // Additive Gaussian-like sensor noise
+  uint32 usb_pd_wattage_w = 6;   // Simulated charger: 15, 30, 45, 65 W
+  float dmm_external_volts = 7;  // External DC voltage applied to DMM banana jack
+  float dmm_external_ohms = 8;   // External resistor across DMM & GND
+  string morse_text = 9;         // Beacon text for DUT_MORSE_IR
+}
+
+message FaultInjection {
+  bool short_v_plus = 1;       // Short V+ to GND (trips 300 mA foldback)
+  bool short_v_minus = 2;      // Short V- to GND (trips 300 mA foldback)
+  bool short_v_pwr = 3;        // Short V_PWR to GND (trips PD/2.5A breaker)
+  bool dmm_overvoltage = 4;    // Inject +24V onto DMM while in Ohms mode (trips PTC)
+  bool dio_damaged_ptc = 5;    // Simulate open 220R PTC on DIO2 (BIST catches it)
+  float load_v_plus_ohms = 6;  // Resistive load on V+ (0 = default 100 Ohm)
+  float load_v_minus_ohms = 7; // Resistive load on V- (0 = default 100 Ohm)
+  float load_v_pwr_ohms = 8;   // Resistive load on V_PWR (0 = default 20 Ohm)
+}
+
+message SimBenchState {
+  SimBenchConfig config = 1;
+  FaultInjection faults = 2;
+  uint32 sim_ticks = 3;
+}
+
+service SimBenchService {
+  rpc ConfigureBench(SimBenchConfig) returns (SimBenchState);
+  rpc InjectFault(FaultInjection) returns (SimBenchState);
+  rpc GetBenchState(nearlybench.v1.Empty) returns (SimBenchState);
+}

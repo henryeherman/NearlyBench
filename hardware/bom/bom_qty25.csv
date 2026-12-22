@@ -1,0 +1,25 @@
+subsystem,part_name,recommended_mpn,qty,est_unit_usd,notes
+Isolated Power & USB,USB-C PD Sink Controller,HUSB238,1,0.55,I2C address 0x08; Adafruit PID 5807/5991 reference
+Isolated Power & USB,I2C Digital Isolator,ISO1640BDR,1,1.65,1.5kV+ bidirectional I2C across moat
+Isolated Power & USB,HS USB 2.0 Isolator,ADuM3165BRSZ,1,4.80,480 Mbps isolated USB; requires external clock crystal
+Isolated Power & USB,30W Isolated DC-DC Brick,TBD-30W-9-36V-TO-24V,1,4.10,+24V_ISO output; 1.5kV DC isolation
+Isolated Power & USB,USB ESD & VBUS Protection,USBLC6-2SC6 + SMBJ24CA + AO3401A,1,0.40,Inrush limit <500mA + TVS
+MCU & ADC,Core Microcontroller,MCXN947VDF,1,5.20,HLQFP-100 dual Cortex-M33 @ 150MHz + USB1 HS PHY
+MCU & ADC,Dual 8-bit 40 MSPS ADC,AD9288BSTZ-40,1,2.80,Parallel 16-bit bus into FlexIO0/SmartDMA
+MCU & ADC,System Crystal & Passives,24MHz-XTAL,1,0.30,Main PLL clock + decoupling
+Power Stage,Inverting Regulator (-12V),TPS5430DDAR,1,0.95,-12V_ISO analog rail
+Power Stage,Logic Buck (+3.3V/+12V),TPS54302DDCR,2,0.85,Step-down from +24V_ISO
+Power Stage,High-Power Buck (V_PWR),MP2315GJ / TPS54302,1,1.10,0.8V-18V up to 2.5A with P-FET load switch
+Power Stage,Bipolar Power Op-Amp,OPA2544T,1,2.20,V+/V- linear ±10V @ 300mA foldback stage
+Power Stage,Digital Potentiometer,MCP4251-103E,1,0.75,SPI setpoint steering for PSU rails
+Power Stage,Current/Power Monitors,INA219AIDCNR / INA226,3,1.35,High-side telemetry on V+ V- V_PWR (LPI2C1)
+AFE AWG DIO,Scope Input Buffer,OPA2350UA,1,1.40,Rail-to-rail high-speed buffer after 1M divider
+AFE AWG DIO,AWG Line Driver,LMH6643MA,1,1.10,50-ohm short-circuit safe output driver
+AFE AWG DIO,Analog Muxes (AFE),74HC4051D,2,0.40,AC/DC coupling and 1x/10x attenuation select
+AFE AWG DIO,Level Translator (DIO 0-7),TXS0108EPWR,1,0.45,1.8V/3.3V/5.0V selectable VREF_OUT
+AFE AWG DIO,Student-Proof Protection,BAT54S + 0603-220R-PTC,1,1.45,Input clamps and resettable polyfuses
+BIST & Self-Cal,Precision 2.500V Reference,REF3025AIDBZR,1,0.60,0.1% golden voltage standard
+BIST & Self-Cal,Internal Calibration Mux,TMUX1108 / 74HC4053,1,0.35,Routes GND/2.5V/AWG/PSU into CH1/CH2/DMM
+BIST & Self-Cal,Precision Reference Resistor,10.00k-0.1%-25ppm,1,0.20,Golden load for DMM Ohm calibration
+BIST & Self-Cal,Loopback & Test Load,1k-ISO + 100R-NFET,1,0.10,AWG->CH and DIO loopback + 50mA PSU load check
+Mechanics & PCB,Connectors & 4L PCBA,4xBNC + 5xBanana + 2x6Hdr + 4L-PCB,1,6.80,100mm x 80mm 4-layer PCB @ Qty 25 JLCPCB

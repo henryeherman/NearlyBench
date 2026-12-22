@@ -1,0 +1,100 @@
+# Copyright 2026 NearlyBench Contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Reproducible development & CI container for NearlyBench:
+# - Zephyr SDK 1.0.1 (arm-zephyr-eabi for Cortex-M33 QEMU & FRDM-MCXN947)
+# - QEMU (qemu-system-arm with mps2-an521 dual Cortex-M33)
+# - Rust stable toolchain (SDK, simulator bridge, CLI, AI-agent API)
+# - Python venv with west, protobuf, and Pigweed codegen deps
+
+FROM ubuntu:24.04
+
+ARG DEBIAN_FRONTEND=noninteractive
+ARG ZEPHYR_SDK_VERSION=1.0.1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    ccache \
+    cmake \
+    curl \
+    device-tree-compiler \
+    dfu-util \
+    file \
+    g++ \
+    gcc \
+    gcc-multilib \
+    g++-multilib \
+    git \
+    gperf \
+    libmagic1 \
+    libssl-dev \
+    make \
+    ninja-build \
+    pkg-config \
+    protobuf-compiler \
+    python3 \
+    python3-dev \
+    python3-pip \
+    python3-venv \
+    qemu-system-arm \
+    socat \
+    wget \
+    xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Zephyr SDK (minimal + arm-zephyr-eabi toolchain)
+WORKDIR /opt
+RUN wget -q "https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v${ZEPHYR_SDK_VERSION}/zephyr-sdk-${ZEPHYR_SDK_VERSION}_linux-x86_64_minimal.tar.xz" \
+    && tar -xf "zephyr-sdk-${ZEPHYR_SDK_VERSION}_linux-x86_64_minimal.tar.xz" \
+    && rm "zephyr-sdk-${ZEPHYR_SDK_VERSION}_linux-x86_64_minimal.tar.xz" \
+    && cd "zephyr-sdk-${ZEPHYR_SDK_VERSION}" \
+    && ./setup.sh -t arm-zephyr-eabi -c \
+    && chmod -R a+rX "/opt/zephyr-sdk-${ZEPHYR_SDK_VERSION}"
+
+# Python virtual environment for west, Zephyr scripts, Nanopb & Pigweed proto compiler
+RUN python3 -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir --upgrade pip wheel setuptools \
+    && /opt/venv/bin/pip install --no-cache-dir \
+        west==1.5.0 \
+        pyelftools \
+        pyyaml \
+        packaging \
+        kconfiglib \
+        pyserial \
+        protobuf \
+        grpcio-tools \
+        mypy-protobuf \
+        intelhex \
+        canopen \
+        jsonschema \
+        psutil \
+        semver \
+        six \
+    && chmod -R a+rX /opt/venv
+
+# Install Rust stable toolchain globally (usable under any --user UID:GID)
+ENV RUSTUP_HOME=/opt/rust/rustup \
+    CARGO_HOME=/opt/cargo-cache
+RUN mkdir -p /opt/rust/rustup /opt/cargo-cache \
+    && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+        | sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path \
+    && ln -sf /opt/cargo-cache/bin /opt/rust/bin \
+    && chmod -R a+rX /opt/rust \
+    && chmod -R a+rwX /opt/cargo-cache
+
+ENV ZEPHYR_SDK_INSTALL_DIR=/opt/zephyr-sdk-${ZEPHYR_SDK_VERSION} \
+    ZEPHYR_TOOLCHAIN_VARIANT=zephyr \
+    ZEPHYR_BASE=/workspace/firmware/zephyr \
+    PW_ROOT=/workspace/firmware/deps/pigweed \
+    PATH="/opt/protoc/bin:/opt/venv/bin:/opt/rust/bin:/opt/cargo-cache/bin:${PATH}" \
+    HOME=/tmp
+
+# Install modern protoc (v28.3) required by upstream Pigweed (--experimental_editions)
+RUN wget -q "https://github.com/protocolbuffers/protobuf/releases/download/v28.3/protoc-28.3-linux-x86_64.zip" -O /tmp/protoc.zip \
+    && python3 -m zipfile -e /tmp/protoc.zip /opt/protoc \
+    && chmod +x /opt/protoc/bin/protoc \
+    && chmod -R a+rX /opt/protoc \
+    && rm /tmp/protoc.zip
+
+WORKDIR /workspace
+CMD ["/bin/bash"]

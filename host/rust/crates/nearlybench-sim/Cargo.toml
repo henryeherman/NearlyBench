@@ -1,0 +1,21 @@
+[package]
+name = "nearlybench-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "nb-sim"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+clap.workspace = true
+nearlybench-agent = { path = "../nearlybench-agent" }
+nearlybench-core = { path = "../nearlybench-core" }
+nearlybench-proto = { path = "../nearlybench-proto" }
+prost.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
