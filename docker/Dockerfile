@@ -110,5 +110,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxkbcommon-dev \
     && rm -rf /var/lib/apt/lists/*
 
+# Node.js & npm for building/testing the host/web TypeScript + WebGL2 + WebUSB browser UI
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    nodejs \
+    npm \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /workspace
 CMD ["/bin/bash"]

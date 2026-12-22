@@ -13,7 +13,7 @@ use tracing::info;
 #[derive(Parser)]
 #[command(name = "nb-agent", about = "NearlyBench AI-Agent HTTP & MCP Server")]
 struct Args {
-    /// Direct NearlyBench Pigweed RPC TCP address (QEMU UART1)
+    /// Direct NearlyBench Pigweed RPC target: TCP `host:port` (QEMU) or `usb` / `usb://SERIAL` (MCX N947 HW)
     #[arg(long, default_value = "127.0.0.1:4441")]
     rpc: String,
 
@@ -46,11 +46,11 @@ async fn main() -> Result<()> {
             let app = Arc::new(AppRpcClient::new(&app_url));
             return run_mcp_with_backend(McpBackend::ViaApp(app)).await;
         }
-        let client = Arc::new(NearlyBenchClient::connect_tcp(&args.rpc).await?);
+        let client = Arc::new(NearlyBenchClient::connect(&args.rpc).await?);
         return run_mcp_with_backend(McpBackend::Direct(client)).await;
     }
 
-    let client = Arc::new(NearlyBenchClient::connect_tcp(&args.rpc).await?);
+    let client = Arc::new(NearlyBenchClient::connect(&args.rpc).await?);
     let app = http_api::build_router(client);
     let listener = tokio::net::TcpListener::bind(&args.http).await?;
     info!("NearlyBench AI-Agent HTTP API listening on http://{}", args.http);

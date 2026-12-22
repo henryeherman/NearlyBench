@@ -28,7 +28,8 @@ git clone https://github.com/henryeherman/NearlyBench.git
 cd NearlyBench
 
 # Builds the Docker image, fetches Zephyr v4.4.0 + Pigweed, builds QEMU & FRDM-MCXN947
-# firmware, builds & unit-tests the Rust workspace, and runs the 7-stage QEMU E2E suite:
+# firmware, builds & unit-tests the Rust & Web workspaces, and runs the 9-stage QEMU E2E
+# plus Python Integration/HIL & EOL acceptance suites:
 make setup
 ```
 
@@ -41,14 +42,16 @@ make docker-build
 # 2. Fetch Zephyr v4.4.0 + narrow HAL/Nanopb modules + Pigweed (~2-3 min first time)
 make west-init
 
-# 3. Build QEMU Cortex-M33 firmware, FRDM-MCXN947 firmware, and Rust host workspace
+# 3. Build QEMU Cortex-M33 firmware, FRDM-MCXN947 firmware, Rust workspace, and WebGL UI
 make all
 
-# 4. Run Rust unit tests (HDLC framing, Pigweed RPC hashing, FFT peak detector)
+# 4. Run Rust & Web UI unit tests (HDLC framing, Pigweed RPC hashing, FFT, IR Morse decoder, nusb target parsing)
 make rust-test
+make web-test
 
-# 5. Run the automated 7-stage end-to-end verification against live QEMU firmware
+# 5. Run the automated 9-stage end-to-end verification + 8-test Integration/HIL & EOL suites
 make verify-e2e
+make test-integration
 ```
 
 ### Expected Verification Output
@@ -119,6 +122,31 @@ make nb ARGS='app rpc app.set_awg --params "{\"channel\":0,\"waveform\":\"sine\"
 
 # Or connect an AI Tutor / Agent via MCP routed THROUGH nb-app (zero USB contention!):
 make mcp-app
+```
+
+### Terminal 3 (Alternative) — Zero-Install WebGL2 + WebUSB Browser Workbench
+
+```bash
+# Launch the Vite dev server on http://127.0.0.1:5173
+make web-dev
+```
+
+Open `http://127.0.0.1:5173` in Chrome/Firefox/Edge:
+- **Live App RPC mode (`http://127.0.0.1:8090`):** Connects immediately to `nb-app` over CORS-enabled JSON-RPC 2.0 + SSE (works with QEMU or shared USB), displaying the WebGL2 2-channel oscilloscope, live FFT spectrum, Guided IR Morse Decoder, Teaching Banners, AWG, Triple PSU/DMM, and Section 9 BIST.
+- **Direct WebUSB mode (`VID 0x1209`, `PID 0x4E42`):** In Chrome/Edge over `localhost` or HTTPS, connects straight to physical MCX N947 hardware on Interface 0 Bulk endpoints (`EP 0x01`/`0x81`) using wire-identical Pigweed `pw_hdlc` + `pw_rpc`.
+
+### Connecting to Physical MCX N947 Hardware via USB (`nusb`)
+
+All Rust host tools accept `--rpc usb` (or `--rpc usb://SERIAL`) in place of `127.0.0.1:4441`:
+
+```bash
+./host/rust/target/debug/nb-app --rpc usb --control-http 127.0.0.1:8090
+./host/rust/target/debug/nb --rpc usb info
+./host/rust/target/debug/nb-agent --rpc usb --mcp
+
+# Run the HIL integration suite & Qty-25 EOL acceptance against real silicon:
+NB_HIL=1 NB_APP_URL=http://127.0.0.1:8090 python3 tests/integration/test_instrument_hil.py
+make eol-check
 ```
 
 ### Terminal 2 (Alternative) — Control the Virtual Bench Directly via CLI (`nb`)

@@ -1,25 +1,25 @@
 // Copyright 2026 NearlyBench Contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// Async Pigweed pw_rpc + pw_hdlc client for NearlyBench (TCP/QEMU today,
-// extendable to USB/WebUSB bulk transport on MCX N947 hardware).
+// Async Pigweed pw_rpc + pw_hdlc client for NearlyBench supporting both
+// TCP (QEMU UART1 / nb-sim mux) and direct High-Speed USB Bulk (`nusb`) on MCX N947 hardware.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, bail, Result};
 use nearlybench_proto::hdlc::{encode_ui_frame, HdlcDecoder, DEFAULT_RPC_ADDRESS};
 use nearlybench_proto::pw_rpc_internal::{Packet, PacketType};
 use nearlybench_proto::{pw_rpc_hash, sim_v1, v1};
 use prost::Message;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
 use tokio::sync::Mutex;
+
+use crate::transport::RpcTransport;
 
 const DEFAULT_CHANNEL_ID: u32 = 1;
 
 struct Connection {
-    stream: TcpStream,
+    transport: RpcTransport,
     decoder: HdlcDecoder,
 }
 
@@ -31,20 +31,24 @@ pub struct NearlyBenchClient {
 }
 
 impl NearlyBenchClient {
-    /// Connects to a NearlyBench Pigweed RPC TCP endpoint (e.g. QEMU UART1 `127.0.0.1:4441`).
-    pub async fn connect_tcp(addr: &str) -> Result<Self> {
-        let stream = TcpStream::connect(addr)
-            .await
-            .with_context(|| format!("failed to connect to NearlyBench RPC at {addr}"))?;
-        let _ = stream.set_nodelay(true);
+    /// Connects to a NearlyBench Pigweed RPC target:
+    ///   - `"usb"` or `"usb://SERIAL"` -> direct WebUSB Bulk (VID 0x1209, PID 0x4E42, IF0 EP 0x01/0x81)
+    ///   - `"host:port"` (e.g. `"127.0.0.1:4441"`) -> QEMU UART1 / nb-sim TCP multiplexer
+    pub async fn connect(target: &str) -> Result<Self> {
+        let transport = RpcTransport::connect(target).await?;
         Ok(Self {
             conn: Mutex::new(Connection {
-                stream,
+                transport,
                 decoder: HdlcDecoder::new(),
             }),
             next_call_id: AtomicU32::new(1),
             timeout: Duration::from_secs(5),
         })
+    }
+
+    /// Backwards-compatible alias for [`Self::connect`] (accepts TCP `host:port` or `"usb"`).
+    pub async fn connect_tcp(addr: &str) -> Result<Self> {
+        Self::connect(addr).await
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
@@ -75,24 +79,22 @@ impl NearlyBenchClient {
         let frame = encode_ui_frame(DEFAULT_RPC_ADDRESS, &pkt.encode_to_vec());
 
         let mut conn = self.conn.lock().await;
-        conn.stream.write_all(&frame).await?;
-        conn.stream.flush().await?;
+        conn.transport.write_all(&frame).await?;
 
         let resp_pkt = tokio::time::timeout(self.timeout, async {
-            let mut buf = [0u8; 2048];
             loop {
-                let n = conn.stream.read(&mut buf).await?;
-                if n == 0 {
-                    bail!("RPC stream closed by firmware");
+                let chunk = conn.transport.read_chunk(4096).await?;
+                if chunk.is_empty() {
+                    continue;
                 }
-                for decoded in conn.decoder.process_bytes(&buf[..n]) {
+                for decoded in conn.decoder.process_bytes(&chunk) {
                     let hdlc = match decoded {
                         Ok(f) if f.address == DEFAULT_RPC_ADDRESS => f,
                         _ => continue,
                     };
                     let p = Packet::decode(hdlc.data.as_slice())?;
                     if p.service_id == service_id && p.method_id == method_id {
-                        return Ok(p);
+                        return Ok::<Packet, anyhow::Error>(p);
                     }
                 }
             }
@@ -138,18 +140,16 @@ impl NearlyBenchClient {
         let frame = encode_ui_frame(DEFAULT_RPC_ADDRESS, &pkt.encode_to_vec());
 
         let mut conn = self.conn.lock().await;
-        conn.stream.write_all(&frame).await?;
-        conn.stream.flush().await?;
+        conn.transport.write_all(&frame).await?;
 
         let items = tokio::time::timeout(self.timeout, async {
             let mut out = Vec::new();
-            let mut buf = [0u8; 4096];
             loop {
-                let n = conn.stream.read(&mut buf).await?;
-                if n == 0 {
-                    bail!("RPC stream closed by firmware");
+                let chunk = conn.transport.read_chunk(4096).await?;
+                if chunk.is_empty() {
+                    continue;
                 }
-                for decoded in conn.decoder.process_bytes(&buf[..n]) {
+                for decoded in conn.decoder.process_bytes(&chunk) {
                     let hdlc = match decoded {
                         Ok(f) if f.address == DEFAULT_RPC_ADDRESS => f,
                         _ => continue,

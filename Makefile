@@ -5,7 +5,7 @@ IMAGE ?= nearlybench-dev:latest
 DOCKER_RUN := ./scripts/docker-run.sh
 ARGS ?= --help
 
-.PHONY: help setup docker-build west-init fw-qemu fw-frdm fw-native rust-build rust-test sim-up app mcp-app teach-demo nb mcp verify-e2e test-integration eol-check clean all shell
+.PHONY: help setup docker-build west-init fw-qemu fw-frdm fw-native rust-build rust-test web-install web-build web-test web-dev sim-up app mcp-app teach-demo nb mcp verify-e2e test-integration eol-check clean all shell
 
 help:
 	@echo "NearlyBench Docker-backed build & simulation targets:"
@@ -17,6 +17,10 @@ help:
 	@echo "  make fw-native     - Build firmware for Zephyr native_sim"
 	@echo "  make rust-build    - Build Rust workspace (proto, core, sim, cli, agent, desktop app)"
 	@echo "  make rust-test     - Run Rust unit tests"
+	@echo "  make web-install   - Install host/web TypeScript/Vite npm dependencies"
+	@echo "  make web-build     - Type-check & build host/web WebGL2 + WebUSB browser bundle"
+	@echo "  make web-test      - Run host/web unit tests (HDLC, FFT, Morse decoder)"
+	@echo "  make web-dev       - Serve host/web Vite dev server on http://127.0.0.1:5173"
 	@echo "  make sim-up        - Launch QEMU Cortex-M33 + multi-client RPC mux & AI-Agent HTTP API on :8080"
 	@echo "  make app           - Launch NearlyBench desktop GUI (nb-app) with Live Control RPC on :8090"
 	@echo "  make teach-demo    - Run guided Python RC Low-Pass Filter & Safety Lab against live nb-app"
@@ -30,7 +34,7 @@ help:
 	@echo "  make shell         - Open interactive shell inside Docker container"
 	@echo "  make clean         - Remove firmware and Rust build artifacts"
 
-setup: docker-build west-init all rust-test verify-e2e test-integration
+setup: docker-build west-init all rust-test web-test verify-e2e test-integration
 
 docker-build:
 	docker build -t $(IMAGE) -f docker/Dockerfile .
@@ -59,6 +63,20 @@ rust-build:
 
 rust-test:
 	$(DOCKER_RUN) 'cd /workspace/host/rust && cargo test'
+
+web-install:
+	$(DOCKER_RUN) 'cd /workspace/host/web && npm install --no-audit --no-fund'
+
+web-build:
+	$(DOCKER_RUN) 'cd /workspace/host/web && if [ ! -d node_modules ]; then npm install --no-audit --no-fund; fi && npm run build'
+
+web-test:
+	$(DOCKER_RUN) 'cd /workspace/host/web && if [ ! -d node_modules ]; then npm install --no-audit --no-fund; fi && npm test'
+
+WEB_PORT ?= 5173
+
+web-dev:
+	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) 'cd /workspace/host/web && if [ ! -d node_modules ]; then npm install --no-audit --no-fund; fi && npm run dev -- --host 0.0.0.0 --port $(WEB_PORT)'
 
 BASE_PORT ?= 4440
 HTTP_PORT ?= 8080
@@ -91,10 +109,10 @@ test-integration:
 eol-check:
 	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) 'python3 /workspace/tests/eol_acceptance.py --url http://127.0.0.1:$(APP_RPC_PORT) --out-dir /workspace/build'
 
-all: fw-qemu fw-frdm rust-build
+all: fw-qemu fw-frdm rust-build web-build
 
 shell:
 	$(DOCKER_RUN) 'bash'
 
 clean:
-	rm -rf firmware/build-* host/rust/target
+	rm -rf firmware/build-* host/rust/target host/web/dist

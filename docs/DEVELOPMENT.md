@@ -57,7 +57,8 @@ When the FRDM-MCXN947 board arrives:
 
 1. **Flash & Verify USB-HS Enumeration:**
    - Flash `firmware/build-frdm/zephyr/zephyr.elf` via MCU-Link (`west flash -d build-frdm`).
-   - Verify all 3 USB interfaces enumerate cleanly (WebUSB Bulk Interface 0 + 2× CDC-ACM virtual COM ports) and confirm Pigweed `Ping` + `GetDeviceInfo` over WebUSB Bulk.
+   - Verify all 3 USB interfaces enumerate cleanly (WebUSB Bulk Interface 0 + 2× CDC-ACM virtual COM ports) and confirm Pigweed `Ping` + `GetDeviceInfo` via `./host/rust/target/debug/nb --rpc usb info` (native `nusb`) and `host/web/` Direct WebUSB mode.
+   - Launch `nb-app --rpc usb --control-http 127.0.0.1:8090` and run the hardware-in-the-loop suite (`NB_HIL=1 python3 tests/integration/test_instrument_hil.py`) plus the Qty-25 EOL manufacturing check (`make eol-check`).
    - Benchmark sustained bulk streaming > 35 MB/s into host `nusb` / WebUSB.
 2. **External Peripheral Bring-Up:**
    - Wire HUSB238 + INA219 breakout onto Arduino I2C (`flexcomm2_lpi2c2`, `nb-i2c`) and MCP4251 onto Arduino SPI (`flexcomm1_lpspi1`, `nb-spi`) and run `RunSelfTest()` / `RunSelfCalibration()` to verify NVS persistence across power cycles.

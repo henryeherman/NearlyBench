@@ -39,11 +39,14 @@ jobs:
       - name: Initialize Zephyr + Pigweed west workspace
         run: make west-init
 
-      - name: Build QEMU Cortex-M33 & FRDM-MCXN947 firmware + Rust workspace
+      - name: Build QEMU Cortex-M33 & FRDM-MCXN947 firmware + Rust & Web workspaces
         run: make all
 
       - name: Run Rust unit tests
         run: make rust-test
+
+      - name: Run Web UI unit tests (HDLC, FFT, Morse decoder)
+        run: make web-test
 
       - name: Run 9-stage live QEMU E2E suite
         run: make verify-e2e

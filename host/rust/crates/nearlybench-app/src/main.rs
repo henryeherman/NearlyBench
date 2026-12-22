@@ -19,7 +19,7 @@ use state::{LiveAppSnapshot, SharedState};
     about = "NearlyBench Desktop Instrument Workbench (egui) with Live Control RPC Server"
 )]
 struct Args {
-    /// NearlyBench device Pigweed RPC TCP address (QEMU UART1 / nb-sim mux)
+    /// NearlyBench Pigweed RPC target: TCP `host:port` (QEMU/nb-sim) or `usb` / `usb://SERIAL` (MCX N947 HW)
     #[arg(long, default_value = "127.0.0.1:4441")]
     rpc: String,
 
@@ -47,7 +47,7 @@ fn main() -> Result<()> {
             .enable_all()
             .build()?;
         return rt.block_on(async move {
-            let client = NearlyBenchClient::connect_tcp(&args.rpc).await?;
+            let client = NearlyBenchClient::connect(&args.rpc).await?;
             let pts =
                 worker::run_bode_sweep(&client, 100.0, 20_000.0, 12, 4.0, |_, _, _| {}).await?;
             let fc = worker::estimate_cutoff_3db_hz(&pts);

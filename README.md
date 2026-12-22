@@ -15,25 +15,30 @@ An open-source, student-proof, at-cost (~$38.50 BOM) USB test and measurement in
 - **1.5 kV Galvanic Isolation:** ADuM3165 (480 Mbps USB) + ISO1640 (HUSB238 PD I2C) + 30W isolated DC-DC brick.
 - **Built-In Self-Test (BIST) & Self-Calibration:** 2.500V reference, 10.00 kΩ reference resistor, internal loopback mux, and CRC-32 calibration storage.
 - **QEMU Dual Cortex-M33 Simulator:** Run real ARM Cortex-M33 Zephyr + Pigweed firmware in QEMU (`mps2-an521`) with a simulated analog/digital circuit plant before hardware arrives.
-- **Rust Desktop Workbench with Live Control RPC (`nb-app`):** Native GPU-accelerated `egui` app (Scope, Live FFT, Bode Plotter, AWG, PSU/DMM, Bus Pirate, BIST, QEMU Virtual Bench) with an embedded **JSON-RPC 2.0 + SSE Control Server (`:8090`)**, live Teaching Banners & plot markers, `nb app` CLI client, and `nb-agent --app-rpc --mcp` AI co-pilot mode — eliminating USB bus contention so humans and AI tutors share one live instrument.
+- **Rust Desktop Workbench with Live Control RPC (`nb-app`) & Direct USB (`nusb`):** Native GPU-accelerated `egui` app (Scope, Live FFT, Bode Plotter, AWG, PSU/DMM, Bus Pirate, BIST, QEMU Virtual Bench) supporting both QEMU TCP (`127.0.0.1:4441`) and direct High-Speed USB Bulk (`--rpc usb` / `usb://SERIAL`), with an embedded CORS-enabled **JSON-RPC 2.0 + SSE Control Server (`:8090`)**, live Teaching Banners & plot markers, `nb app` CLI client, and `nb-agent --app-rpc --mcp` AI co-pilot mode — eliminating USB bus contention so humans and AI tutors share one live instrument.
+- **Zero-Install WebGL2 + WebUSB Browser UI (`host/web/`):** Hardware-accelerated WebGL2 oscilloscope, live FFT spectrum, Guided IR Morse Decoder, AWG/PSU/DMM/BIST controls, and dual transport (Live `nb-app` Control RPC over HTTP/SSE or direct Chromium WebUSB Bulk speaking wire-identical Pigweed `pw_hdlc` / `pw_rpc`).
+- **Automated Integration/HIL & Qty-25 EOL Verification (`tests/` + GitHub Actions CI):** 9-stage QEMU E2E suite, 8-test Python Integration/HIL suite (reusable identically on physical FRDM-MCXN947 hardware via `NB_HIL=1`), and Qty-25 EOL manufacturing acceptance runner generating JSON QC reports.
 
 ## Quick Start (Docker Only — Zero Local Tooling)
 
 Only `git`, `make`, and `docker` are needed on your machine:
 
 ```bash
-# Full one-command setup, build, unit tests, and 9-stage live QEMU E2E verification
+# Full one-command setup, build, unit tests, 9-stage QEMU E2E, and Integration/HIL + EOL tests
 make setup
 
 # Terminal 1: Launch QEMU Cortex-M33 simulator
 make sim-up
 
 # Terminal 2: Launch the desktop GUI workbench (with Live Control RPC on :8090)
+# (When physical MCX N947 hardware arrives, connect directly via `--rpc usb`)
 make app
 
-# Terminal 3: Run the guided Python RC Low-Pass Filter & Safety Lab live inside nb-app,
-# or control it via CLI (`make nb ARGS='app state'`) or MCP (`make mcp-app`):
+# Terminal 3 (Option A): Run the guided Python RC Low-Pass Filter & Safety Lab live inside nb-app:
 make teach-demo
+
+# Terminal 3 (Option B): Serve the zero-install WebGL2 + WebUSB browser workbench on http://127.0.0.1:5173
+make web-dev
 ```
 
 See [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) for the complete step-by-step recreation guide, PulseView SUMP bridge, Bus Pirate terminal, and MCP AI-agent setup.
@@ -55,10 +60,12 @@ See [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) for the complete step-by-
 | --- | --- |
 | `proto/` | Protobuf service schemas (`lab_instrument.proto`, `sim_bench.proto`) + Nanopb `.options` |
 | `firmware/` | Zephyr 4.4 + Pigweed (`pw_rpc`, `pw_hdlc`) firmware, HAL (`sim` & `mcxn947`), SUMP, Bus Pirate |
-| `host/rust/` | Rust workspace (`nearlybench-proto`, `nearlybench-core`, `nearlybench-sim`, `nearlybench-cli`, `nearlybench-agent`) |
-| `docker/` | Reproducible Docker build & simulation environment |
+| `host/rust/` | Rust workspace (`nearlybench-proto`, `nearlybench-core` with TCP + `nusb` USB Bulk, `nearlybench-sim`, `nearlybench-cli`, `nearlybench-agent`, `nearlybench-app`) |
+| `host/web/` | TypeScript + Vite + WebGL2 + WebUSB browser instrument UI (`make web-dev`, `make web-build`, `make web-test`) |
+| `tests/` | Python Integration / HIL test suite (`test_instrument_hil.py`) and Qty-25 EOL manufacturing acceptance runner (`eol_acceptance.py`) |
+| `docker/` | Reproducible Docker build & simulation environment (Zephyr SDK, QEMU, Rust, Node.js/npm) |
 | `hardware/` | BOM, MCX N947 pinout matrix, KiCad workspace & PCB layout rules |
-| `scripts/` | Docker runner helper and automated 7-stage E2E verification suite |
+| `scripts/` | Docker runner helper, 9-stage QEMU E2E suite (`verify-e2e.sh`), and HIL/EOL runner (`run-integration.sh`) |
 | `docs/` | Recreation, architecture, developer, and hardware specifications |
 
 ## Licensing

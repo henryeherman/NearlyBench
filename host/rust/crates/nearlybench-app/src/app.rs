@@ -1110,7 +1110,11 @@ impl eframe::App for NearlyBenchApp {
                 ui.heading(RichText::new("NearlyBench").strong());
                 ui.separator();
                 ui.label("Device:");
-                ui.add(egui::TextEdit::singleline(&mut self.rpc_addr).desired_width(135.0));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.rpc_addr)
+                        .desired_width(135.0)
+                        .hint_text("127.0.0.1:4441 or usb"),
+                );
                 if ui.button("Connect").clicked() {
                     let _ = self.cmd_tx.send(AppCommand::Connect(self.rpc_addr.clone()));
                 }
@@ -1131,7 +1135,10 @@ impl eframe::App for NearlyBenchApp {
                 if ui.button("SINGLE").clicked() {
                     self.running = false;
                     let _ = self.cmd_tx.send(AppCommand::SetRunning(false));
-                    let _ = self.cmd_tx.send(AppCommand::SingleCapture { reply: None });
+                    let _ = self.cmd_tx.send(AppCommand::SingleCapture {
+                        include_samples: false,
+                        reply: None,
+                    });
                 }
                 if ui.button("BIST").clicked() {
                     self.active_tab = ActiveTab::BusPirateBist;

@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NearlyBench — WebGL2 & WebUSB Lab Workbench</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <strong>NearlyBench</strong>
+        <span class="tag">WebGL2 + WebUSB</span>
+      </div>
+
+      <div class="conn-bar">
+        <select id="transportMode" aria-label="Transport mode">
+          <option value="app_rpc">Live App RPC (:8090)</option>
+          <option value="webusb">Direct WebUSB (VID 0x1209)</option>
+        </select>
+        <input id="rpcUrl" type="text" value="http://127.0.0.1:8090" aria-label="App RPC URL" />
+        <button id="btnConnect" class="btn primary">Connect</button>
+        <span id="connPill" class="pill offline">OFFLINE</span>
+      </div>
+
+      <div class="actions">
+        <button id="btnRunStop" class="btn">Pause</button>
+        <button id="btnSingle" class="btn">Single</button>
+        <button id="btnBist" class="btn">Run BIST</button>
+        <span id="bistPill" class="pill muted">BIST: —</span>
+      </div>
+    </header>
+
+    <section id="teachingBanner" class="teaching-banner hidden">
+      <div class="tb-head">
+        <span id="tbStep" class="tb-step"></span>
+        <strong id="tbTitle"></strong>
+      </div>
+      <p id="tbMsg"></p>
+    </section>
+
+    <main class="grid">
+      <section class="panel scope-panel">
+        <div class="panel-head">
+          <h2>Oscilloscope <span id="glBackend" class="tag"></span></h2>
+          <div class="inline-controls">
+            <label><input id="ch1En" type="checkbox" checked /> <span class="c1">CH1</span></label>
+            <label><input id="ch2En" type="checkbox" checked /> <span class="c2">CH2</span></label>
+            <label>
+              Rate
+              <select id="scopeRate">
+                <option value="10000">10 kSPS</option>
+                <option value="50000">50 kSPS</option>
+                <option value="100000" selected>100 kSPS</option>
+                <option value="250000">250 kSPS</option>
+                <option value="1000000">1 MSPS</option>
+              </select>
+            </label>
+            <label>
+              Scale ±
+              <select id="scopeScale">
+                <option value="1">1 V</option>
+                <option value="2.5">2.5 V</option>
+                <option value="5" selected>5 V</option>
+                <option value="10">10 V</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="stats-row">
+          <div class="stat-chip c1-border" id="ch1Stats">CH1: —</div>
+          <div class="stat-chip c2-border" id="ch2Stats">CH2: —</div>
+        </div>
+
+        <canvas id="scopeCanvas" class="scope-canvas"></canvas>
+
+        <div class="sub-grid">
+          <div>
+            <h3>Live FFT Spectrum (dBV)</h3>
+            <canvas id="fftCanvas" class="fft-canvas"></canvas>
+          </div>
+          <div class="morse-box">
+            <h3>Guided IR Morse Decoder (CH2)</h3>
+            <div class="morse-out" id="morseText">(waiting for IR / Morse pulses...)</div>
+            <div class="morse-meta" id="morseMeta">Select DUT: IR Morse Lab or connect IR phototransistor</div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <section class="panel">
+          <h2>AWG1 Signal Generator</h2>
+          <div class="form-grid">
+            <label>
+              Waveform
+              <select id="awgWave">
+                <option value="sine">Sine</option>
+                <option value="square">Square</option>
+                <option value="triangle">Triangle</option>
+                <option value="ramp">Ramp</option>
+                <option value="morse">Morse</option>
+                <option value="dc">DC</option>
+              </select>
+            </label>
+            <label>Freq (Hz)<input id="awgFreq" type="number" value="1000" min="1" max="1000000" /></label>
+            <label>Vpp (V)<input id="awgVpp" type="number" value="4.0" step="0.1" min="0" max="10" /></label>
+            <label>Offset (V)<input id="awgOffset" type="number" value="0.0" step="0.1" min="-5" max="5" /></label>
+          </div>
+          <button id="btnApplyAwg" class="btn primary full">Apply AWG1</button>
+        </section>
+
+        <section class="panel">
+          <h2>Triple PSU &amp; DMM</h2>
+          <div class="form-grid">
+            <label>V+ (V)<input id="psuVp" type="number" value="5.0" step="0.1" min="0.5" max="5.0" /></label>
+            <label>V- (V)<input id="psuVm" type="number" value="-5.0" step="0.1" min="-5.0" max="-0.5" /></label>
+            <label>V_PWR (V)<input id="psuVpwr" type="number" value="12.0" step="0.5" min="3.3" max="20.0" /></label>
+            <label>
+              DMM Mode
+              <select id="dmmMode">
+                <option value="volts_dc">Volts DC</option>
+                <option value="volts_ac">Volts AC</option>
+                <option value="ohms">Ohms</option>
+                <option value="diode">Diode</option>
+                <option value="continuity">Continuity</option>
+              </select>
+            </label>
+          </div>
+          <div class="btn-row">
+            <button id="btnApplyPsu" class="btn primary">Set Rails</button>
+            <button id="btnClearFaults" class="btn">Clear Breakers</button>
+          </div>
+          <div class="telemetry" id="psuTelemetry">PSU: —</div>
+          <div class="dmm-readout" id="dmmReadout">DMM: —</div>
+        </section>
+
+        <section class="panel">
+          <h2>QEMU Virtual DUT &amp; BIST</h2>
+          <div class="btn-row">
+            <select id="dutSelect">
+              <option value="rc_lowpass">RC Low-Pass (1kΩ / 100nF)</option>
+              <option value="rlc_resonator">RLC Resonator</option>
+              <option value="morse_ir">IR Morse Lab ("CQ NEARLYBENCH")</option>
+              <option value="diode_clipper">Diode Clipper</option>
+              <option value="loopback">Direct Loopback</option>
+              <option value="resistor_load">Resistor Load</option>
+            </select>
+            <button id="btnApplyDut" class="btn">Set DUT</button>
+          </div>
+          <div id="bistTable" class="bist-table">Click "Run BIST" for Section 9 Pre-Flight checks.</div>
+        </section>
+      </aside>
+    </main>
+
+    <footer class="statusbar" id="statusBar">Ready — start `make sim-up` + `nb-app` (or plug in MCX N947 over WebUSB) and click Connect.</footer>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -258,6 +258,19 @@ class NearlyBenchIntegrationTests(unittest.TestCase):
         final_state = self.rpc.call("app.get_state")
         self.assertIsNone(final_state["teaching_banner"])
 
+    def test_08_web_cors_and_scope_samples(self) -> None:
+        # Verify browser CORS preflight for host/web/ WebGL2 client
+        opt_req = urllib.request.Request(f"{self.base_url}/rpc", method="OPTIONS")
+        with urllib.request.urlopen(opt_req, timeout=5.0) as resp:
+            self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), "*")
+
+        # Verify include_samples returns decoded voltage arrays for browser WebGL2 plots
+        cap = self.rpc.call("app.capture_scope", {"include_samples": True})
+        self.assertIn("ch1_volts", cap)
+        self.assertIn("ch2_volts", cap)
+        self.assertGreaterEqual(len(cap["ch1_volts"]), 16)
+        self.assertGreaterEqual(len(cap["ch2_volts"]), 16)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

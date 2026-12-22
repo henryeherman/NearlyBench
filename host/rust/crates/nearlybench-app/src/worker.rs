@@ -36,6 +36,7 @@ pub enum AppCommand {
         reply: RpcReply,
     },
     SingleCapture {
+        include_samples: bool,
         reply: RpcReply,
     },
     ConfigureScope {
@@ -390,7 +391,10 @@ pub async fn run_worker_async(
                     });
                     reply_ok(reply, json!({ "running": r, "show_fft": show_fft }));
                 }
-                AppCommand::SingleCapture { reply } => {
+                AppCommand::SingleCapture {
+                    include_samples,
+                    reply,
+                } => {
                     let Some(c) = &client else {
                         reply_err(reply, anyhow!("Not connected to NearlyBench"));
                         continue;
@@ -404,8 +408,18 @@ pub async fn run_worker_async(
                     {
                         Ok(f) => {
                             let snap = build_scope_snapshot(f);
-                            let summary_val =
+                            let mut summary_val =
                                 serde_json::to_value(&snap.summary).unwrap_or_else(|_| json!({}));
+                            if include_samples {
+                                if let Some(obj) = summary_val.as_object_mut() {
+                                    let ch1_v: Vec<f64> =
+                                        snap.ch1_time_ms.iter().map(|p| p[1]).collect();
+                                    let ch2_v: Vec<f64> =
+                                        snap.ch2_time_ms.iter().map(|p| p[1]).collect();
+                                    obj.insert("ch1_volts".to_string(), json!(ch1_v));
+                                    obj.insert("ch2_volts".to_string(), json!(ch2_v));
+                                }
+                            }
                             shared.update(|s| s.last_scope = Some(snap.summary.clone()));
                             emit(AppEvent::ScopeData(snap));
                             reply_ok(reply, summary_val);
@@ -833,7 +847,7 @@ async fn try_connect(
     shared: &SharedState,
     emit: &impl Fn(AppEvent),
 ) {
-    match NearlyBenchClient::connect_tcp(addr).await {
+    match NearlyBenchClient::connect(addr).await {
         Ok(c) => match c.get_device_info().await {
             Ok(info) => {
                 shared.update(|s| {

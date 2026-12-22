@@ -13,8 +13,11 @@ use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use anyhow::{anyhow, Result};
-use axum::extract::State;
+use axum::extract::{Request, State};
+use axum::http::{HeaderValue, Method, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use nearlybench_core::{sim_v1, v1};
@@ -63,8 +66,8 @@ pub fn method_catalog() -> Value {
         },
         {
             "name": "app.capture_scope",
-            "description": "Capture a fresh 2-channel scope frame, update the GUI plot, and return stats + FFT peaks.",
-            "params": {}
+            "description": "Capture a fresh 2-channel scope frame, update the GUI plot, and return stats + FFT peaks (plus optional voltage arrays).",
+            "params": { "include_samples": "optional bool (include ch1_volts & ch2_volts arrays)" }
         },
         {
             "name": "app.set_awg",
@@ -279,9 +282,16 @@ async fn dispatch_jsonrpc(ctx: &ControlCtx, method: &str, params: &Value) -> Res
         }
 
         "app.capture_scope" => {
+            let include_samples = params
+                .get("include_samples")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             send_and_wait(
                 &ctx.cmd_tx,
-                |tx| AppCommand::SingleCapture { reply: Some(tx) },
+                |tx| AppCommand::SingleCapture {
+                    include_samples,
+                    reply: Some(tx),
+                },
                 5,
             )
             .await
@@ -640,12 +650,39 @@ async fn handle_events(
     Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(10)))
 }
 
+async fn cors_middleware(req: Request, next: Next) -> Response {
+    let mut resp = if req.method() == Method::OPTIONS {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        next.run(req).await
+    };
+    let headers = resp.headers_mut();
+    headers.insert(
+        axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("*"),
+    );
+    headers.insert(
+        axum::http::header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, POST, OPTIONS"),
+    );
+    headers.insert(
+        axum::http::header::ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static("content-type"),
+    );
+    resp
+}
+
+async fn handle_options() -> StatusCode {
+    StatusCode::NO_CONTENT
+}
+
 pub fn build_control_router(ctx: ControlCtx) -> Router {
     Router::new()
-        .route("/rpc", post(handle_rpc))
-        .route("/api/v1/health", get(handle_health))
-        .route("/api/v1/state", get(handle_state))
-        .route("/api/v1/methods", get(handle_methods))
-        .route("/api/v1/events", get(handle_events))
+        .route("/rpc", post(handle_rpc).options(handle_options))
+        .route("/api/v1/health", get(handle_health).options(handle_options))
+        .route("/api/v1/state", get(handle_state).options(handle_options))
+        .route("/api/v1/methods", get(handle_methods).options(handle_options))
+        .route("/api/v1/events", get(handle_events).options(handle_options))
+        .layer(middleware::from_fn(cors_middleware))
         .with_state(ctx)
 }
