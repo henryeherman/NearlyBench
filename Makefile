@@ -5,7 +5,7 @@ IMAGE ?= nearlybench-dev:latest
 DOCKER_RUN := ./scripts/docker-run.sh
 ARGS ?= --help
 
-.PHONY: help setup docker-build west-init fw-qemu fw-frdm fw-native fw-test rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up app mcp-app teach-demo nb mcp verify-e2e test-integration test coverage eol-check clean all shell
+.PHONY: help setup docker-build west-init fw-qemu fw-frdm fw-native fw-test rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up app mcp-app teach-demo nb mcp verify-e2e test-integration test coverage eol-check clean distclean all shell
 
 help:
 	@echo "NearlyBench Docker-backed build & simulation targets:"
@@ -37,7 +37,8 @@ help:
 	@echo "  make eol-check     - Run Qty-25 EOL manufacturing acceptance test against running nb-app (:8090)"
 	@echo "  make all           - Build QEMU fw, FRDM-MCXN947 fw, Rust workspace, and WebGL UI"
 	@echo "  make shell         - Open interactive shell inside Docker container"
-	@echo "  make clean         - Remove firmware and Rust build artifacts"
+	@echo "  make clean         - Remove build, test, coverage, and simulator flash artifacts"
+	@echo "  make distclean     - Also remove downloaded west modules, node_modules, and Cargo cache"
 
 setup: docker-build west-init all test
 
@@ -141,4 +142,8 @@ shell:
 	$(DOCKER_RUN) 'bash'
 
 clean:
-	rm -rf firmware/build-* host/rust/target host/web/dist
+	rm -rf firmware/build-* firmware/flash.bin host/rust/target host/web/dist host/web/coverage build
+
+distclean: clean
+	rm -rf firmware/.west firmware/zephyr firmware/modules firmware/deps host/web/node_modules
+	docker volume rm nearlybench-cargo-cache >/dev/null 2>&1 || true
