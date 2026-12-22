@@ -15,22 +15,21 @@ An open-source, student-proof, at-cost (~$38.50 BOM) USB test and measurement in
 - **1.5 kV Galvanic Isolation:** ADuM3165 (480 Mbps USB) + ISO1640 (HUSB238 PD I2C) + 30W isolated DC-DC brick.
 - **Built-In Self-Test (BIST) & Self-Calibration:** 2.500V reference, 10.00 kΩ reference resistor, internal loopback mux, and CRC-32 calibration storage.
 - **QEMU Dual Cortex-M33 Simulator:** Run real ARM Cortex-M33 Zephyr + Pigweed firmware in QEMU (`mps2-an521`) with a simulated analog/digital circuit plant before hardware arrives.
-- **Rust Host SDK, CLI & AI Agent API:** Scriptable `nb` CLI, multi-client QEMU bridge (`nb-sim`), HTTP JSON API, and Model Context Protocol (`nb-agent --mcp`) server.
+- **Rust Desktop Workbench, SDK, CLI & AI Agent API:** Native GPU-accelerated `egui` desktop app (`nb-app`: Scope, Live FFT, Bode Plotter, AWG, PSU/DMM, Bus Pirate, BIST, QEMU Virtual Bench), scriptable `nb` CLI, multi-client QEMU bridge (`nb-sim`), HTTP JSON API, and Model Context Protocol (`nb-agent --mcp`) server.
 
 ## Quick Start (Docker Only — Zero Local Tooling)
 
 Only `git`, `make`, and `docker` are needed on your machine:
 
 ```bash
-# Full one-command setup, build, unit tests, and 7-stage live QEMU E2E verification
+# Full one-command setup, build, unit tests, and 8-stage live QEMU E2E verification
 make setup
 
 # Launch interactive QEMU simulator + AI-Agent HTTP API (http://localhost:8080/api/v1/tools)
 make sim-up
 
-# In a second terminal, control the simulated instrument:
-make nb ARGS="info"
-make nb ARGS="bist"
+# In a second terminal, launch the Rust desktop GUI workbench or CLI:
+make app
 make nb ARGS="scope --rate 100000 --samples 256 --fft"
 ```
 

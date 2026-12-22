@@ -83,7 +83,22 @@ This starts `qemu-system-arm -M mps2-an521 -cpu cortex-m33` and exposes:
 | `4443` | QEMU `UART3` | Bus Pirate interactive VT100 CLI |
 | `8080` | `nb-sim` HTTP | AI-Agent REST/JSON API (`/api/v1/tools`) |
 
-### Terminal 2 — Control the Virtual Bench via CLI (`nb`)
+### Terminal 2 — Launch the Desktop Workbench GUI (`nb-app`)
+
+With `make sim-up` running in Terminal 1, launch the GPU-accelerated Rust `egui` workbench (Oscilloscope + Live FFT, Bode Plotter, Dual AWG, Triple PSU + Foldback Breakers, DMM, Bus Pirate CLI, BIST/Self-Cal, and QEMU Virtual Bench):
+
+```bash
+# On Linux X11 desktop (run `xhost +local:` once if Docker needs X11 access):
+make app
+
+# Or run the native binary directly on Linux/macOS/Windows:
+./host/rust/target/debug/nb-app --rpc 127.0.0.1:4441
+
+# Or run a headless Bode sweep verification without a display:
+./host/rust/target/debug/nb-app --rpc 127.0.0.1:4441 --bode-smoke
+```
+
+### Terminal 2 (Alternative) — Control the Virtual Bench via CLI (`nb`)
 
 ```bash
 # Query device info & run 8-check Built-In Self-Test

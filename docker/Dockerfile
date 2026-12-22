@@ -96,5 +96,19 @@ RUN wget -q "https://github.com/protocolbuffers/protobuf/releases/download/v28.3
     && chmod -R a+rX /opt/protoc \
     && rm /tmp/protoc.zip
 
+# Desktop GUI (eframe/egui) Linux libraries for building & running nb-app
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libegl1-mesa-dev \
+    libfontconfig1-dev \
+    libgl1-mesa-dev \
+    libgtk-3-dev \
+    libwayland-dev \
+    libx11-dev \
+    libxcb-render0-dev \
+    libxcb-shape0-dev \
+    libxcb-xfixes0-dev \
+    libxkbcommon-dev \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /workspace
 CMD ["/bin/bash"]

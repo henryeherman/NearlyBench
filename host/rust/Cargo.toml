@@ -6,6 +6,7 @@ members = [
     "crates/nearlybench-sim",
     "crates/nearlybench-cli",
     "crates/nearlybench-agent",
+    "crates/nearlybench-app",
 ]
 
 [workspace.package]

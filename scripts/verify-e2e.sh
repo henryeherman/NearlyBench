@@ -13,12 +13,13 @@ ELF="/workspace/firmware/build-qemu/zephyr/zephyr.elf"
 NB="/workspace/host/rust/target/debug/nb"
 NB_SIM="/workspace/host/rust/target/debug/nb-sim"
 NB_AGENT="/workspace/host/rust/target/debug/nb-agent"
+NB_APP="/workspace/host/rust/target/debug/nb-app"
 
 if [ ! -f "$ELF" ]; then
     echo "ERROR: $ELF not found. Run 'make fw-qemu' first." >&2
     exit 1
 fi
-if [ ! -x "$NB" ] || [ ! -x "$NB_SIM" ] || [ ! -x "$NB_AGENT" ]; then
+if [ ! -x "$NB" ] || [ ! -x "$NB_SIM" ] || [ ! -x "$NB_AGENT" ] || [ ! -x "$NB_APP" ]; then
     echo "ERROR: Rust binaries not built. Run 'make rust-build' first." >&2
     exit 1
 fi
@@ -85,4 +86,12 @@ echo "$MCP_OUT" | grep -q "nb_capture_scope"
 echo "$MCP_OUT" | grep -q "NB-SIM-0001"
 echo "  OK: AI-Agent HTTP REST & MCP stdio server verified."
 
-echo "=== ALL 7 E2E VERIFICATION STAGES PASSED! ==="
+echo "=== [8/8] Verifying Desktop App (nb-app) Bode Plotter Sweep vs QEMU RC Filter ==="
+"$NB" sim-dut rc_lowpass --r-ohms 1000 --c-farads 1e-7 >/dev/null
+BODE_JSON=$("$NB_APP" --rpc 127.0.0.1:4441 --bode-smoke)
+FC_HZ=$(echo "$BODE_JSON" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['estimated_fc_hz'])")
+echo "  nb-app Bode sweep estimated -3 dB cutoff fc = ${FC_HZ} Hz (theory: 1591.5 Hz)"
+python3 -c "fc=float('${FC_HZ}'); assert 1250.0 <= fc <= 1950.0, f'Unexpected fc={fc}'"
+echo "  OK: Desktop app Bode sweep matches RC filter theory."
+
+echo "=== ALL 8 E2E VERIFICATION STAGES PASSED! ==="

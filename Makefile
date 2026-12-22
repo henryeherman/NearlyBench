@@ -5,22 +5,23 @@ IMAGE ?= nearlybench-dev:latest
 DOCKER_RUN := ./scripts/docker-run.sh
 ARGS ?= --help
 
-.PHONY: help setup docker-build west-init fw-qemu fw-frdm fw-native rust-build rust-test sim-up nb mcp verify-e2e clean all shell
+.PHONY: help setup docker-build west-init fw-qemu fw-frdm fw-native rust-build rust-test sim-up app nb mcp verify-e2e clean all shell
 
 help:
 	@echo "NearlyBench Docker-backed build & simulation targets:"
 	@echo "  make setup         - Full one-command bootstrap: docker-build + west-init + all + rust-test + verify-e2e"
-	@echo "  make docker-build  - Build reproducible Docker image (Zephyr SDK, QEMU, Rust, protoc)"
+	@echo "  make docker-build  - Build reproducible Docker image (Zephyr SDK, QEMU, Rust, protoc, GUI libs)"
 	@echo "  make west-init     - Initialize & update Zephyr + Pigweed west workspace"
 	@echo "  make fw-qemu       - Build Cortex-M33 firmware for QEMU (mps2/an521/cpu0)"
 	@echo "  make fw-frdm       - Cross-compile firmware for NXP FRDM-MCXN947 (verify HW build)"
 	@echo "  make fw-native     - Build firmware for Zephyr native_sim"
-	@echo "  make rust-build    - Build Rust workspace (proto, core, sim, cli, agent)"
+	@echo "  make rust-build    - Build Rust workspace (proto, core, sim, cli, agent, desktop app)"
 	@echo "  make rust-test     - Run Rust unit tests"
 	@echo "  make sim-up        - Launch QEMU Cortex-M33 + multi-client RPC mux & AI-Agent HTTP API on :8080"
+	@echo "  make app           - Launch NearlyBench Rust desktop workbench GUI (nb-app) via host X11"
 	@echo "  make nb ARGS='...' - Run NearlyBench CLI against running simulator (e.g. make nb ARGS='bist')"
 	@echo "  make mcp           - Run Model Context Protocol (MCP) stdio server against running simulator"
-	@echo "  make verify-e2e    - Run full automated 7-stage QEMU + RPC + SUMP + Bus Pirate + AI API test"
+	@echo "  make verify-e2e    - Run full automated 8-stage QEMU + RPC + SUMP + Bus Pirate + AI + Bode test"
 	@echo "  make all           - Build QEMU fw, FRDM-MCXN947 fw, and Rust host workspace"
 	@echo "  make shell         - Open interactive shell inside Docker container"
 	@echo "  make clean         - Remove firmware and Rust build artifacts"
@@ -60,6 +61,9 @@ HTTP_PORT ?= 8080
 
 sim-up:
 	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb-sim --elf /workspace/firmware/build-qemu/zephyr/zephyr.elf --base-port $(BASE_PORT) --http-bind 0.0.0.0:$(HTTP_PORT)'
+
+app:
+	DOCKER_EXTRA_ARGS="--network host -e DISPLAY=$${DISPLAY:-:0} -v /tmp/.X11-unix:/tmp/.X11-unix" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb-app --rpc 127.0.0.1:$$(( $(BASE_PORT) + 1 ))'
 
 nb:
 	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb $(ARGS)'
