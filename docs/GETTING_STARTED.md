@@ -24,7 +24,7 @@ docker version
 ## 2. One-Command Recreation From a Fresh Clone
 
 ```bash
-git clone <your-repo-url> NearlyBench
+git clone https://github.com/henryeherman/NearlyBench.git
 cd NearlyBench
 
 # Builds the Docker image, fetches Zephyr v4.4.0 + Pigweed, builds QEMU & FRDM-MCXN947
