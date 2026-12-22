@@ -2,13 +2,38 @@
  * Copyright 2026 NearlyBench Contributors
  * SPDX-License-Identifier: Apache-2.0
  *
- * NXP FRDM-MCXN947 bring-up devicetree overlay.
- * Maps initial RPC/SUMP/BusPirate channels to available UARTs until
- * High-Speed USB1 composite (udc-mcux-ehci) bring-up is verified on hardware.
+ * NXP FRDM-MCXN947 Hardware Bring-Up Devicetree Overlay:
+ *   - USB1 High-Speed PHY (zephyr_udc0):
+ *       Interface 0:    WebUSB Bulk (nb_webusb) -> Pigweed pw_rpc / pw_hdlc
+ *       Interfaces 1-2: CDC-ACM #1 (nb-sump-uart) -> SUMP Logic Analyzer
+ *       Interfaces 3-4: CDC-ACM #2 (nb-bp-uart)   -> Bus Pirate VT100 CLI
+ *   - I2C (nb-i2c):     flexcomm2_lpi2c2 on Arduino header (HUSB238 + 3x INA219)
+ *   - SPI (nb-spi):     flexcomm1_lpspi1 on Arduino header (MCP4251 PSU digipot)
+ *   - DAC (nb-awg*):    dac0 (AWG1) & dac2 (AWG2)
+ *   - ADC (nb-dmm-adc): lpadc0 (16-bit SAR DMM)
+ *   - Flash NVS:        storage_partition (W25Q64JVSSIQ on FRDM-MCXN947)
  */
 
 / {
 	aliases {
-		nb-rpc-uart = &flexcomm4_lpuart4;
+		nb-sump-uart = &cdc_acm_sump;
+		nb-bp-uart = &cdc_acm_bp;
+		nb-i2c = &flexcomm2_lpi2c2;
+		nb-spi = &flexcomm1_lpspi1;
+		nb-dmm-adc = &lpadc0;
+		nb-awg0-dac = &dac0;
+		nb-awg1-dac = &dac2;
+	};
+};
+
+&zephyr_udc0 {
+	cdc_acm_sump: cdc_acm_uart0 {
+		compatible = "zephyr,cdc-acm-uart";
+		label = "NearlyBench SUMP Logic";
+	};
+
+	cdc_acm_bp: cdc_acm_uart1 {
+		compatible = "zephyr,cdc-acm-uart";
+		label = "NearlyBench Bus Pirate";
 	};
 };

@@ -47,22 +47,21 @@ Virtual circuit topologies live in `firmware/app/src/hal/nb_hal_sim.cpp`:
 
 ## 4. FRDM-MCXN947 Hardware Bring-Up Plan (Feb 2027)
 
-The firmware already cross-compiles cleanly for `frdm_mcxn947/mcxn947/cpu0` (`make fw-frdm`). When the evaluation board arrives:
+The firmware already implements and cross-compiles the full MCX N947 hardware stack for `frdm_mcxn947/mcxn947/cpu0` (`make fw-frdm`, ~142 KB flash / ~88 KB RAM):
 
-1. **Initial Sanity Flash (UART RPC):**
+- **USB-next High-Speed Composite (`src/usb/nb_usb_composite.c`):** `udc-mcux-ehci` (`zephyr_udc0`) with Interface 0 WebUSB Vendor Bulk (512B HS / 64B FS, WebUSB BOS + MSOSv2 WinUSB zero-driver descriptors), Interfaces 1–2 CDC-ACM #1 (`nb-sump-uart`), and Interfaces 3–4 CDC-ACM #2 (`nb-bp-uart`).
+- **NVS Flash Calibration (`src/storage/cal_storage.cpp`):** Magic + version + IEEE CRC-32 `CalibrationData` persistence on `storage_partition`.
+- **Peripheral Drivers (`src/hal/drivers/`):** `ad9288_flexio.cpp` (MCUX `FLEXIO0` 16-bit parallel capture + 4096-sample SRAM burst buffer), `husb238_pd.cpp` (HUSB238 @ `0x08`), `ina219_mon.cpp` (3× INA219 @ `0x40`/`0x41`/`0x44`), `mcp4251_psu.cpp` (SPI digipot), plus Zephyr `dac` (`dac0`/`dac2`) and `adc` (`lpadc0`) integration in `nb_hal_mcxn947.cpp`.
+
+When the FRDM-MCXN947 board arrives:
+
+1. **Flash & Verify USB-HS Enumeration:**
    - Flash `firmware/build-frdm/zephyr/zephyr.elf` via MCU-Link (`west flash -d build-frdm`).
-   - Connect `nb-sim` / `nb` over the board's LPUART4 serial port (`nb-rpc-uart` in `boards/frdm_mcxn947_mcxn947_cpu0.overlay`) to confirm Pigweed `Ping` and `GetDeviceInfo` on physical MCX N947 silicon.
-2. **High-Speed USB 2.0 Composite Bring-Up (`udc-mcux-ehci`):**
-   - Enable Zephyr `CONFIG_USB_DEVICE_STACK_NEXT=y` with 3 composite interfaces:
-     - Interface 0: WebUSB Bulk (EP `0x01`/`0x81`) → swap `rpc_server.cpp` transport from UART to Bulk ring buffer.
-     - Interface 1–2: CDC-ACM #1 → wire `nb-sump-uart` (`sump_engine.cpp`).
-     - Interface 3–4: CDC-ACM #2 → wire `nb-bp-uart` (`bp_cli.cpp`).
+   - Verify all 3 USB interfaces enumerate cleanly (WebUSB Bulk Interface 0 + 2× CDC-ACM virtual COM ports) and confirm Pigweed `Ping` + `GetDeviceInfo` over WebUSB Bulk.
    - Benchmark sustained bulk streaming > 35 MB/s into host `nusb` / WebUSB.
-3. **Peripheral Bring-Up in `nb_hal_mcxn947.cpp`:**
-   - **Scope:** AD9288BSTZ-40 parallel capture via FlexIO0 (`P2_0..P2_15`) + SmartDMA circular SRAM buffers + CTIMER0 sample clock (`P1_4`).
-   - **AWG:** `DAC0` (`P0_16`) and `DAC1` (`P0_17`) circular DMA output rings.
-   - **Telemetry & PD:** `LPI2C1` (`P0_24`/`P0_25`) driver for HUSB238 (`0x08` across ISO1640) and 3× INA219/INA226 (`0x40`, `0x41`, `0x44`).
-   - **PSU Setpoints:** `LPSPI1` (`P1_20..P1_23`) driver for MCP4251 + V_PWR buck setpoint & foldback comparator ISR.
-   - **DMM & BIST:** `ADC0` 16-bit SAR (`P0_10`/`P0_11`), calibration mux GPIOs, and Zephyr NVS flash storage for CRC-32 `CalibrationData`.
-4. **PCB Pinout Freeze:**
+2. **External Peripheral Bring-Up:**
+   - Wire HUSB238 + INA219 breakout onto Arduino I2C (`flexcomm2_lpi2c2`, `nb-i2c`) and MCP4251 onto Arduino SPI (`flexcomm1_lpspi1`, `nb-spi`) and run `RunSelfTest()` / `RunSelfCalibration()` to verify NVS persistence across power cycles.
+   - Wire AD9288 breakout onto FlexIO0 (`P2_0..P2_15`) and load the SmartDMA burst capture routine into `ad9288_flexio.cpp` to replace the polled bring-up snapshot.
+   - Add circular DMA ring output for `DAC0`/`DAC1` waveform playback.
+3. **PCB Pinout Freeze:**
    - Re-verify all 100 pins in MCUXpresso Config Tools against `docs/PINOUT_MCXN947.md` before ordering the Qty 25 JLCPCB PCBA run.

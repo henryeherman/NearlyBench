@@ -17,11 +17,27 @@ config NEARLYBENCH_HAL_SIM
 
 config NEARLYBENCH_HAL_MCXN947
     bool "NXP MCX N947 Hardware Backend (FRDM-MCXN947 / NearlyBench Rev1)"
+    select MCUX_FLEXIO
     help
-      Enables the MCX N947 hardware driver backend (FlexIO/SmartDMA AD9288,
-      DAC0/1, LPI2C1 HUSB238/INA219, LPSPI1 MCP4251, ADC0 DMM).
+      Enables the MCX N947 hardware driver backend (FlexIO0/SmartDMA AD9288,
+      DAC0/2, LPI2C HUSB238/INA219, LPSPI1 MCP4251, LPADC0 DMM, NVS).
 
 endchoice
+
+config NEARLYBENCH_USB_COMPOSITE
+    bool "Enable Zephyr USB-next Composite Device (WebUSB Bulk + 2x CDC-ACM)"
+    depends on USB_DEVICE_STACK_NEXT
+    default n
+
+config NEARLYBENCH_RPC_OVER_WEBUSB
+    bool "Route Pigweed pw_rpc/pw_hdlc over WebUSB Bulk Interface 0"
+    depends on NEARLYBENCH_USB_COMPOSITE
+    default n
+
+config NEARLYBENCH_NVS_CAL
+    bool "Persist CRC-32 CalibrationData to Zephyr NVS storage_partition"
+    depends on NVS && FLASH && FLASH_MAP
+    default n
 
 config NEARLYBENCH_ENABLE_SUMP
     bool "Enable SUMP Logic Analyzer engine (PulseView / sigrok)"

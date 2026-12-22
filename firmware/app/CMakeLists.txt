@@ -41,12 +41,23 @@ target_sources(app PRIVATE
   src/main.cpp
   src/rpc/rpc_server.cpp
   src/rpc/services.cpp
+  src/storage/cal_storage.cpp
 )
 
 if(CONFIG_NEARLYBENCH_HAL_SIM)
   target_sources(app PRIVATE src/hal/nb_hal_sim.cpp)
 elseif(CONFIG_NEARLYBENCH_HAL_MCXN947)
-  target_sources(app PRIVATE src/hal/nb_hal_mcxn947.cpp)
+  target_sources(app PRIVATE
+    src/hal/nb_hal_mcxn947.cpp
+    src/hal/drivers/ad9288_flexio.cpp
+    src/hal/drivers/husb238_pd.cpp
+    src/hal/drivers/ina219_mon.cpp
+    src/hal/drivers/mcp4251_psu.cpp
+  )
+endif()
+
+if(CONFIG_NEARLYBENCH_USB_COMPOSITE)
+  target_sources(app PRIVATE src/usb/nb_usb_composite.c)
 endif()
 
 if(CONFIG_NEARLYBENCH_ENABLE_SUMP)

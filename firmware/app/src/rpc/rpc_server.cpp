@@ -1,17 +1,15 @@
 // Copyright 2026 NearlyBench Contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// Pigweed pw_rpc Server over pw_hdlc framed UART (`nb-rpc-uart`).
-// On QEMU (mps2/an521/cpu0), UART1 maps to TCP port 4441.
-// On physical MCX N947 hardware, this transport swaps cleanly to USB1 HS Bulk EP1.
+// Pigweed pw_rpc Server over pw_hdlc transport:
+//   - CONFIG_NEARLYBENCH_RPC_OVER_WEBUSB=y: USB-next High-Speed WebUSB Bulk (EP 0x01/0x81)
+//   - Otherwise: interrupt-driven UART (`nb-rpc-uart`, UART1 TCP :4441 on QEMU)
 
 #include "rpc/rpc_server.h"
 
 #include <zephyr/device.h>
-#include <zephyr/drivers/uart.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
-#include <zephyr/sys/ring_buffer.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -24,6 +22,13 @@
 #include "pw_stream/stream.h"
 #include "rpc/services.h"
 
+#if IS_ENABLED(CONFIG_NEARLYBENCH_RPC_OVER_WEBUSB)
+#include "usb/nb_usb_composite.h"
+#else
+#include <zephyr/drivers/uart.h>
+#include <zephyr/sys/ring_buffer.h>
+#endif
+
 LOG_MODULE_REGISTER(nb_rpc, LOG_LEVEL_INF);
 
 namespace nearlybench::rpc {
@@ -32,6 +37,19 @@ namespace {
 
 constexpr uint32_t kDefaultChannelId = 1;
 constexpr size_t kFrameBufSize = CONFIG_NEARLYBENCH_RPC_BUFFER_SIZE;
+
+#if IS_ENABLED(CONFIG_NEARLYBENCH_RPC_OVER_WEBUSB)
+
+class TransportWriter final : public pw::stream::NonSeekableWriter {
+ private:
+  pw::Status DoWrite(pw::ConstByteSpan data) override {
+    int rc = nb_usb_webusb_write(reinterpret_cast<const uint8_t*>(data.data()),
+                                 data.size());
+    return (rc == 0) ? pw::OkStatus() : pw::Status::Unavailable();
+  }
+};
+
+#else
 
 const struct device* g_rpc_uart = nullptr;
 RING_BUF_DECLARE(g_rpc_rx_rb, 4096);
@@ -50,7 +68,7 @@ void RpcUartIsr(const struct device* dev, void* /*user_data*/) {
   }
 }
 
-class UartWriter final : public pw::stream::NonSeekableWriter {
+class TransportWriter final : public pw::stream::NonSeekableWriter {
  private:
   pw::Status DoWrite(pw::ConstByteSpan data) override {
     if (!g_rpc_uart) return pw::Status::Unavailable();
@@ -61,10 +79,12 @@ class UartWriter final : public pw::stream::NonSeekableWriter {
   }
 };
 
-class HdlcUartChannelOutput final : public pw::rpc::ChannelOutput {
+#endif
+
+class HdlcChannelOutput final : public pw::rpc::ChannelOutput {
  public:
-  explicit HdlcUartChannelOutput(pw::stream::Writer& writer)
-      : pw::rpc::ChannelOutput("nb_hdlc_uart"), writer_(writer) {}
+  explicit HdlcChannelOutput(pw::stream::Writer& writer)
+      : pw::rpc::ChannelOutput("nb_hdlc"), writer_(writer) {}
 
   size_t MaximumTransmissionUnit() override { return kFrameBufSize - 64; }
 
@@ -77,17 +97,44 @@ class HdlcUartChannelOutput final : public pw::rpc::ChannelOutput {
   pw::stream::Writer& writer_;
 };
 
-UartWriter g_uart_writer;
-HdlcUartChannelOutput g_channel_output(g_uart_writer);
+TransportWriter g_transport_writer;
+HdlcChannelOutput g_channel_output(g_transport_writer);
 pw::rpc::Channel g_channels[] = {
     pw::rpc::Channel::Create<kDefaultChannelId>(&g_channel_output),
 };
 pw::rpc::Server g_server(g_channels);
 pw::hdlc::DecoderBuffer<kFrameBufSize> g_decoder;
 
+void DispatchBytes(const uint8_t* chunk, size_t n) {
+  for (size_t i = 0; i < n; ++i) {
+    auto result = g_decoder.Process(static_cast<std::byte>(chunk[i]));
+    if (result.ok()) {
+      const pw::hdlc::Frame& frame = result.value();
+      if (frame.address() == pw::hdlc::kDefaultRpcAddress) {
+        g_server.ProcessPacket(frame.data()).IgnoreError();
+      }
+    }
+  }
+}
+
 }  // namespace
 
 [[noreturn]] void RunServerForever() {
+  RegisterAllServices(g_server);
+
+#if IS_ENABLED(CONFIG_NEARLYBENCH_RPC_OVER_WEBUSB)
+  LOG_INF("Pigweed pw_rpc server online over WebUSB Bulk (HDLC addr=%u, mtu=%u)",
+          static_cast<unsigned>(pw::hdlc::kDefaultRpcAddress),
+          static_cast<unsigned>(g_channel_output.MaximumTransmissionUnit()));
+
+  uint8_t chunk[512];
+  while (true) {
+    size_t n = nb_usb_webusb_read(chunk, sizeof(chunk), K_MSEC(50));
+    if (n > 0) {
+      DispatchBytes(chunk, n);
+    }
+  }
+#else
   g_rpc_uart = DEVICE_DT_GET(DT_ALIAS(nb_rpc_uart));
   if (!device_is_ready(g_rpc_uart)) {
     LOG_ERR("RPC UART device is not ready!");
@@ -96,12 +143,10 @@ pw::hdlc::DecoderBuffer<kFrameBufSize> g_decoder;
     }
   }
 
-  RegisterAllServices(g_server);
-
   uart_irq_callback_user_data_set(g_rpc_uart, RpcUartIsr, nullptr);
   uart_irq_rx_enable(g_rpc_uart);
 
-  LOG_INF("Pigweed pw_rpc server online (HDLC addr=%u, chan=%u, mtu=%u)",
+  LOG_INF("Pigweed pw_rpc server online over UART (HDLC addr=%u, chan=%u, mtu=%u)",
           static_cast<unsigned>(pw::hdlc::kDefaultRpcAddress),
           static_cast<unsigned>(kDefaultChannelId),
           static_cast<unsigned>(g_channel_output.MaximumTransmissionUnit()));
@@ -113,16 +158,9 @@ pw::hdlc::DecoderBuffer<kFrameBufSize> g_decoder;
       k_sem_take(&g_rpc_rx_sem, K_MSEC(50));
       continue;
     }
-    for (uint32_t i = 0; i < n; ++i) {
-      auto result = g_decoder.Process(static_cast<std::byte>(chunk[i]));
-      if (result.ok()) {
-        const pw::hdlc::Frame& frame = result.value();
-        if (frame.address() == pw::hdlc::kDefaultRpcAddress) {
-          g_server.ProcessPacket(frame.data()).IgnoreError();
-        }
-      }
-    }
+    DispatchBytes(chunk, n);
   }
+#endif
 }
 
 }  // namespace nearlybench::rpc
