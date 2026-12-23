@@ -42,7 +42,7 @@ jobs:
       - name: Build QEMU Cortex-M33 & FRDM-MCXN947 firmware + Rust & Web workspaces
         run: make all
 
-      - name: Run full test suite (Firmware ztest ASan/UBSan, Clippy, Rust, Web, 9-stage QEMU E2E, HIL & EOL)
+      - name: Run full test suite (Firmware ztest ASan/UBSan, PySpice/ngspice, Clippy, Rust, Web, 9-stage QEMU E2E, HIL & EOL)
         run: make test
 
       - name: Generate Firmware & Web code coverage summaries

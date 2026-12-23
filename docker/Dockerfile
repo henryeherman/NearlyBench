@@ -122,5 +122,14 @@ RUN rustup component add clippy \
     && chmod -R a+rX /opt/rust \
     && chmod -R a+rwX /opt/cargo-cache
 
+# Analog circuit SPICE verification (ngspice shared library + PySpice in venv)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ngspice \
+    libngspice0 \
+    libngspice0-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && /opt/venv/bin/pip install --no-cache-dir "numpy<2" PySpice \
+    && chmod -R a+rX /opt/venv
+
 WORKDIR /workspace
 CMD ["/bin/bash"]

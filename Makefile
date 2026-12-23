@@ -5,7 +5,7 @@ IMAGE ?= nearlybench-dev:latest
 DOCKER_RUN := ./scripts/docker-run.sh
 ARGS ?= --help
 
-.PHONY: help setup docker-build west-init fw-qemu fw-frdm fw-native fw-test rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up app mcp-app teach-demo nb mcp verify-e2e test-integration test coverage eol-check clean distclean all shell
+.PHONY: help setup docker-build west-init fw-qemu fw-frdm fw-native fw-test spice-test rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up app mcp-app teach-demo nb mcp verify-e2e test-integration test coverage eol-check clean distclean all shell
 
 help:
 	@echo "NearlyBench Docker-backed build & simulation targets:"
@@ -16,6 +16,7 @@ help:
 	@echo "  make fw-frdm       - Cross-compile firmware for NXP FRDM-MCXN947 (verify HW build)"
 	@echo "  make fw-native     - Build firmware for Zephyr native_sim"
 	@echo "  make fw-test       - Build & run firmware Zephyr ztest unit tests on native_sim (ASan+UBSan)"
+	@echo "  make spice-test    - Run PySpice + ngspice analog circuit verification (AFE, AWG, DMM, PSU)"
 	@echo "  make rust-build    - Build Rust workspace (proto, core, sim, cli, agent, desktop app)"
 	@echo "  make rust-test     - Run Rust unit tests"
 	@echo "  make rust-lint     - Run cargo clippy static analysis (-D warnings)"
@@ -30,7 +31,7 @@ help:
 	@echo "  make mcp-app       - Run MCP AI-Agent server co-piloting live nb-app (:8090, zero USB contention)"
 	@echo "  make nb ARGS='...' - Run NearlyBench CLI (supports both direct & 'nb app ...' live GUI control)"
 	@echo "  make mcp           - Run MCP stdio server directly against simulator (:4441)"
-	@echo "  make test          - Run ALL test suites (fw-test, rust-lint, rust-test, web-test, verify-e2e, test-integration)"
+	@echo "  make test          - Run ALL test suites (fw-test, spice-test, rust-lint, rust-test, web-test, verify-e2e, test-integration)"
 	@echo "  make coverage      - Generate Firmware (gcov/lcov) & Web (V8) coverage reports"
 	@echo "  make verify-e2e    - Run full automated 9-stage QEMU + RPC + SUMP + BP + AI + App RPC test"
 	@echo "  make test-integration - Run Python Integration/HIL & EOL acceptance suite against live QEMU"
@@ -68,6 +69,9 @@ fw-test:
 	$(DOCKER_RUN) 'cd /workspace/firmware && \
 		west build -b native_sim/native/64 -d build-ztest tests && \
 		./build-ztest/zephyr/zephyr.exe'
+
+spice-test:
+	$(DOCKER_RUN) 'python3 /workspace/hardware/sim/test_analog_circuits.py'
 
 rust-build:
 	$(DOCKER_RUN) 'cd /workspace/host/rust && cargo build'
@@ -123,7 +127,7 @@ verify-e2e:
 test-integration:
 	$(DOCKER_RUN) './scripts/run-integration.sh'
 
-test: fw-test rust-lint rust-test web-test verify-e2e test-integration
+test: fw-test spice-test rust-lint rust-test web-test verify-e2e test-integration
 
 coverage: web-coverage
 	$(DOCKER_RUN) 'cd /workspace/firmware && \
