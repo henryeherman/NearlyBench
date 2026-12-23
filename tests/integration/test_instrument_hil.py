@@ -346,6 +346,64 @@ class NearlyBenchIntegrationTests(unittest.TestCase):
         off = self.rpc.call("app.dap_configure", {"enabled": False})
         self.assertFalse(off["enabled"])
 
+    def test_11_usb_5v_reduced_mode_and_firmware_ota_rpc(self) -> None:
+        # 1. Verify FirmwareService info + QSPI presence + OTA update over pw_rpc
+        fw = self.rpc.call("app.fw_info", {})
+        self.assertTrue(fw["mcuboot_enabled"])
+        self.assertTrue(fw["qspi_present"])
+        self.assertEqual(fw["qspi_size_kb"], 8192)
+
+        if not self.is_hil:
+            # 2. Simulate 5V-only student laptop USB port (5W) -> reduced-power mode
+            self.rpc.call("app.sim_configure_dut", {"dut": "rc_lowpass", "usb_pd_wattage_w": 5})
+            psu_5v = self.rpc.call("app.set_psu", {
+                "v_plus_enabled": True, "v_plus_v": 5.0,
+                "v_pwr_enabled": True, "v_pwr_v": 12.0,
+            })
+            self.assertTrue(psu_5v["usb_pd"]["high_power_rails_locked"])
+            self.assertFalse(psu_5v["usb_pd"]["rail_24v_present"])
+            self.assertEqual(psu_5v["usb_pd"]["effective_vpwr_budget_mw"], 0)
+            self.assertFalse(psu_5v["v_plus"]["enabled"])
+            self.assertFalse(psu_5v["v_pwr"]["enabled"])
+
+            # AWG ±5V enable rejected in 5V USB reduced mode
+            awg_5v = self.rpc.call("app.set_awg", {
+                "channel": 0, "enabled": True, "waveform": "sine",
+                "frequency_hz": 1000.0, "amplitude_vpp": 2.0,
+            })
+            self.assertFalse(awg_5v["ok"])
+
+            # Firmware OTA over pw_rpc + QSPI MSC MUST still work on a 5V-only laptop!
+            ota = self.rpc.call("app.fw_update", {
+                "data_hex": "3d4e424657303230deadbeefcafebabe00112233445566778899aabbccddeeff",
+                "target_version": "0.2.0-hil",
+                "target": "slot1",
+                "reboot_immediately": True,
+                "test_upgrade": True,
+            })
+            self.assertTrue(ota["ok"])
+            self.assertEqual(ota["bytes_staged"], 32)
+            self.assertNotEqual(ota["running_crc32"], 0)
+
+            conf = self.rpc.call("app.fw_confirm", {})
+            self.assertTrue(conf["ok"])
+            fw_after = self.rpc.call("app.fw_info", {})
+            self.assertEqual(fw_after["active_version"], "0.2.0-hil")
+            self.assertTrue(fw_after["image_confirmed"])
+
+            # Toggle 8 MB W25Q64 QSPI USB Mass Storage staging mode on and back off
+            msc_on = self.rpc.call("app.fw_msc", {"enable": True})
+            self.assertTrue(msc_on["ok"])
+            msc_off = self.rpc.call("app.fw_msc", {"enable": False})
+            self.assertTrue(msc_off["ok"])
+
+            # Restore 45W USB-PD full power mode
+            self.rpc.call("app.sim_configure_dut", {"dut": "rc_lowpass", "usb_pd_wattage_w": 45})
+            psu_45 = self.rpc.call("app.set_psu", {"v_plus_enabled": True, "v_plus_v": 5.0})
+            self.assertFalse(psu_45["usb_pd"]["high_power_rails_locked"])
+            self.assertTrue(psu_45["usb_pd"]["rail_24v_present"])
+            self.assertTrue(psu_45["v_plus"]["enabled"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

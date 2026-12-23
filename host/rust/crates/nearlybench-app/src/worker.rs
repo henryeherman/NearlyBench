@@ -95,6 +95,24 @@ pub enum AppCommand {
         req: v1::DapFlashRequest,
         reply: RpcReply,
     },
+    FwGetInfo {
+        reply: RpcReply,
+    },
+    FwUpdate {
+        image: Vec<u8>,
+        target_version: String,
+        target: v1::FirmwareStagingTarget,
+        reboot_immediately: bool,
+        test_upgrade: bool,
+        reply: RpcReply,
+    },
+    FwConfirm {
+        reply: RpcReply,
+    },
+    FwEnterMsc {
+        req: v1::FirmwareMscRequest,
+        reply: RpcReply,
+    },
     SetTeachingBanner {
         banner: Option<TeachingBanner>,
         reply: RpcReply,
@@ -149,6 +167,7 @@ pub enum AppEvent {
     },
     BodeDone(Vec<BodePoint>),
     DapStatus(v1::DapTargetInfo),
+    FwInfo(v1::FirmwareInfo),
     SimState(sim_v1::SimBenchState),
     TeachingBanner(Option<TeachingBanner>),
     RemoteActivity(String),
@@ -531,7 +550,7 @@ pub async fn run_worker_async(
                     };
                     match c.psu_set_rails(&sp).await {
                         Ok(t) => {
-                            shared.update(|s| s.psu_telemetry = Some(t));
+                            shared.update(|s| s.psu_telemetry = Some(t.clone()));
                             if is_remote {
                                 let note = if sp.clear_faults {
                                     "[RPC] PSU rails updated & faults cleared".to_string()
@@ -542,7 +561,7 @@ pub async fn run_worker_async(
                                 emit(AppEvent::RemoteActivity(note));
                                 emit(AppEvent::SyncPsuSetpoints(sp));
                             }
-                            emit(AppEvent::PsuTelemetry(t));
+                            emit(AppEvent::PsuTelemetry(t.clone()));
                             reply_ok(reply, serde_json::to_value(t).unwrap_or_default());
                         }
                         Err(e) => {
@@ -868,6 +887,111 @@ pub async fn run_worker_async(
                         Err(e) => reply_err(reply, e),
                     }
                 }
+                AppCommand::FwGetInfo { reply } => {
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    match c.fw_get_info().await {
+                        Ok(info) => {
+                            shared.update(|s| s.fw_info = Some(info.clone()));
+                            emit(AppEvent::FwInfo(info.clone()));
+                            reply_ok(reply, serde_json::to_value(info).unwrap_or_default());
+                        }
+                        Err(e) => reply_err(reply, e),
+                    }
+                }
+                AppCommand::FwUpdate {
+                    image,
+                    target_version,
+                    target,
+                    reboot_immediately,
+                    test_upgrade,
+                    reply,
+                } => {
+                    let is_remote = reply.is_some();
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    match c
+                        .fw_stream_image(
+                            &image,
+                            &target_version,
+                            target,
+                            reboot_immediately,
+                            test_upgrade,
+                        )
+                        .await
+                    {
+                        Ok(st) => {
+                            if let Ok(info) = c.fw_get_info().await {
+                                shared.update(|s| s.fw_info = Some(info.clone()));
+                                emit(AppEvent::FwInfo(info));
+                            }
+                            if is_remote {
+                                let note = format!(
+                                    "[RPC] FW OTA {} ({} B, CRC={:#010x})",
+                                    target_version, st.bytes_staged, st.running_crc32
+                                );
+                                shared.push_remote_activity(note.clone());
+                                emit(AppEvent::RemoteActivity(note));
+                            }
+                            emit(AppEvent::Status(format!("Firmware OTA: {}", st.message)));
+                            reply_ok(reply, serde_json::to_value(st).unwrap_or_default());
+                        }
+                        Err(e) => reply_err(reply, e),
+                    }
+                }
+                AppCommand::FwConfirm { reply } => {
+                    let is_remote = reply.is_some();
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    match c.fw_confirm_image().await {
+                        Ok(st) => {
+                            if let Ok(info) = c.fw_get_info().await {
+                                shared.update(|s| s.fw_info = Some(info.clone()));
+                                emit(AppEvent::FwInfo(info));
+                            }
+                            if is_remote {
+                                let note = format!("[RPC] FW Confirm: {}", st.message);
+                                shared.push_remote_activity(note.clone());
+                                emit(AppEvent::RemoteActivity(note));
+                            }
+                            emit(AppEvent::Status(format!("Firmware: {}", st.message)));
+                            reply_ok(reply, serde_json::to_value(st).unwrap_or_default());
+                        }
+                        Err(e) => reply_err(reply, e),
+                    }
+                }
+                AppCommand::FwEnterMsc { req, reply } => {
+                    let is_remote = reply.is_some();
+                    let Some(c) = &client else {
+                        reply_err(reply, anyhow!("Not connected to NearlyBench"));
+                        continue;
+                    };
+                    match c.fw_enter_msc(&req).await {
+                        Ok(st) => {
+                            if let Ok(info) = c.fw_get_info().await {
+                                shared.update(|s| s.fw_info = Some(info.clone()));
+                                emit(AppEvent::FwInfo(info));
+                            }
+                            if is_remote {
+                                let note = format!(
+                                    "[RPC] QSPI USB MSC {}",
+                                    if req.enable { "ENABLED" } else { "DISABLED" }
+                                );
+                                shared.push_remote_activity(note.clone());
+                                emit(AppEvent::RemoteActivity(note));
+                            }
+                            emit(AppEvent::Status(format!("QSPI MSC: {}", st.message)));
+                            reply_ok(reply, serde_json::to_value(st).unwrap_or_default());
+                        }
+                        Err(e) => reply_err(reply, e),
+                    }
+                }
                 AppCommand::SetTeachingBanner { banner, reply } => {
                     shared.update(|s| s.teaching_banner = banner.clone());
                     let note = match &banner {
@@ -913,7 +1037,7 @@ pub async fn run_worker_async(
             poll_tick = poll_tick.wrapping_add(1);
             if poll_tick.is_multiple_of(4) {
                 if let Ok(t) = c.psu_get_telemetry().await {
-                    shared.update(|s| s.psu_telemetry = Some(t));
+                    shared.update(|s| s.psu_telemetry = Some(t.clone()));
                     emit(AppEvent::PsuTelemetry(t));
                 }
                 if let Ok(d) = c.dmm_measure().await {
@@ -990,7 +1114,7 @@ async fn try_connect(
                     emit(AppEvent::AwgState(awg));
                 }
                 if let Ok(psu) = c.psu_get_telemetry().await {
-                    shared.update(|s| s.psu_telemetry = Some(psu));
+                    shared.update(|s| s.psu_telemetry = Some(psu.clone()));
                     emit(AppEvent::PsuTelemetry(psu));
                 }
                 if let Ok(cal) = c.get_calibration().await {
@@ -1000,6 +1124,10 @@ async fn try_connect(
                 if let Ok(dap) = c.dap_get_status().await {
                     shared.update(|s| s.dap_status = Some(dap.clone()));
                     emit(AppEvent::DapStatus(dap));
+                }
+                if let Ok(fw) = c.fw_get_info().await {
+                    shared.update(|s| s.fw_info = Some(fw.clone()));
+                    emit(AppEvent::FwInfo(fw));
                 }
                 if info.is_simulator {
                     if let Ok(sim) = c.sim_get_state().await {

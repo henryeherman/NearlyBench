@@ -4,10 +4,10 @@ Licensed under **CERN-OHL-P v2** (`../LICENSE-HARDWARE`).
 
 ## Contents
 
-- `bom/bom_qty25.csv` — Target Qty 25 JLCPCB PCBA bill of materials (~$38.85 base incl. ADuM3165 24 MHz clock + ~$1.25 BIST/cal; `MCXN947VNL` HLQFP-100).
+- `bom/bom_qty25.csv` — Target Qty 25 JLCPCB PCBA bill of materials (~$41.50 base incl. ADuM3165 24 MHz clock, 2W 5V-USB aux isolated logic DC-DC, 8 MB `W25Q64JVSSIQ` QSPI flash + ~$1.25 BIST/cal; `MCXN947VNL` HLQFP-100).
 - `sim/test_analog_circuits.py` — Automated **PySpice + ngspice** analog verification suite (`make spice-test`) covering Scope AFE, AWG LPF/50 Ω stage, DMM ±30V protection, and Bipolar PSU foldback/capacitive stability.
 - `sim/README.md` & `sim/generate_plots.py` — Full `ngspice 42` simulation report and plot generator (`make spice-plots`) outputting publication-grade Bode, transfer, fault-clamp, and transient plots in `sim/plots/`.
-- `../docs/PINOUT_MCXN947.md` — Audited `MCXN947VNL` (HLQFP-100) 52-signal conflict-free pinout and MCUXpresso Config Tools verification checklist.
+- `../docs/PINOUT_MCXN947.md` — Audited `MCXN947VNL` (HLQFP-100) 62-PIO conflict-free pinout (including `FLEXSPI0_A` QSPI, `PIO0_6` `ISPMODE_N`, and `PIO1_6` `PG_24V_ISO`) and Bank 0/1 + QSPI flash partition table.
 - `../docs/CONCEPT_SPEC.md` — Full system engineering specification.
 
 ## PCB Layout Guardrails (~140–160 mm × 90–100 mm 4-Layer PCB in Extruded Aluminum Enclosure)

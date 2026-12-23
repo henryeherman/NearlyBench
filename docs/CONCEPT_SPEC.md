@@ -82,7 +82,9 @@ The system utilizes an isolated split architecture. Power delivery and USB commu
 
 * **USB-C Interface:** Receptacle with CC1/CC2 lines terminated to a Hiseeu HUSB238 PD sink controller configured for I2C control (address 0x08). The I2C bus is bridged across the 1.5 kV isolation barrier via an ISO1640 bidirectional I2C isolator, enabling the MCX N947 to query charger PDO capabilities and dynamically request 15V or 20V up to 45W–65W (based on Adafruit PID 5807/5991).  
 * **Transient & Inrush Protection:** The VBUS input passes through a bidirectional SMBJ24CA TVS diode, feeding an AO3401A P-channel MOSFET soft-start load switch to constrain hot-plug inrush current to \< 500 mA.  
-* **Galvanic Power Conversion:** VBUS feeds a 30W high-efficiency isolated DC-DC brick converter (9V–36V wide input range, 24V single regulated output, 1.5 kV DC isolation rating).  
+* **Galvanic Power Conversion (Dual-Path: Universal 5V USB + Full 30W USB-PD):**
+  * **Always-On Aux Isolated Logic Path (Works on ALL 5V-only laptops/Chromebooks):** Host `VBUS` (4.5V–20V) feeds a tiny wide-input `4.5V–28V → 5.0V` buck (`MP2315GJ`) driving a 2W 1.5 kV isolated `5V → +5V_ISO` converter (`B0505S-2WR3`), OR-combined into the isolated logic rail. Even on a standard 5V-only USB port, the MCU, USB-HS, Scope (`CH1`/`CH2`), DMM, Logic Analyzer (`DIO 0–7`), Bus Pirate, CMSIS-DAP v2, QSPI/MSC staging, and ROM ISP/OTA flashing all work seamlessly in **`POWER_MODE_USB_5V_REDUCED`** (while `V_PWR`, `V+`/`V-`, and ±5V AWG remain cleanly locked out until USB-PD ≥ 12V is negotiated).
+  * **Full-Power Isolated Path (USB-PD ≥ 12V–20V):** Host `VBUS` feeds a 30W high-efficiency isolated DC-DC brick (9V–36V input, `+24V_ISO` output, ~26W net @ ~87% eff, 1.5 kV DC isolation). `PIO1_6` (`PG_24V_ISO`) notifies firmware when `+24V_ISO` is live, unlocking `V+`/`V-` (±10V), full `±5V` AWG, and `V_PWR` (dynamically capped to `min(PD_contract, 26W - rail_overhead)`).  
 * **Upstream High-Speed Data:** USB 2.0 D+/D- lines pass through a low-capacitance USBLC6-2SC6 ESD protection diode array and terminate directly at Side 1 of an Analog Devices ADuM3165 high-speed digital isolator. Side 1 is powered exclusively from a 3.3V low-dropout regulator derived from host VBUS.
 
 ### **Isolation Moat**
@@ -154,7 +156,9 @@ The system schema implements the following RPC services:
 * `AwgService`: `SetChannel(ChannelId, WaveformParams)` and `UploadArbitrary(ChannelId, stream BufferChunk)`.  
 * `PowerSupplyService`: `SetRails(VPlusTarget, VMinusTarget, VPwrTarget, CurrentLimits, VPwrCurrentLimit)` and `GetTelemetry() returns (stream PowerReadings)` (including negotiated USB-C PD wattage, rail voltages, and shunt currents).  
 * `DmmService`: `ConfigureMode(Volts, Ohms, Diode)` and `Measure() returns (DmmReading)`.  
-* `BusPirateService`: `ExecuteCommand(CommandPayload) returns (ResponsePayload)`.
+* `CalibrationService`: `RunSelfTest()`, `RunSelfCalibration()`, `GetCalibration()`.
+* `DapService`: `Configure()`, `ProbeTarget()`, `ResetTarget()`, `FlashChunk()`, `GetStatus()`.
+* `FirmwareService`: `GetFirmwareInfo()`, `BeginUpdate()`, `WriteChunk()`, `FinalizeAndReboot()`, `ConfirmImage()`, `EnterMassStorageMode()` — streams signed MCUboot images over the existing WebUSB `IF0` `pw_rpc` pipe (0 extra USB endpoints) into Bank 1 `slot1_partition` (or 8 MB `W25Q64` QSPI staging) and can switch the instrument into standalone **USB Mass Storage (MSC)** drag-and-drop staging mode.
 
 ### **USB Composite Endpoint Architecture**
 
@@ -214,3 +218,13 @@ Adding built-in self-test (BIST) and self-calibration adds roughly \$1.50 to \$2
 * `RunSelfTest()` → returns pass/fail bitmask (`scope_offset_ok`, `ref_2v5_ok`, `psu_plus_ok`, `psu_minus_ok`, `dio_loopback_ok`, `awg_loopback_ok`) plus measured vs. expected values.  
 * `RunSelfCalibration()` → executes full zero/gain/AWG/PSU sweep and persists a CRC-protected struct to Zephyr settings/NVS flash.  
 * Supports both a \<2-second classroom pre-flight check via the WebUI/Rust app and automated end-of-line acceptance testing for the Qty 25 JLCPCB production batch.
+
+## **10\. Flashing, Bootloader & Firmware Update Architecture**
+
+* **Dual-Path Power Guarantee:** Because the aux 2W isolated logic supply (`MP2315GJ + B0505S-2WR3`) operates down to `4.5V VBUS`, blank-chip ROM ISP, `FirmwareService` RPC updates, and USB Mass Storage (MSC) staging all work on **any 5V laptop or Chromebook USB port** without requiring a USB-PD charger.
+* **Tier 1 — Internal SWD / Factory Bring-Up:** 10-pin (1.27 mm) ARM CoreSight SWD header footprint + `$0`-BOM **Tag-Connect `TC2030-CTX-NL`** pogo pads (`VTref`, `SWDIO`, `SWCLK`, `nRESET`, `PIO0_6`, `GND_ISO`) on the isolated side. `CMPA`/PFR debug security stays unlocked so students and instructors can freely debug or recover boards.
+* **Tier 2 — Built-In NXP ROM Bootloader (`ISP` over `USB1` USB-HID `0x1FC9:0x014F`):** Entered by holding the recessed rear `ISP` button (`PIO0_6` `ISPMODE_N`, `10 kΩ` pull-up + ESD) while plugging in USB-C. Works even on blank or corrupted Flash via NXP `blhost`/`spsdk` or browser **WebHID** (zero drivers/probes).
+* **Tier 3 — Normal Field Updates (`MCUboot` A/B + `FirmwareService` over `pw_rpc` + 8 MB `W25Q64` QSPI USB MSC Mode):**
+  * **Internal 2 MB Dual-Bank Partitioning:** `boot_partition` (`64 KB`, Bank 0), `slot0_partition` (`960 KB`, Bank 0), `slot1_partition` (`960 KB`, Bank 1 — enabling zero-stall Read-While-Write streaming), `storage_partition` (`64 KB`, Bank 1 — CRC-32 NVS calibration untouched by swaps).
+  * **Zero-Extra-Endpoint RPC OTA (`FirmwareService`):** Streams signed MCUboot images over existing `IF0` WebUSB Bulk (`pw_rpc`) directly from `host/web/`, `nb-app`, or `nb fw update` in < 0.5 s, with automatic MCUboot rollback unless the new image confirms boot health (`ConfirmImage`).
+  * **8 MB `W25Q64JVSSIQ` QSPI (`FLEXSPI0_A`, pin-identical to `FRDM-MCXN947`) USB MSC Staging Mode:** Calling `EnterMassStorageMode()` (or holding the rear button at boot) re-enumerates `USB1` as a standalone `NEARLYBENCH` USB flash drive; dropping a signed `.bin`/`.uf2` stages it in QSPI, verifies CRC/header, copies to `slot1_partition`, and reboots into MCUboot A/B swap. QSPI also stores deep offline captures and backup calibration.

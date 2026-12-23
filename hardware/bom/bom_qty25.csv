@@ -3,9 +3,11 @@ Isolated Power & USB,USB-C PD Sink Controller,HUSB238,1,0.55,I2C address 0x08; A
 Isolated Power & USB,I2C Digital Isolator,ISO1640BDR,1,1.65,1.5kV+ bidirectional I2C across moat
 Isolated Power & USB,HS USB 2.0 Isolator,ADuM3165BRSZ,1,4.80,480 Mbps isolated USB; clocked by dedicated 24 MHz crystal/oscillator
 Isolated Power & USB,ADuM3165 24 MHz Clock,24MHz-XTAL-3225 (or 24MHz CMOS Osc),1,0.35,Dedicated 24 MHz external clock crystal (+ load caps) or CMOS oscillator for ADuM3165BRSZ
-Isolated Power & USB,30W Isolated DC-DC Brick,TBD-30W-9-36V-TO-24V,1,4.10,+24V_ISO output (~26W net @ ~87% eff); 1.5kV DC isolation; firmware caps V_PWR to min(PD 26W-overhead)
+Isolated Power & USB,30W Isolated DC-DC Brick,TBD-30W-9-36V-TO-24V,1,4.10,+24V_ISO output (~26W net @ ~87% eff) active on USB-PD >=12V; 1.5kV DC isolation; firmware caps V_PWR to min(PD 26W-overhead)
+Isolated Power & USB,Aux 5V Isolated Logic Supply,MP2315GJ + B0505S-2WR3,1,1.80,Host-side 4.5-28V->5V pre-reg + 2W 1.5kV isolated 5V->+5V_ISO OR-diode rail so 5V-only laptops power MCU/Scope/DMM/DIO/DAP/FW updates (reduced power mode)
 Isolated Power & USB,USB ESD & VBUS Protection,USBLC6-2SC6 + SMBJ24CA + AO3401A,1,0.40,Inrush limit <500mA + TVS
 MCU & ADC,Core Microcontroller,MCXN947VNL (HLQFP-100),1,5.20,HLQFP-100 dual Cortex-M33 @ 150MHz + USB1 HS PHY (FRDM-MCXN947 dev kit uses VFBGA-184 MCXN947VDF)
+MCU & ADC,8 MB QSPI NOR Flash,W25Q64JVSSIQ,1,0.45,FLEXSPI0_A (PIO3_0/6/7/8-11 pin-identical to FRDM-MCXN947); USB MSC drag-and-drop firmware staging + capture storage + cal backup
 MCU & ADC,Dual 8-bit 40 MSPS ADC,AD9288BSTZ-40,1,2.80,Parallel 16-bit bus into FlexIO0/SmartDMA
 MCU & ADC,System Crystal & Passives,24MHz-XTAL,1,0.30,Main PLL clock + decoupling
 Power Stage,Inverting Regulator (-12V),TPS5430DDAR,1,0.95,-12V_ISO analog rail
@@ -17,7 +19,7 @@ Power Stage,Current/Power Monitors,INA219AIDCNR / INA226,3,1.35,High-side teleme
 AFE AWG DIO,Scope Input Buffer,OPA2350UA,1,1.40,Rail-to-rail high-speed buffer after 1M divider
 AFE AWG DIO,AWG Line Driver,LMH6643MA,1,1.10,50-ohm short-circuit safe output driver
 AFE AWG DIO,Analog Muxes (AFE),74HC4051D,2,0.40,AC/DC coupling and 1x/10x attenuation select
-AFE AWG DIO,Level Translator (DIO 0-3 SWD/High-Speed),SN74LVC4T245PWR,1,0.40,1.65V-5.5V direction-controlled (PIO3_16 SWDIO_DIR) for clean 4-10 MHz CMSIS-DAP SWD & SPI
+AFE AWG DIO,Level Translator (DIO 0-3 SWD/High-Speed),SN74LVC4T245PWR,1,0.40,1.65V-5.5V direction-controlled (PIO1_5 SWDIO_DIR) for clean 4-10 MHz CMSIS-DAP SWD & SPI
 AFE AWG DIO,Level Translator (DIO 4-7 General/I2C),TXS0108EPWR,1,0.45,1.8V/3.3V/5.0V auto-direction translator for DIO 4-7 & Bus Pirate I2C/UART
 AFE AWG DIO,Student-Proof Protection,BAT54S + 0603-220R-PTC,1,1.45,Input clamps and resettable polyfuses
 BIST & Self-Cal,Precision 2.500V Reference,REF3025AIDBZR,1,0.60,0.1% golden voltage standard

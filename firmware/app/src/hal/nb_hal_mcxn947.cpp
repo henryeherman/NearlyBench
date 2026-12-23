@@ -17,6 +17,13 @@
 #include <zephyr/drivers/dac.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/crc.h>
+#include <zephyr/sys/reboot.h>
+
+#if IS_ENABLED(CONFIG_BOOTLOADER_MCUBOOT)
+#include <zephyr/dfu/flash_img.h>
+#include <zephyr/dfu/mcuboot.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -94,9 +101,31 @@ void PopulateTelemetryLocked(nearlybench_v1_PowerTelemetry* out) {
   }
   out->usb_pd.isolated_brick_budget_mw = kIsolatedBrickNetBudgetMw;
 
+  const bool usb_5v_only =
+      (out->usb_pd.negotiated_voltage_mv < 9000u ||
+       out->usb_pd.negotiated_power_mw <= 10000u);
+  out->usb_pd.rail_24v_present = !usb_5v_only;
+  out->usb_pd.high_power_rails_locked = usb_5v_only;
+  if (usb_5v_only) {
+    out->usb_pd.power_mode = nearlybench_v1_PowerMode_POWER_MODE_USB_5V_REDUCED;
+    std::strncpy(out->usb_pd.power_mode_reason,
+                 "5V USB reduced mode (aux 2W rail): Scope/DMM/DIO/DAP/OTA active; PSU & AWG locked",
+                 sizeof(out->usb_pd.power_mode_reason) - 1);
+  } else if (out->usb_pd.negotiated_power_mw < 30000u) {
+    out->usb_pd.power_mode = nearlybench_v1_PowerMode_POWER_MODE_PD_LIMITED;
+    std::strncpy(out->usb_pd.power_mode_reason,
+                 "USB-PD limited (<30W): all rails active, V_PWR capped to PD contract",
+                 sizeof(out->usb_pd.power_mode_reason) - 1);
+  } else {
+    out->usb_pd.power_mode = nearlybench_v1_PowerMode_POWER_MODE_PD_FULL;
+    std::strncpy(out->usb_pd.power_mode_reason,
+                 "USB-PD full (>=30W): all rails active, V_PWR capped to 26W isolated brick",
+                 sizeof(out->usb_pd.power_mode_reason) - 1);
+  }
+
   auto fill_rail = [&](int idx, const drivers::Ina219Monitor& mon,
                        float cal_gain, nearlybench_v1_RailReading* r) {
-    r->enabled = g_psu_target[idx].enabled;
+    r->enabled = g_psu_target[idx].enabled && !usb_5v_only;
     r->setpoint_v = g_psu_target[idx].voltage_v;
     r->current_limit_ma = g_psu_target[idx].current_limit_ma;
     drivers::Ina219Sample s;
@@ -114,14 +143,18 @@ void PopulateTelemetryLocked(nearlybench_v1_PowerTelemetry* out) {
   fill_rail(0, g_ina_vplus, g_cal.v_plus_gain_corr, &out->v_plus);
   fill_rail(1, g_ina_vminus, g_cal.v_minus_gain_corr, &out->v_minus);
 
-  uint32_t total_budget =
-      std::min(out->usb_pd.negotiated_power_mw, kIsolatedBrickNetBudgetMw);
-  uint32_t used_bipolar = static_cast<uint32_t>(
-      std::max(0.0f, out->v_plus.power_mw + out->v_minus.power_mw));
-  out->usb_pd.effective_vpwr_budget_mw =
-      (total_budget > kLogicOverheadMw + used_bipolar)
-          ? (total_budget - kLogicOverheadMw - used_bipolar)
-          : 1000u;
+  if (usb_5v_only) {
+    out->usb_pd.effective_vpwr_budget_mw = 0;
+  } else {
+    uint32_t total_budget =
+        std::min(out->usb_pd.negotiated_power_mw, kIsolatedBrickNetBudgetMw);
+    uint32_t used_bipolar = static_cast<uint32_t>(
+        std::max(0.0f, out->v_plus.power_mw + out->v_minus.power_mw));
+    out->usb_pd.effective_vpwr_budget_mw =
+        (total_budget > kLogicOverheadMw + used_bipolar)
+            ? (total_budget - kLogicOverheadMw - used_bipolar)
+            : 1000u;
+  }
 
   fill_rail(2, g_ina_vpwr, g_cal.v_pwr_gain_corr, &out->v_pwr);
 }
@@ -436,6 +469,216 @@ void DapGetStatus(nearlybench_v1_DapTargetInfo* info) {
                    ? "CMSIS-DAP v2 USB Bulk IF5 ready (OpenOCD/probe-rs/pyOCD)"
                    : "CMSIS-DAP idle (enable to route DIO0-2 to SWD)",
                sizeof(info->status_message) - 1);
+  k_mutex_unlock(&g_hw_lock);
+}
+
+namespace {
+
+struct HwFirmwareState {
+  char staged_version[32] = "";
+  nearlybench_v1_FirmwareUpdateState state =
+      nearlybench_v1_FirmwareUpdateState_FW_STATE_CONFIRMED;
+  bool msc_mode_active = false;
+  uint32_t expected_bytes = 0;
+  uint32_t expected_crc32 = 0;
+  uint32_t bytes_staged = 0;
+  uint32_t running_crc32 = 0;
+#if IS_ENABLED(CONFIG_BOOTLOADER_MCUBOOT)
+  struct flash_img_context img_ctx{};
+  bool img_ctx_active = false;
+#endif
+  char status_message[96] = "MCX N947 OTA ready (Bank 0/1 slot1 + 8 MB W25Q64 QSPI)";
+};
+
+HwFirmwareState g_hw_fw;
+
+}  // namespace
+
+void FwGetInfo(nearlybench_v1_FirmwareInfo* info) {
+  k_mutex_lock(&g_hw_lock, K_FOREVER);
+  *info = nearlybench_v1_FirmwareInfo_init_zero;
+  std::strncpy(info->active_version, "0.1.0-mcxn947",
+               sizeof(info->active_version) - 1);
+  std::strncpy(info->staged_version, g_hw_fw.staged_version,
+               sizeof(info->staged_version) - 1);
+  info->state = g_hw_fw.state;
+#if IS_ENABLED(CONFIG_BOOTLOADER_MCUBOOT)
+  info->mcuboot_enabled = true;
+  info->image_confirmed = boot_is_img_confirmed();
+#else
+  info->mcuboot_enabled = false;
+  info->image_confirmed = true;
+#endif
+  info->qspi_present = DT_NODE_HAS_STATUS(DT_NODELABEL(w25q64jvssiq), okay);
+  info->qspi_size_kb = info->qspi_present ? 8192u : 0u;
+  info->slot_size_kb = 960u;
+  info->bytes_staged = g_hw_fw.bytes_staged;
+  info->expected_bytes = g_hw_fw.expected_bytes;
+  info->staged_crc32 = g_hw_fw.running_crc32;
+  info->msc_mode_active = g_hw_fw.msc_mode_active;
+  std::strncpy(info->status_message, g_hw_fw.status_message,
+               sizeof(info->status_message) - 1);
+  k_mutex_unlock(&g_hw_lock);
+}
+
+void FwBeginUpdate(const nearlybench_v1_FirmwareBeginRequest& req,
+                   nearlybench_v1_FirmwareOperationStatus* status) {
+  k_mutex_lock(&g_hw_lock, K_FOREVER);
+  *status = nearlybench_v1_FirmwareOperationStatus_init_zero;
+  if (req.total_bytes == 0 || req.total_bytes > 960u * 1024u) {
+    status->ok = false;
+    status->state = nearlybench_v1_FirmwareUpdateState_FW_STATE_ERROR;
+    std::strncpy(status->message, "Image size exceeds 960 KB slot1_partition",
+                 sizeof(status->message) - 1);
+    k_mutex_unlock(&g_hw_lock);
+    return;
+  }
+#if IS_ENABLED(CONFIG_BOOTLOADER_MCUBOOT)
+  if (flash_img_init(&g_hw_fw.img_ctx) != 0) {
+    status->ok = false;
+    status->state = nearlybench_v1_FirmwareUpdateState_FW_STATE_ERROR;
+    std::strncpy(status->message, "flash_img_init(slot1) failed",
+                 sizeof(status->message) - 1);
+    k_mutex_unlock(&g_hw_lock);
+    return;
+  }
+  g_hw_fw.img_ctx_active = true;
+#endif
+  g_hw_fw.expected_bytes = req.total_bytes;
+  g_hw_fw.expected_crc32 = req.expected_crc32;
+  g_hw_fw.bytes_staged = 0;
+  g_hw_fw.running_crc32 = 0;
+  std::strncpy(g_hw_fw.staged_version,
+               req.target_version[0] ? req.target_version : "pending",
+               sizeof(g_hw_fw.staged_version) - 1);
+  g_hw_fw.state = nearlybench_v1_FirmwareUpdateState_FW_STATE_RECEIVING;
+  std::strncpy(g_hw_fw.status_message, "Receiving OTA image chunks",
+               sizeof(g_hw_fw.status_message) - 1);
+  status->ok = true;
+  status->state = g_hw_fw.state;
+  std::strncpy(status->message, g_hw_fw.status_message, sizeof(status->message) - 1);
+  k_mutex_unlock(&g_hw_lock);
+}
+
+void FwWriteChunk(const nearlybench_v1_FirmwareChunkRequest& req,
+                  nearlybench_v1_FirmwareOperationStatus* status) {
+  k_mutex_lock(&g_hw_lock, K_FOREVER);
+  *status = nearlybench_v1_FirmwareOperationStatus_init_zero;
+  if (g_hw_fw.state != nearlybench_v1_FirmwareUpdateState_FW_STATE_RECEIVING ||
+      req.offset != g_hw_fw.bytes_staged || req.data.size == 0 ||
+      g_hw_fw.bytes_staged + req.data.size > g_hw_fw.expected_bytes) {
+    status->ok = false;
+    status->state = g_hw_fw.state;
+    status->bytes_staged = g_hw_fw.bytes_staged;
+    std::strncpy(status->message, "Invalid chunk state or offset",
+                 sizeof(status->message) - 1);
+    k_mutex_unlock(&g_hw_lock);
+    return;
+  }
+#if IS_ENABLED(CONFIG_BOOTLOADER_MCUBOOT)
+  const bool flush =
+      (g_hw_fw.bytes_staged + req.data.size == g_hw_fw.expected_bytes);
+  if (flash_img_buffered_write(&g_hw_fw.img_ctx, req.data.bytes, req.data.size,
+                               flush) != 0) {
+    g_hw_fw.state = nearlybench_v1_FirmwareUpdateState_FW_STATE_ERROR;
+    status->ok = false;
+    status->state = g_hw_fw.state;
+    std::strncpy(status->message, "Flash write to slot1_partition failed",
+                 sizeof(status->message) - 1);
+    k_mutex_unlock(&g_hw_lock);
+    return;
+  }
+#endif
+  g_hw_fw.running_crc32 =
+      crc32_ieee_update(g_hw_fw.running_crc32, req.data.bytes, req.data.size);
+  g_hw_fw.bytes_staged += req.data.size;
+  status->ok = true;
+  status->state = g_hw_fw.state;
+  status->bytes_staged = g_hw_fw.bytes_staged;
+  status->running_crc32 = g_hw_fw.running_crc32;
+  std::strncpy(status->message, "Chunk staged", sizeof(status->message) - 1);
+  k_mutex_unlock(&g_hw_lock);
+}
+
+void FwFinalizeAndReboot(const nearlybench_v1_FirmwareFinalizeRequest& req,
+                         nearlybench_v1_FirmwareOperationStatus* status) {
+  k_mutex_lock(&g_hw_lock, K_FOREVER);
+  *status = nearlybench_v1_FirmwareOperationStatus_init_zero;
+  if (g_hw_fw.bytes_staged != g_hw_fw.expected_bytes ||
+      g_hw_fw.expected_bytes == 0 ||
+      (g_hw_fw.expected_crc32 != 0 &&
+       g_hw_fw.running_crc32 != g_hw_fw.expected_crc32)) {
+    g_hw_fw.state = nearlybench_v1_FirmwareUpdateState_FW_STATE_ERROR;
+    status->ok = false;
+    status->state = g_hw_fw.state;
+    std::strncpy(status->message, "Incomplete image or CRC-32 mismatch",
+                 sizeof(status->message) - 1);
+    k_mutex_unlock(&g_hw_lock);
+    return;
+  }
+#if IS_ENABLED(CONFIG_BOOTLOADER_MCUBOOT)
+  int rc = boot_request_upgrade(req.test_upgrade ? BOOT_UPGRADE_TEST
+                                                 : BOOT_UPGRADE_PERMANENT);
+  if (rc != 0) {
+    status->ok = false;
+    status->state = nearlybench_v1_FirmwareUpdateState_FW_STATE_ERROR;
+    std::strncpy(status->message, "boot_request_upgrade failed",
+                 sizeof(status->message) - 1);
+    k_mutex_unlock(&g_hw_lock);
+    return;
+  }
+#endif
+  g_hw_fw.state =
+      nearlybench_v1_FirmwareUpdateState_FW_STATE_STAGED_PENDING_REBOOT;
+  std::strncpy(g_hw_fw.status_message,
+               "Image verified & queued for MCUboot swap",
+               sizeof(g_hw_fw.status_message) - 1);
+  status->ok = true;
+  status->state = g_hw_fw.state;
+  status->bytes_staged = g_hw_fw.bytes_staged;
+  status->running_crc32 = g_hw_fw.running_crc32;
+  std::strncpy(status->message, g_hw_fw.status_message, sizeof(status->message) - 1);
+  k_mutex_unlock(&g_hw_lock);
+  if (req.reboot_immediately) {
+    k_msleep(100);
+#if IS_ENABLED(CONFIG_REBOOT)
+    sys_reboot(SYS_REBOOT_COLD);
+#endif
+  }
+}
+
+void FwConfirmImage(nearlybench_v1_FirmwareOperationStatus* status) {
+  k_mutex_lock(&g_hw_lock, K_FOREVER);
+  *status = nearlybench_v1_FirmwareOperationStatus_init_zero;
+#if IS_ENABLED(CONFIG_BOOTLOADER_MCUBOOT)
+  int rc = boot_write_img_confirmed();
+  status->ok = (rc == 0);
+#else
+  status->ok = true;
+#endif
+  g_hw_fw.state = nearlybench_v1_FirmwareUpdateState_FW_STATE_CONFIRMED;
+  status->state = g_hw_fw.state;
+  std::strncpy(status->message,
+               status->ok ? "MCUboot image confirmed" : "Confirm failed",
+               sizeof(status->message) - 1);
+  k_mutex_unlock(&g_hw_lock);
+}
+
+void FwEnterMassStorageMode(const nearlybench_v1_FirmwareMscRequest& req,
+                            nearlybench_v1_FirmwareOperationStatus* status) {
+  k_mutex_lock(&g_hw_lock, K_FOREVER);
+  *status = nearlybench_v1_FirmwareOperationStatus_init_zero;
+  g_hw_fw.msc_mode_active = req.enable;
+  g_hw_fw.state = req.enable
+                      ? nearlybench_v1_FirmwareUpdateState_FW_STATE_MSC_MODE_ACTIVE
+                      : nearlybench_v1_FirmwareUpdateState_FW_STATE_CONFIRMED;
+  status->ok = true;
+  status->state = g_hw_fw.state;
+  std::strncpy(status->message,
+               req.enable
+                   ? "Queued USB MSC staging mode on 8 MB W25Q64 QSPI"
+                   : "Returned to composite instrument mode",
+               sizeof(status->message) - 1);
   k_mutex_unlock(&g_hw_lock);
 }
 

@@ -181,6 +181,30 @@ enum Cmd {
         #[arg(long, default_value = "0020002009010008")]
         data_hex: String,
     },
+    /// Firmware OTA updates (MCUboot A/B over pw_rpc) & QSPI USB Mass Storage staging mode
+    Fw {
+        /// Action: info | update | confirm | msc
+        #[arg(default_value = "info")]
+        action: String,
+        /// Path to signed firmware binary for `update` (if omitted, uses --data-hex)
+        #[arg(long)]
+        file: Option<String>,
+        /// Hex payload for simulated/test `update` when --file is omitted
+        #[arg(long, default_value = "3d4e424657303230deadbeefcafebabe")]
+        data_hex: String,
+        /// Target staging partition: slot1 | qspi
+        #[arg(long, default_value = "slot1")]
+        target: String,
+        /// Target firmware version label
+        #[arg(long, default_value = "0.2.0-ota")]
+        version: String,
+        /// Reboot immediately into MCUboot test swap after staging
+        #[arg(long)]
+        reboot: bool,
+        /// Disable MSC mode (for `nb fw msc --disable`)
+        #[arg(long)]
+        disable: bool,
+    },
 }
 
 #[tokio::main]
@@ -516,6 +540,53 @@ async fn main() -> Result<()> {
                 other => return Err(anyhow!("unknown dap action '{other}'")),
             }
         }
+        Cmd::Fw {
+            action,
+            file,
+            data_hex,
+            target,
+            version,
+            reboot,
+            disable,
+        } => match action.as_str() {
+            "info" => println!(
+                "{}",
+                serde_json::to_string_pretty(&client.fw_get_info().await?)?
+            ),
+            "update" => {
+                let bytes = if let Some(path) = file {
+                    std::fs::read(&path)?
+                } else {
+                    let mut b = Vec::new();
+                    for i in (0..data_hex.len()).step_by(2) {
+                        b.push(u8::from_str_radix(&data_hex[i..i + 2], 16)?);
+                    }
+                    b
+                };
+                let staging = match target.as_str() {
+                    "qspi" => v1::FirmwareStagingTarget::StagingQspiExt,
+                    _ => v1::FirmwareStagingTarget::StagingInternalSlot1,
+                };
+                let st = client
+                    .fw_stream_image(&bytes, &version, staging, reboot, true)
+                    .await?;
+                println!("{}", serde_json::to_string_pretty(&st)?);
+            }
+            "confirm" => println!(
+                "{}",
+                serde_json::to_string_pretty(&client.fw_confirm_image().await?)?
+            ),
+            "msc" => {
+                let st = client
+                    .fw_enter_msc(&v1::FirmwareMscRequest {
+                        enable: !disable,
+                        mount_readonly: false,
+                    })
+                    .await?;
+                println!("{}", serde_json::to_string_pretty(&st)?);
+            }
+            other => return Err(anyhow!("unknown fw action '{other}'")),
+        },
         Cmd::App { .. } | Cmd::Sump { .. } | Cmd::Bp { raw_tcp: true, .. } => unreachable!(),
     }
 

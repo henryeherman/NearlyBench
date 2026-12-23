@@ -179,6 +179,32 @@ pub fn method_catalog() -> Value {
             "params": { "address": "u32", "data_hex": "string", "erase_first": "optional bool", "verify": "optional bool" }
         },
         {
+            "name": "app.fw_info",
+            "description": "Query MCUboot active/staged firmware versions, 8 MB W25Q64 QSPI presence, and MSC status.",
+            "params": {}
+        },
+        {
+            "name": "app.fw_update",
+            "description": "Stream a signed firmware image over existing WebUSB pw_rpc into Bank 1 slot1 or W25Q64 QSPI.",
+            "params": {
+                "data_hex": "hex-encoded firmware bytes",
+                "target_version": "optional string",
+                "target": "optional slot1 | qspi (default slot1)",
+                "reboot_immediately": "optional bool (default true)",
+                "test_upgrade": "optional bool (default true)"
+            }
+        },
+        {
+            "name": "app.fw_confirm",
+            "description": "Confirm the currently booted MCUboot image (disarms automatic rollback).",
+            "params": {}
+        },
+        {
+            "name": "app.fw_msc",
+            "description": "Toggle standalone USB Mass Storage (MSC) staging drive on the 8 MB W25Q64 QSPI flash.",
+            "params": { "enable": "bool", "mount_readonly": "optional bool" }
+        },
+        {
             "name": "app.set_teaching_banner",
             "description": "Display (or clear when clear=true) a live guided teaching callout banner and optional frequency marker on plots.",
             "params": {
@@ -728,6 +754,85 @@ async fn dispatch_jsonrpc(ctx: &ControlCtx, method: &str, params: &Value) -> Res
                 &ctx.cmd_tx,
                 |tx| AppCommand::SetTeachingBanner {
                     banner,
+                    reply: Some(tx),
+                },
+                5,
+            )
+            .await
+        }
+
+        "app.fw_info" => {
+            send_and_wait(&ctx.cmd_tx, |tx| AppCommand::FwGetInfo { reply: Some(tx) }, 5).await
+        }
+
+        "app.fw_update" => {
+            let hex_s = params
+                .get("data_hex")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing 'data_hex'"))?
+                .trim();
+            if hex_s.is_empty() || !hex_s.len().is_multiple_of(2) {
+                return Err(anyhow!("'data_hex' must be non-empty even-length hex"));
+            }
+            let mut image = Vec::with_capacity(hex_s.len() / 2);
+            for i in (0..hex_s.len()).step_by(2) {
+                image.push(u8::from_str_radix(&hex_s[i..i + 2], 16)?);
+            }
+            let target_version = params
+                .get("target_version")
+                .and_then(|v| v.as_str())
+                .unwrap_or("0.2.0-ota")
+                .to_string();
+            let target = match params
+                .get("target")
+                .and_then(|v| v.as_str())
+                .unwrap_or("slot1")
+            {
+                "qspi" => v1::FirmwareStagingTarget::StagingQspiExt,
+                _ => v1::FirmwareStagingTarget::StagingInternalSlot1,
+            };
+            let reboot_immediately = params
+                .get("reboot_immediately")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            let test_upgrade = params
+                .get("test_upgrade")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            send_and_wait(
+                &ctx.cmd_tx,
+                |tx| AppCommand::FwUpdate {
+                    image,
+                    target_version,
+                    target,
+                    reboot_immediately,
+                    test_upgrade,
+                    reply: Some(tx),
+                },
+                30,
+            )
+            .await
+        }
+
+        "app.fw_confirm" => {
+            send_and_wait(&ctx.cmd_tx, |tx| AppCommand::FwConfirm { reply: Some(tx) }, 5).await
+        }
+
+        "app.fw_msc" => {
+            let req = v1::FirmwareMscRequest {
+                enable: params
+                    .get("enable")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true),
+                mount_readonly: params
+                    .get("mount_readonly")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+            };
+            send_and_wait(
+                &ctx.cmd_tx,
+                |tx| AppCommand::FwEnterMsc {
+                    req,
                     reply: Some(tx),
                 },
                 5,

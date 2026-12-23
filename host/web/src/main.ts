@@ -58,7 +58,7 @@ function updateStateFromSnapshot(snap: Record<string, unknown>): void {
         v_plus?: { measured_v?: number; measured_ma?: number; fault_overcurrent?: boolean };
         v_minus?: { measured_v?: number; measured_ma?: number; fault_overcurrent?: boolean };
         v_pwr?: { measured_v?: number; measured_ma?: number; fault_overcurrent?: boolean };
-        usb_pd?: { effective_vpwr_budget_mw?: number };
+        usb_pd?: { effective_vpwr_budget_mw?: number; high_power_rails_locked?: boolean };
       }
     | undefined;
   if (psu) {
@@ -67,11 +67,11 @@ function updateStateFromSnapshot(snap: Record<string, unknown>): void {
     const vpwr = psu.v_pwr;
     const f = (x?: { fault_overcurrent?: boolean }) => (x?.fault_overcurrent ? " [TRIP!]" : "");
     const pdW = (psu.usb_pd?.effective_vpwr_budget_mw ?? 0) / 1000;
+    const modeTag = psu.usb_pd?.high_power_rails_locked ? " [5V USB REDUCED]" : ` (PD ${pdW.toFixed(1)}W)`;
     $("psuTelemetry").textContent =
       `V+: ${(vp?.measured_v ?? 0).toFixed(2)}V / ${(vp?.measured_ma ?? 0).toFixed(0)}mA${f(vp)} | ` +
       `V-: ${(vm?.measured_v ?? 0).toFixed(2)}V / ${(vm?.measured_ma ?? 0).toFixed(0)}mA${f(vm)} | ` +
-      `V_PWR: ${(vpwr?.measured_v ?? 0).toFixed(2)}V / ${(vpwr?.measured_ma ?? 0).toFixed(0)}mA${f(vpwr)} ` +
-      `(PD ${pdW.toFixed(1)}W)`;
+      `V_PWR: ${(vpwr?.measured_v ?? 0).toFixed(2)}V / ${(vpwr?.measured_ma ?? 0).toFixed(0)}mA${f(vpwr)}${modeTag}`;
   }
 
   const dmm = snap.dmm_reading as
@@ -107,6 +107,15 @@ function updateStateFromSnapshot(snap: Record<string, unknown>): void {
     $("dapStatus").textContent = dap.connected
       ? `SWD: ${dap.target_name || "Target"} (DPIDR 0x${(dap.dpidr ?? 0).toString(16)})`
       : `CMSIS-DAP: ${dap.status_message || (dap.enabled ? "Armed" : "Idle")}`;
+  }
+
+  const fw = snap.fw_info as
+    | { active_version?: string; image_confirmed?: boolean; qspi_size_kb?: number; msc_mode_active?: boolean; status_message?: string }
+    | undefined;
+  if (fw) {
+    $("fwStatus").textContent =
+      `FW ${fw.active_version || "?"} (${fw.image_confirmed ? "confirmed" : "unconfirmed"}) | ` +
+      `QSPI ${fw.qspi_size_kb ?? 0} KB | MSC=${fw.msc_mode_active ? "ON" : "off"}`;
   }
 }
 
@@ -329,6 +338,39 @@ $("btnDapReset").addEventListener("click", async () => {
     updateStateFromSnapshot({ dap_status: info });
   } catch (err) {
     setStatus(`CMSIS-DAP reset error: ${(err as Error).message}`);
+  }
+});
+
+let mscToggle = false;
+$("btnFwInfo").addEventListener("click", async () => {
+  if (!appClient) return setStatus("Connect first to query firmware info.");
+  try {
+    const info = await appClient.rpc<Record<string, unknown>>("app.fw_info", {});
+    mscToggle = Boolean(info.msc_mode_active);
+    updateStateFromSnapshot({ fw_info: info });
+  } catch (err) {
+    setStatus(`FW info error: ${(err as Error).message}`);
+  }
+});
+
+$("btnFwConfirm").addEventListener("click", async () => {
+  if (!appClient) return setStatus("Connect first to confirm active image.");
+  try {
+    const st = await appClient.rpc<Record<string, unknown>>("app.fw_confirm", {});
+    setStatus(`FW confirm: ${String(st.message ?? "OK")}`);
+  } catch (err) {
+    setStatus(`FW confirm error: ${(err as Error).message}`);
+  }
+});
+
+$("btnFwMsc").addEventListener("click", async () => {
+  if (!appClient) return setStatus("Connect first to toggle QSPI USB MSC drive.");
+  try {
+    mscToggle = !mscToggle;
+    const st = await appClient.rpc<Record<string, unknown>>("app.fw_msc", { enable: mscToggle });
+    setStatus(`QSPI MSC: ${String(st.message ?? "OK")}`);
+  } catch (err) {
+    setStatus(`QSPI MSC error: ${(err as Error).message}`);
   }
 });
 

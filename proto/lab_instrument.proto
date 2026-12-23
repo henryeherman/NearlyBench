@@ -205,12 +205,22 @@ message RailReading {
   float power_mw = 8;
 }
 
+enum PowerMode {
+  POWER_MODE_USB_5V_REDUCED = 0;  // 5V-only USB port (aux 2W isolated supply; high-power rails & AWG locked)
+  POWER_MODE_PD_LIMITED = 1;      // USB-C PD 12V-15V (<30W; 24V_ISO active, V_PWR capped to PD)
+  POWER_MODE_PD_FULL = 2;         // USB-C PD 15V-20V (>=30W; full ~24W-25W V_PWR + all rails)
+}
+
 message UsbPdStatus {
   uint32 negotiated_voltage_mv = 1;
   uint32 max_current_ma = 2;
   uint32 negotiated_power_mw = 3;
   uint32 isolated_brick_budget_mw = 4;  // 30W isolated DC-DC brick ceiling (~26000 mW net)
-  uint32 effective_vpwr_budget_mw = 5;  // Dynamic cap applied to V_PWR
+  uint32 effective_vpwr_budget_mw = 5;  // Dynamic cap applied to V_PWR (0 in 5V USB reduced mode)
+  PowerMode power_mode = 6;
+  bool rail_24v_present = 7;            // True when 30W +24V_ISO brick is live (PG_24V_ISO)
+  bool high_power_rails_locked = 8;     // True in 5V USB mode (V_PWR, V+/V-, ±5V AWG locked)
+  string power_mode_reason = 9;
 }
 
 message PowerTelemetry {
@@ -372,6 +382,71 @@ message DapFlashResponse {
 }
 
 // ============================================================================
+// Firmware OTA Updates (MCUboot A/B over pw_rpc) & QSPI USB Mass Storage Mode
+// ============================================================================
+
+enum FirmwareStagingTarget {
+  STAGING_INTERNAL_SLOT1 = 0;     // Internal Flash Bank 1 slot1_partition (960 KB, zero-stall RWW)
+  STAGING_QSPI_EXT = 1;           // External 8 MB W25Q64 QSPI staging partition
+}
+
+enum FirmwareUpdateState {
+  FW_STATE_IDLE = 0;
+  FW_STATE_RECEIVING = 1;
+  FW_STATE_STAGED_PENDING_REBOOT = 2;
+  FW_STATE_TEST_BOOT_UNCONFIRMED = 3;
+  FW_STATE_CONFIRMED = 4;
+  FW_STATE_MSC_MODE_ACTIVE = 5;
+  FW_STATE_ERROR = 6;
+}
+
+message FirmwareInfo {
+  string active_version = 1;
+  string staged_version = 2;
+  FirmwareUpdateState state = 3;
+  bool image_confirmed = 4;
+  bool mcuboot_enabled = 5;
+  bool qspi_present = 6;
+  uint32 qspi_size_kb = 7;
+  uint32 slot_size_kb = 8;
+  uint32 bytes_staged = 9;
+  uint32 expected_bytes = 10;
+  uint32 staged_crc32 = 11;
+  bool msc_mode_active = 12;
+  string status_message = 13;
+}
+
+message FirmwareBeginRequest {
+  uint32 total_bytes = 1;
+  uint32 expected_crc32 = 2;      // IEEE CRC-32 of full image (0 = skip check)
+  string target_version = 3;
+  FirmwareStagingTarget target = 4;
+}
+
+message FirmwareChunkRequest {
+  uint32 offset = 1;
+  bytes data = 2;                 // Up to 256 bytes per RPC chunk
+}
+
+message FirmwareFinalizeRequest {
+  bool reboot_immediately = 1;
+  bool test_upgrade = 2;          // True = MCUboot test swap (auto-rollback unless ConfirmImage called)
+}
+
+message FirmwareMscRequest {
+  bool enable = 1;                // True = re-enumerate USB1 as standalone NEARLYBENCH MSC drive on QSPI
+  bool mount_readonly = 2;
+}
+
+message FirmwareOperationStatus {
+  bool ok = 1;
+  FirmwareUpdateState state = 2;
+  uint32 bytes_staged = 3;
+  uint32 running_crc32 = 4;
+  string message = 5;
+}
+
+// ============================================================================
 // Pigweed RPC Services
 // ============================================================================
 
@@ -420,4 +495,13 @@ service DapService {
   rpc ResetTarget(DapResetRequest) returns (DapTargetInfo);
   rpc FlashChunk(DapFlashRequest) returns (DapFlashResponse);
   rpc GetStatus(Empty) returns (DapTargetInfo);
+}
+
+service FirmwareService {
+  rpc GetFirmwareInfo(Empty) returns (FirmwareInfo);
+  rpc BeginUpdate(FirmwareBeginRequest) returns (FirmwareOperationStatus);
+  rpc WriteChunk(FirmwareChunkRequest) returns (FirmwareOperationStatus);
+  rpc FinalizeAndReboot(FirmwareFinalizeRequest) returns (FirmwareOperationStatus);
+  rpc ConfirmImage(Empty) returns (FirmwareOperationStatus);
+  rpc EnterMassStorageMode(FirmwareMscRequest) returns (FirmwareOperationStatus);
 }

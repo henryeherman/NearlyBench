@@ -15,6 +15,7 @@
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/spi.h>
 #include <zephyr/storage/flash_map.h>
+#include <zephyr/sys/crc.h>
 #include <zephyr/ztest.h>
 
 #include <cmath>
@@ -469,4 +470,129 @@ ZTEST(nb_hal_and_cli, test_cmsis_dap_probe_reset_flash_and_fault_detection) {
   dcfg.enabled = false;
   nearlybench::hal::DapConfigure(dcfg, &info);
   zassert_false(info.enabled);
+}
+
+ZTEST(nb_hal_and_cli, test_usb_5v_reduced_power_mode_lockout_and_recovery) {
+  // Simulate plugging into a 5V-only student laptop port (5W)
+  nearlybench_sim_v1_SimBenchConfig scfg = nearlybench_sim_v1_SimBenchConfig_init_zero;
+  scfg.dut = nearlybench_sim_v1_VirtualDutType_DUT_RC_LOWPASS;
+  scfg.r_ohms = 1000.0f;
+  scfg.c_farads = 100e-9f;
+  scfg.usb_pd_wattage_w = 5;
+  nearlybench_sim_v1_SimBenchState st{};
+  zassert_true(nearlybench::hal::SimConfigureBench(scfg, &st));
+
+  // Attempting to enable PSU rails must be locked out safely
+  nearlybench_v1_RailSetpoints sp = nearlybench_v1_RailSetpoints_init_zero;
+  sp.has_v_plus = true;
+  sp.v_plus = {true, 5.0f, 200.0f};
+  sp.has_v_pwr = true;
+  sp.v_pwr = {true, 12.0f, 1000.0f};
+  nearlybench_v1_PowerTelemetry tel{};
+  nearlybench::hal::PsuSetRails(sp, &tel);
+  zassert_equal(tel.usb_pd.power_mode,
+                nearlybench_v1_PowerMode_POWER_MODE_USB_5V_REDUCED);
+  zassert_false(tel.usb_pd.rail_24v_present);
+  zassert_true(tel.usb_pd.high_power_rails_locked);
+  zassert_equal(tel.usb_pd.effective_vpwr_budget_mw, 0u);
+  zassert_false(tel.v_plus.enabled, "V+ must stay locked OFF in 5V USB mode");
+  zassert_false(tel.v_pwr.enabled, "V_PWR must stay locked OFF in 5V USB mode");
+
+  // AWG ±5V enable must also report locked in 5V mode
+  nearlybench_v1_AwgChannelConfig awg_cfg = nearlybench_v1_AwgChannelConfig_init_zero;
+  awg_cfg.channel = 0;
+  awg_cfg.enabled = true;
+  awg_cfg.amplitude_vpp = 2.0f;
+  nearlybench_v1_AwgStatus awg_st{};
+  nearlybench::hal::AwgSetChannel(awg_cfg, &awg_st);
+  zassert_false(awg_st.ok, "AWG enable should be rejected in 5V USB reduced mode");
+
+  // Meanwhile Scope, DMM, and FirmwareService remain fully operational!
+  nearlybench_v1_DmmReading dmm{};
+  nearlybench::hal::DmmMeasure(&dmm);
+  zassert_true(dmm.unit[0] != '\0');
+  nearlybench_v1_FirmwareInfo fw{};
+  nearlybench::hal::FwGetInfo(&fw);
+  zassert_true(fw.qspi_present);
+  zassert_equal(fw.qspi_size_kb, 8192u);
+
+  // Restore 45W USB-PD -> full power mode resumes
+  scfg.usb_pd_wattage_w = 45;
+  zassert_true(nearlybench::hal::SimConfigureBench(scfg, &st));
+  nearlybench::hal::PsuGetTelemetry(&tel);
+  zassert_equal(tel.usb_pd.power_mode,
+                nearlybench_v1_PowerMode_POWER_MODE_PD_FULL);
+  zassert_true(tel.usb_pd.rail_24v_present);
+  zassert_false(tel.usb_pd.high_power_rails_locked);
+  zassert_true(tel.v_plus.enabled, "V+ should unlock once USB-PD >=12V is present");
+}
+
+ZTEST(nb_hal_and_cli, test_firmware_ota_rpc_mcuboot_flow_and_qspi_msc) {
+  nearlybench_v1_FirmwareInfo info{};
+  nearlybench::hal::FwGetInfo(&info);
+  zassert_true(info.mcuboot_enabled);
+  zassert_true(info.qspi_present);
+  zassert_equal(info.slot_size_kb, 960u);
+
+  // Build 16-byte mock signed image and compute expected CRC-32
+  uint8_t img[16];
+  for (uint8_t i = 0; i < sizeof(img); ++i) img[i] = static_cast<uint8_t>(0x30u + i);
+  uint32_t expected_crc = crc32_ieee(img, sizeof(img));
+
+  nearlybench_v1_FirmwareBeginRequest breq = nearlybench_v1_FirmwareBeginRequest_init_zero;
+  breq.total_bytes = sizeof(img);
+  breq.expected_crc32 = expected_crc;
+  std::strncpy(breq.target_version, "0.2.0-test", sizeof(breq.target_version) - 1);
+  breq.target = nearlybench_v1_FirmwareStagingTarget_STAGING_INTERNAL_SLOT1;
+  nearlybench_v1_FirmwareOperationStatus fst{};
+  nearlybench::hal::FwBeginUpdate(breq, &fst);
+  zassert_true(fst.ok);
+  zassert_equal(fst.state, nearlybench_v1_FirmwareUpdateState_FW_STATE_RECEIVING);
+
+  // Out-of-order offset must be rejected
+  nearlybench_v1_FirmwareChunkRequest bad_chunk = nearlybench_v1_FirmwareChunkRequest_init_zero;
+  bad_chunk.offset = 8;
+  bad_chunk.data.size = 8;
+  nearlybench::hal::FwWriteChunk(bad_chunk, &fst);
+  zassert_false(fst.ok);
+
+  // Stream two contiguous 8-byte chunks
+  for (uint32_t off = 0; off < sizeof(img); off += 8) {
+    nearlybench_v1_FirmwareChunkRequest ch = nearlybench_v1_FirmwareChunkRequest_init_zero;
+    ch.offset = off;
+    ch.data.size = 8;
+    std::memcpy(ch.data.bytes, img + off, 8);
+    nearlybench::hal::FwWriteChunk(ch, &fst);
+    zassert_true(fst.ok);
+  }
+  zassert_equal(fst.bytes_staged, sizeof(img));
+  zassert_equal(fst.running_crc32, expected_crc);
+
+  // Finalize with MCUboot test swap -> enters TEST_BOOT_UNCONFIRMED
+  nearlybench_v1_FirmwareFinalizeRequest fin = nearlybench_v1_FirmwareFinalizeRequest_init_zero;
+  fin.reboot_immediately = true;
+  fin.test_upgrade = true;
+  nearlybench::hal::FwFinalizeAndReboot(fin, &fst);
+  zassert_true(fst.ok);
+  zassert_equal(fst.state,
+                nearlybench_v1_FirmwareUpdateState_FW_STATE_TEST_BOOT_UNCONFIRMED);
+
+  // Confirm image -> disarms rollback
+  nearlybench::hal::FwConfirmImage(&fst);
+  zassert_true(fst.ok);
+  zassert_equal(fst.state, nearlybench_v1_FirmwareUpdateState_FW_STATE_CONFIRMED);
+  nearlybench::hal::FwGetInfo(&info);
+  zassert_true(info.image_confirmed);
+  zassert_str_equal(info.active_version, "0.2.0-test");
+
+  // Toggle QSPI USB Mass Storage staging mode on and back off
+  nearlybench_v1_FirmwareMscRequest msc = nearlybench_v1_FirmwareMscRequest_init_zero;
+  msc.enable = true;
+  nearlybench::hal::FwEnterMassStorageMode(msc, &fst);
+  zassert_true(fst.ok);
+  zassert_equal(fst.state, nearlybench_v1_FirmwareUpdateState_FW_STATE_MSC_MODE_ACTIVE);
+  msc.enable = false;
+  nearlybench::hal::FwEnterMassStorageMode(msc, &fst);
+  zassert_true(fst.ok);
+  zassert_equal(fst.state, nearlybench_v1_FirmwareUpdateState_FW_STATE_CONFIRMED);
 }

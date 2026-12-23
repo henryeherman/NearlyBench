@@ -241,6 +241,47 @@ class DapServiceImpl final
   }
 };
 
+class FirmwareServiceImpl final
+    : public nearlybench::v1::pw_rpc::nanopb::FirmwareService::Service<
+          FirmwareServiceImpl> {
+ public:
+  pw::Status GetFirmwareInfo(const nearlybench_v1_Empty& /*req*/,
+                             nearlybench_v1_FirmwareInfo& resp) {
+    hal::FwGetInfo(&resp);
+    return pw::OkStatus();
+  }
+
+  pw::Status BeginUpdate(const nearlybench_v1_FirmwareBeginRequest& req,
+                         nearlybench_v1_FirmwareOperationStatus& resp) {
+    hal::FwBeginUpdate(req, &resp);
+    return pw::OkStatus();
+  }
+
+  pw::Status WriteChunk(const nearlybench_v1_FirmwareChunkRequest& req,
+                        nearlybench_v1_FirmwareOperationStatus& resp) {
+    hal::FwWriteChunk(req, &resp);
+    return pw::OkStatus();
+  }
+
+  pw::Status FinalizeAndReboot(const nearlybench_v1_FirmwareFinalizeRequest& req,
+                               nearlybench_v1_FirmwareOperationStatus& resp) {
+    hal::FwFinalizeAndReboot(req, &resp);
+    return pw::OkStatus();
+  }
+
+  pw::Status ConfirmImage(const nearlybench_v1_Empty& /*req*/,
+                          nearlybench_v1_FirmwareOperationStatus& resp) {
+    hal::FwConfirmImage(&resp);
+    return pw::OkStatus();
+  }
+
+  pw::Status EnterMassStorageMode(const nearlybench_v1_FirmwareMscRequest& req,
+                                  nearlybench_v1_FirmwareOperationStatus& resp) {
+    hal::FwEnterMassStorageMode(req, &resp);
+    return pw::OkStatus();
+  }
+};
+
 SystemServiceImpl g_system_service;
 ScopeServiceImpl g_scope_service;
 AwgServiceImpl g_awg_service;
@@ -249,6 +290,7 @@ DmmServiceImpl g_dmm_service;
 BusPirateServiceImpl g_bp_service;
 CalibrationServiceImpl g_cal_service;
 DapServiceImpl g_dap_service;
+FirmwareServiceImpl g_fw_service;
 SimBenchServiceImpl g_sim_service;
 
 }  // namespace
@@ -256,7 +298,8 @@ SimBenchServiceImpl g_sim_service;
 void RegisterAllServices(pw::rpc::Server& server) {
   server.RegisterService(g_system_service, g_scope_service, g_awg_service,
                          g_psu_service, g_dmm_service, g_bp_service,
-                         g_cal_service, g_dap_service, g_sim_service);
+                         g_cal_service, g_dap_service, g_fw_service,
+                         g_sim_service);
 }
 
 }  // namespace nearlybench::rpc

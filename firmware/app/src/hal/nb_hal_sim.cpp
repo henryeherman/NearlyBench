@@ -296,10 +296,11 @@ void UpdatePsuTelemetryLocked(nearlybench_v1_PowerTelemetry* out) {
   out->has_v_pwr = true;
   out->has_usb_pd = true;
 
-  // Negotiated USB-C PD contract (HUSB238 via ISO1640)
+  // Negotiated USB-C PD contract (HUSB238 via ISO1640) + dual-path 5V aux isolated supply
   uint32_t pd_w = g_sim.bench.usb_pd_wattage_w;
   if (pd_w == 0) pd_w = 45;
-  uint32_t pd_mv = (pd_w >= 45) ? 20000u : 15000u;
+  const bool usb_5v_only = (pd_w <= 10u);
+  uint32_t pd_mv = usb_5v_only ? 5000u : ((pd_w >= 45u) ? 20000u : 15000u);
   uint32_t pd_mw = pd_w * 1000u;
   uint32_t pd_ma = pd_mw / (pd_mv / 1000u);
 
@@ -307,10 +308,28 @@ void UpdatePsuTelemetryLocked(nearlybench_v1_PowerTelemetry* out) {
   out->usb_pd.max_current_ma = pd_ma;
   out->usb_pd.negotiated_power_mw = pd_mw;
   out->usb_pd.isolated_brick_budget_mw = kIsolatedBrickNetBudgetMw;
+  out->usb_pd.rail_24v_present = !usb_5v_only;
+  out->usb_pd.high_power_rails_locked = usb_5v_only;
+  if (usb_5v_only) {
+    out->usb_pd.power_mode = nearlybench_v1_PowerMode_POWER_MODE_USB_5V_REDUCED;
+    std::strncpy(out->usb_pd.power_mode_reason,
+                 "5V USB reduced mode (aux 2W rail): Scope/DMM/DIO/DAP/OTA active; PSU & AWG locked",
+                 sizeof(out->usb_pd.power_mode_reason) - 1);
+  } else if (pd_w < 30u) {
+    out->usb_pd.power_mode = nearlybench_v1_PowerMode_POWER_MODE_PD_LIMITED;
+    std::strncpy(out->usb_pd.power_mode_reason,
+                 "USB-PD limited (<30W): all rails active, V_PWR capped to PD contract",
+                 sizeof(out->usb_pd.power_mode_reason) - 1);
+  } else {
+    out->usb_pd.power_mode = nearlybench_v1_PowerMode_POWER_MODE_PD_FULL;
+    std::strncpy(out->usb_pd.power_mode_reason,
+                 "USB-PD full (>=30W): all rails active, V_PWR capped to 26W isolated brick",
+                 sizeof(out->usb_pd.power_mode_reason) - 1);
+  }
 
-  auto eval_rail = [](int idx, float min_v, float max_v, float abs_max_ma,
-                      bool is_negative, bool shorted, float load_ohms,
-                      nearlybench_v1_RailReading* r) {
+  auto eval_rail = [usb_5v_only](int idx, float min_v, float max_v, float abs_max_ma,
+                                 bool is_negative, bool shorted, float load_ohms,
+                                 nearlybench_v1_RailReading* r) {
     const auto& t = g_sim.psu_target[idx];
     float set_v = std::clamp(t.voltage_v, min_v, max_v);
     if (is_negative && set_v > 0.0f) set_v = -set_v;
@@ -318,11 +337,11 @@ void UpdatePsuTelemetryLocked(nearlybench_v1_PowerTelemetry* out) {
                        ? std::min(t.current_limit_ma, abs_max_ma)
                        : abs_max_ma;
 
-    r->enabled = t.enabled;
+    r->enabled = t.enabled && !usb_5v_only;
     r->setpoint_v = set_v;
     r->current_limit_ma = lim_ma;
 
-    if (!t.enabled) {
+    if (!r->enabled) {
       r->measured_v = 0.0f;
       r->measured_ma = 0.0f;
       r->power_mw = 0.0f;
@@ -353,15 +372,18 @@ void UpdatePsuTelemetryLocked(nearlybench_v1_PowerTelemetry* out) {
   eval_rail(1, -10.0f, 0.0f, 300.0f, true, g_sim.faults.short_v_minus,
             g_sim.faults.load_v_minus_ohms, &out->v_minus);
 
-  // Dynamic power budgeting for V_PWR: capped by min(PD, 30W isolated brick) - overhead
+  // Dynamic power budgeting for V_PWR: 0 in 5V USB mode, else min(PD, 26W brick) - overhead
   constexpr uint32_t kLogicOverheadMw = 2000;
-  uint32_t total_budget_mw = std::min(pd_mw, kIsolatedBrickNetBudgetMw);
-  uint32_t used_bipolar_mw = static_cast<uint32_t>(
-      std::max(0.0f, out->v_plus.power_mw + out->v_minus.power_mw));
-  uint32_t vpwr_budget_mw =
-      (total_budget_mw > (kLogicOverheadMw + used_bipolar_mw))
-          ? (total_budget_mw - kLogicOverheadMw - used_bipolar_mw)
-          : 1000u;
+  uint32_t vpwr_budget_mw = 0;
+  if (!usb_5v_only) {
+    uint32_t total_budget_mw = std::min(pd_mw, kIsolatedBrickNetBudgetMw);
+    uint32_t used_bipolar_mw = static_cast<uint32_t>(
+        std::max(0.0f, out->v_plus.power_mw + out->v_minus.power_mw));
+    vpwr_budget_mw =
+        (total_budget_mw > (kLogicOverheadMw + used_bipolar_mw))
+            ? (total_budget_mw - kLogicOverheadMw - used_bipolar_mw)
+            : 1000u;
+  }
   out->usb_pd.effective_vpwr_budget_mw = vpwr_budget_mw;
 
   float vpwr_v = std::clamp(g_sim.psu_target[2].voltage_v, 0.8f, 18.0f);
@@ -653,9 +675,18 @@ void AwgSetChannel(const nearlybench_v1_AwgChannelConfig& cfg,
                    nearlybench_v1_AwgStatus* status) {
   k_mutex_lock(&g_sim_lock, K_FOREVER);
   *status = nearlybench_v1_AwgStatus_init_zero;
+  const bool usb_5v_only =
+      (g_sim.bench.usb_pd_wattage_w > 0 && g_sim.bench.usb_pd_wattage_w <= 10u);
   if (cfg.channel > 1) {
     status->ok = false;
     std::strncpy(status->message, "Invalid AWG channel (use 0 or 1)",
+                 sizeof(status->message) - 1);
+  } else if (usb_5v_only && cfg.enabled) {
+    g_sim.awg[cfg.channel] = cfg;
+    g_sim.awg[cfg.channel].enabled = false;
+    status->ok = false;
+    std::strncpy(status->message,
+                 "AWG ±5V locked in 5V USB reduced mode (connect USB-PD >=12V)",
                  sizeof(status->message) - 1);
   } else {
     g_sim.awg[cfg.channel] = cfg;
@@ -1052,6 +1083,229 @@ void DapFlashChunk(const nearlybench_v1_DapFlashRequest& req,
 void DapGetStatus(nearlybench_v1_DapTargetInfo* info) {
   k_mutex_lock(&g_sim_lock, K_FOREVER);
   PopulateDapInfoLocked(info);
+  k_mutex_unlock(&g_sim_lock);
+}
+
+namespace {
+
+constexpr uint32_t kSimSlotSizeKb = 960;
+constexpr uint32_t kSimQspiSizeKb = 8192;
+
+struct SimFirmwareState {
+  char active_version[32] = "0.1.0-sim";
+  char staged_version[32] = "";
+  nearlybench_v1_FirmwareUpdateState state =
+      nearlybench_v1_FirmwareUpdateState_FW_STATE_CONFIRMED;
+  bool image_confirmed = true;
+  bool msc_mode_active = false;
+  uint32_t expected_bytes = 0;
+  uint32_t expected_crc32 = 0;
+  uint32_t bytes_staged = 0;
+  uint32_t running_crc32 = 0;
+  nearlybench_v1_FirmwareStagingTarget target =
+      nearlybench_v1_FirmwareStagingTarget_STAGING_INTERNAL_SLOT1;
+  char status_message[96] = "MCUboot Bank 0/1 ready (8 MB W25Q64 QSPI available)";
+};
+
+SimFirmwareState g_sim_fw;
+
+void PopulateFwInfoLocked(nearlybench_v1_FirmwareInfo* info) {
+  *info = nearlybench_v1_FirmwareInfo_init_zero;
+  std::strncpy(info->active_version, g_sim_fw.active_version,
+               sizeof(info->active_version) - 1);
+  std::strncpy(info->staged_version, g_sim_fw.staged_version,
+               sizeof(info->staged_version) - 1);
+  info->state = g_sim_fw.state;
+  info->image_confirmed = g_sim_fw.image_confirmed;
+  info->mcuboot_enabled = true;
+  info->qspi_present = true;
+  info->qspi_size_kb = kSimQspiSizeKb;
+  info->slot_size_kb = kSimSlotSizeKb;
+  info->bytes_staged = g_sim_fw.bytes_staged;
+  info->expected_bytes = g_sim_fw.expected_bytes;
+  info->staged_crc32 = g_sim_fw.running_crc32;
+  info->msc_mode_active = g_sim_fw.msc_mode_active;
+  std::strncpy(info->status_message, g_sim_fw.status_message,
+               sizeof(info->status_message) - 1);
+}
+
+}  // namespace
+
+void FwGetInfo(nearlybench_v1_FirmwareInfo* info) {
+  k_mutex_lock(&g_sim_lock, K_FOREVER);
+  PopulateFwInfoLocked(info);
+  k_mutex_unlock(&g_sim_lock);
+}
+
+void FwBeginUpdate(const nearlybench_v1_FirmwareBeginRequest& req,
+                   nearlybench_v1_FirmwareOperationStatus* status) {
+  k_mutex_lock(&g_sim_lock, K_FOREVER);
+  *status = nearlybench_v1_FirmwareOperationStatus_init_zero;
+  const uint32_t max_bytes =
+      (req.target == nearlybench_v1_FirmwareStagingTarget_STAGING_QSPI_EXT)
+          ? (4096u * 1024u)
+          : (kSimSlotSizeKb * 1024u);
+  if (req.total_bytes == 0 || req.total_bytes > max_bytes) {
+    status->ok = false;
+    status->state = nearlybench_v1_FirmwareUpdateState_FW_STATE_ERROR;
+    std::strncpy(status->message, "Invalid image size for staging partition",
+                 sizeof(status->message) - 1);
+    k_mutex_unlock(&g_sim_lock);
+    return;
+  }
+  g_sim_fw.msc_mode_active = false;
+  g_sim_fw.target = req.target;
+  g_sim_fw.expected_bytes = req.total_bytes;
+  g_sim_fw.expected_crc32 = req.expected_crc32;
+  g_sim_fw.bytes_staged = 0;
+  g_sim_fw.running_crc32 = 0;
+  std::memset(g_sim_fw.staged_version, 0, sizeof(g_sim_fw.staged_version));
+  std::strncpy(g_sim_fw.staged_version,
+               req.target_version[0] ? req.target_version : "0.2.0-ota",
+               sizeof(g_sim_fw.staged_version) - 1);
+  g_sim_fw.state = nearlybench_v1_FirmwareUpdateState_FW_STATE_RECEIVING;
+  std::strncpy(g_sim_fw.status_message,
+               (req.target == nearlybench_v1_FirmwareStagingTarget_STAGING_QSPI_EXT)
+                   ? "Staging OTA image to 8 MB W25Q64 QSPI"
+                   : "Staging OTA image to Bank 1 slot1_partition (RWW)",
+               sizeof(g_sim_fw.status_message) - 1);
+  status->ok = true;
+  status->state = g_sim_fw.state;
+  status->bytes_staged = 0;
+  status->running_crc32 = 0;
+  std::strncpy(status->message, g_sim_fw.status_message, sizeof(status->message) - 1);
+  k_mutex_unlock(&g_sim_lock);
+}
+
+void FwWriteChunk(const nearlybench_v1_FirmwareChunkRequest& req,
+                  nearlybench_v1_FirmwareOperationStatus* status) {
+  k_mutex_lock(&g_sim_lock, K_FOREVER);
+  *status = nearlybench_v1_FirmwareOperationStatus_init_zero;
+  if (g_sim_fw.state != nearlybench_v1_FirmwareUpdateState_FW_STATE_RECEIVING) {
+    status->ok = false;
+    status->state = g_sim_fw.state;
+    std::strncpy(status->message, "Call BeginUpdate before WriteChunk",
+                 sizeof(status->message) - 1);
+  } else if (req.offset != g_sim_fw.bytes_staged) {
+    status->ok = false;
+    status->state = g_sim_fw.state;
+    status->bytes_staged = g_sim_fw.bytes_staged;
+    std::strncpy(status->message, "Out-of-order chunk offset",
+                 sizeof(status->message) - 1);
+  } else if (req.data.size == 0 ||
+             g_sim_fw.bytes_staged + req.data.size > g_sim_fw.expected_bytes) {
+    status->ok = false;
+    status->state = g_sim_fw.state;
+    status->bytes_staged = g_sim_fw.bytes_staged;
+    std::strncpy(status->message, "Chunk exceeds expected image length",
+                 sizeof(status->message) - 1);
+  } else {
+    g_sim_fw.running_crc32 =
+        crc32_ieee_update(g_sim_fw.running_crc32, req.data.bytes, req.data.size);
+    g_sim_fw.bytes_staged += req.data.size;
+    status->ok = true;
+    status->state = g_sim_fw.state;
+    status->bytes_staged = g_sim_fw.bytes_staged;
+    status->running_crc32 = g_sim_fw.running_crc32;
+    std::strncpy(status->message, "Chunk written", sizeof(status->message) - 1);
+  }
+  k_mutex_unlock(&g_sim_lock);
+}
+
+void FwFinalizeAndReboot(const nearlybench_v1_FirmwareFinalizeRequest& req,
+                         nearlybench_v1_FirmwareOperationStatus* status) {
+  k_mutex_lock(&g_sim_lock, K_FOREVER);
+  *status = nearlybench_v1_FirmwareOperationStatus_init_zero;
+  if (g_sim_fw.state != nearlybench_v1_FirmwareUpdateState_FW_STATE_RECEIVING ||
+      g_sim_fw.bytes_staged != g_sim_fw.expected_bytes ||
+      g_sim_fw.expected_bytes == 0) {
+    status->ok = false;
+    status->state = nearlybench_v1_FirmwareUpdateState_FW_STATE_ERROR;
+    status->bytes_staged = g_sim_fw.bytes_staged;
+    std::strncpy(status->message, "Incomplete firmware image",
+                 sizeof(status->message) - 1);
+  } else if (g_sim_fw.expected_crc32 != 0 &&
+             g_sim_fw.running_crc32 != g_sim_fw.expected_crc32) {
+    g_sim_fw.state = nearlybench_v1_FirmwareUpdateState_FW_STATE_ERROR;
+    status->ok = false;
+    status->state = g_sim_fw.state;
+    status->bytes_staged = g_sim_fw.bytes_staged;
+    status->running_crc32 = g_sim_fw.running_crc32;
+    std::strncpy(status->message, "CRC-32 mismatch; MCUboot swap aborted",
+                 sizeof(status->message) - 1);
+  } else {
+    if (req.reboot_immediately) {
+      std::strncpy(g_sim_fw.active_version, g_sim_fw.staged_version,
+                   sizeof(g_sim_fw.active_version) - 1);
+      g_sim_fw.image_confirmed = !req.test_upgrade;
+      g_sim_fw.state =
+          req.test_upgrade
+              ? nearlybench_v1_FirmwareUpdateState_FW_STATE_TEST_BOOT_UNCONFIRMED
+              : nearlybench_v1_FirmwareUpdateState_FW_STATE_CONFIRMED;
+      std::strncpy(g_sim_fw.status_message,
+                   req.test_upgrade
+                       ? "Simulated MCUboot test swap booted (call ConfirmImage to keep)"
+                       : "Simulated MCUboot permanent swap complete",
+                   sizeof(g_sim_fw.status_message) - 1);
+    } else {
+      g_sim_fw.state =
+          nearlybench_v1_FirmwareUpdateState_FW_STATE_STAGED_PENDING_REBOOT;
+      std::strncpy(g_sim_fw.status_message,
+                   "Image CRC-32 verified & marked for MCUboot swap on next reset",
+                   sizeof(g_sim_fw.status_message) - 1);
+    }
+    status->ok = true;
+    status->state = g_sim_fw.state;
+    status->bytes_staged = g_sim_fw.bytes_staged;
+    status->running_crc32 = g_sim_fw.running_crc32;
+    std::strncpy(status->message, g_sim_fw.status_message, sizeof(status->message) - 1);
+  }
+  k_mutex_unlock(&g_sim_lock);
+}
+
+void FwConfirmImage(nearlybench_v1_FirmwareOperationStatus* status) {
+  k_mutex_lock(&g_sim_lock, K_FOREVER);
+  *status = nearlybench_v1_FirmwareOperationStatus_init_zero;
+  g_sim_fw.image_confirmed = true;
+  g_sim_fw.state = nearlybench_v1_FirmwareUpdateState_FW_STATE_CONFIRMED;
+  std::strncpy(g_sim_fw.status_message,
+               "Active MCUboot image confirmed (rollback disarmed)",
+               sizeof(g_sim_fw.status_message) - 1);
+  status->ok = true;
+  status->state = g_sim_fw.state;
+  status->bytes_staged = g_sim_fw.bytes_staged;
+  status->running_crc32 = g_sim_fw.running_crc32;
+  std::strncpy(status->message, g_sim_fw.status_message, sizeof(status->message) - 1);
+  k_mutex_unlock(&g_sim_lock);
+}
+
+void FwEnterMassStorageMode(const nearlybench_v1_FirmwareMscRequest& req,
+                            nearlybench_v1_FirmwareOperationStatus* status) {
+  k_mutex_lock(&g_sim_lock, K_FOREVER);
+  *status = nearlybench_v1_FirmwareOperationStatus_init_zero;
+  g_sim_fw.msc_mode_active = req.enable;
+  if (req.enable) {
+    g_sim_fw.state = nearlybench_v1_FirmwareUpdateState_FW_STATE_MSC_MODE_ACTIVE;
+    std::strncpy(
+        g_sim_fw.status_message,
+        req.mount_readonly
+            ? "USB MSC active (read-only 8 MB W25Q64 QSPI drive NEARLYBENCH)"
+            : "USB MSC active (drop signed firmware onto 8 MB W25Q64 drive NEARLYBENCH)",
+        sizeof(g_sim_fw.status_message) - 1);
+  } else {
+    g_sim_fw.state =
+        g_sim_fw.image_confirmed
+            ? nearlybench_v1_FirmwareUpdateState_FW_STATE_CONFIRMED
+            : nearlybench_v1_FirmwareUpdateState_FW_STATE_TEST_BOOT_UNCONFIRMED;
+    std::strncpy(g_sim_fw.status_message,
+                 "Exited USB MSC mode; composite instrument interfaces active",
+                 sizeof(g_sim_fw.status_message) - 1);
+  }
+  status->ok = true;
+  status->state = g_sim_fw.state;
+  status->bytes_staged = g_sim_fw.bytes_staged;
+  status->running_crc32 = g_sim_fw.running_crc32;
+  std::strncpy(status->message, g_sim_fw.status_message, sizeof(status->message) - 1);
   k_mutex_unlock(&g_sim_lock);
 }
 

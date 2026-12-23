@@ -88,6 +88,9 @@ pub struct NearlyBenchApp {
     dap_uart_bridge: bool,
     last_dap: Option<v1::DapTargetInfo>,
 
+    // Firmware OTA & QSPI USB Mass Storage Mode
+    last_fw: Option<v1::FirmwareInfo>,
+
     // QEMU Virtual Bench & Fault Injection
     sim_dut: sim_v1::VirtualDutType,
     sim_r_ohms: f32,
@@ -200,6 +203,7 @@ impl NearlyBenchApp {
             dap_vref: v1::VrefLevel::Vref3v3,
             dap_uart_bridge: true,
             last_dap: None,
+            last_fw: None,
 
             sim_dut: sim_v1::VirtualDutType::DutRcLowpass,
             sim_r_ohms: 1000.0,
@@ -357,6 +361,9 @@ impl NearlyBenchApp {
                     }
                     self.dap_uart_bridge = info.target_uart_bridge;
                     self.last_dap = Some(info);
+                }
+                AppEvent::FwInfo(info) => {
+                    self.last_fw = Some(info);
                 }
                 AppEvent::SimState(st) => {
                     if let Some(cfg) = st.config {
@@ -963,6 +970,16 @@ impl NearlyBenchApp {
                             pd.effective_vpwr_budget_mw as f32 / 1000.0,
                         ));
                     });
+                    if pd.high_power_rails_locked {
+                        ui.label(
+                            RichText::new(format!(
+                                "⚠ 5V USB REDUCED-POWER MODE: {} — Connect USB-C PD (>=12V) to unlock V+, V-, V_PWR & ±5V AWG.",
+                                pd.power_mode_reason
+                            ))
+                            .strong()
+                            .color(Color32::YELLOW),
+                        );
+                    }
                 });
             }
         }
@@ -1162,6 +1179,44 @@ impl NearlyBenchApp {
                         "Calibration CRC-32: {:#010x} (valid={}) | CH1 gain={:.4} | CH2 gain={:.4}",
                         cal.crc32, cal.valid, cal.ch1_gain_corr, cal.ch2_gain_corr
                     ));
+                }
+
+                ui.separator();
+                ui.heading("Firmware OTA (MCUboot) & 8 MB QSPI USB Drive");
+                if let Some(fw) = &self.last_fw {
+                    ui.label(format!(
+                        "Active: {} | Confirmed: {} | QSPI: {} KB | MSC: {}",
+                        fw.active_version,
+                        fw.image_confirmed,
+                        fw.qspi_size_kb,
+                        if fw.msc_mode_active { "ACTIVE" } else { "off" }
+                    ));
+                    ui.label(RichText::new(&fw.status_message).small());
+                    let msc_active = fw.msc_mode_active;
+                    ui.horizontal(|ui| {
+                        if ui.button("Refresh FW Info").clicked() {
+                            let _ = self.cmd_tx.send(AppCommand::FwGetInfo { reply: None });
+                        }
+                        if ui.button("Confirm Active Image").clicked() {
+                            let _ = self.cmd_tx.send(AppCommand::FwConfirm { reply: None });
+                        }
+                        let msc_label = if msc_active {
+                            "Exit QSPI USB Drive (MSC)"
+                        } else {
+                            "Mount QSPI USB Drive (MSC)"
+                        };
+                        if ui.button(msc_label).clicked() {
+                            let _ = self.cmd_tx.send(AppCommand::FwEnterMsc {
+                                req: v1::FirmwareMscRequest {
+                                    enable: !msc_active,
+                                    mount_readonly: false,
+                                },
+                                reply: None,
+                            });
+                        }
+                    });
+                } else if ui.button("Query Firmware Info").clicked() {
+                    let _ = self.cmd_tx.send(AppCommand::FwGetInfo { reply: None });
                 }
             });
         });

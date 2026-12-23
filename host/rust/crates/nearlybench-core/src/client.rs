@@ -337,6 +337,105 @@ impl NearlyBenchClient {
             .await
     }
 
+    // ---- FirmwareService (MCUboot A/B OTA over pw_rpc + QSPI USB MSC Mode) ----
+
+    pub async fn fw_get_info(&self) -> Result<v1::FirmwareInfo> {
+        self.call_unary(
+            "nearlybench.v1.FirmwareService",
+            "GetFirmwareInfo",
+            &v1::Empty {},
+        )
+        .await
+    }
+
+    pub async fn fw_begin_update(
+        &self,
+        req: &v1::FirmwareBeginRequest,
+    ) -> Result<v1::FirmwareOperationStatus> {
+        self.call_unary("nearlybench.v1.FirmwareService", "BeginUpdate", req)
+            .await
+    }
+
+    pub async fn fw_write_chunk(
+        &self,
+        req: &v1::FirmwareChunkRequest,
+    ) -> Result<v1::FirmwareOperationStatus> {
+        self.call_unary("nearlybench.v1.FirmwareService", "WriteChunk", req)
+            .await
+    }
+
+    pub async fn fw_finalize_and_reboot(
+        &self,
+        req: &v1::FirmwareFinalizeRequest,
+    ) -> Result<v1::FirmwareOperationStatus> {
+        self.call_unary("nearlybench.v1.FirmwareService", "FinalizeAndReboot", req)
+            .await
+    }
+
+    pub async fn fw_confirm_image(&self) -> Result<v1::FirmwareOperationStatus> {
+        self.call_unary(
+            "nearlybench.v1.FirmwareService",
+            "ConfirmImage",
+            &v1::Empty {},
+        )
+        .await
+    }
+
+    pub async fn fw_enter_msc(
+        &self,
+        req: &v1::FirmwareMscRequest,
+    ) -> Result<v1::FirmwareOperationStatus> {
+        self.call_unary(
+            "nearlybench.v1.FirmwareService",
+            "EnterMassStorageMode",
+            req,
+        )
+        .await
+    }
+
+    /// Streams a complete firmware image in 256-byte `pw_rpc` chunks with IEEE CRC-32 check.
+    pub async fn fw_stream_image(
+        &self,
+        image: &[u8],
+        target_version: &str,
+        target: v1::FirmwareStagingTarget,
+        reboot_immediately: bool,
+        test_upgrade: bool,
+    ) -> Result<v1::FirmwareOperationStatus> {
+        let crc = crc32_ieee(image);
+        let begin = self
+            .fw_begin_update(&v1::FirmwareBeginRequest {
+                total_bytes: image.len() as u32,
+                expected_crc32: crc,
+                target_version: target_version.to_string(),
+                target: target as i32,
+            })
+            .await?;
+        if !begin.ok {
+            bail!("FirmwareService.BeginUpdate rejected: {}", begin.message);
+        }
+        for (idx, chunk) in image.chunks(256).enumerate() {
+            let st = self
+                .fw_write_chunk(&v1::FirmwareChunkRequest {
+                    offset: (idx * 256) as u32,
+                    data: chunk.to_vec(),
+                })
+                .await?;
+            if !st.ok {
+                bail!(
+                    "FirmwareService.WriteChunk failed at offset {}: {}",
+                    idx * 256,
+                    st.message
+                );
+            }
+        }
+        self.fw_finalize_and_reboot(&v1::FirmwareFinalizeRequest {
+            reboot_immediately,
+            test_upgrade,
+        })
+        .await
+    }
+
     // ---- SimBenchService (QEMU / native_sim only) ----
 
     pub async fn sim_configure_bench(
@@ -363,4 +462,16 @@ impl NearlyBenchClient {
         )
         .await
     }
+}
+
+fn crc32_ieee(data: &[u8]) -> u32 {
+    let mut crc: u32 = 0xFFFF_FFFF;
+    for &b in data {
+        crc ^= b as u32;
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
 }

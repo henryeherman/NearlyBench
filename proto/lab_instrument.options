@@ -20,7 +20,16 @@ nearlybench.v1.SelfTestCheck.name           max_size:32
 nearlybench.v1.SelfTestCheck.unit           max_size:16
 nearlybench.v1.SelfTestReport.checks        max_count:12
 
-nearlybench.v1.DapTargetInfo.target_name    max_size:48
-nearlybench.v1.DapTargetInfo.status_message max_size:64
-nearlybench.v1.DapFlashRequest.data         max_size:256
-nearlybench.v1.DapFlashResponse.message     max_size:64
+nearlybench.v1.UsbPdStatus.power_mode_reason      max_size:96
+
+nearlybench.v1.DapTargetInfo.target_name          max_size:48
+nearlybench.v1.DapTargetInfo.status_message       max_size:64
+nearlybench.v1.DapFlashRequest.data               max_size:256
+nearlybench.v1.DapFlashResponse.message           max_size:64
+
+nearlybench.v1.FirmwareInfo.active_version        max_size:32
+nearlybench.v1.FirmwareInfo.staged_version        max_size:32
+nearlybench.v1.FirmwareInfo.status_message        max_size:96
+nearlybench.v1.FirmwareBeginRequest.target_version max_size:32
+nearlybench.v1.FirmwareChunkRequest.data          max_size:256
+nearlybench.v1.FirmwareOperationStatus.message    max_size:96

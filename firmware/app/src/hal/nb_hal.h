@@ -62,6 +62,18 @@ void DapFlashChunk(const nearlybench_v1_DapFlashRequest& req,
                    nearlybench_v1_DapFlashResponse* resp);
 void DapGetStatus(nearlybench_v1_DapTargetInfo* info);
 
+// Firmware OTA Updates (MCUboot A/B over pw_rpc) & QSPI USB Mass Storage Mode
+void FwGetInfo(nearlybench_v1_FirmwareInfo* info);
+void FwBeginUpdate(const nearlybench_v1_FirmwareBeginRequest& req,
+                   nearlybench_v1_FirmwareOperationStatus* status);
+void FwWriteChunk(const nearlybench_v1_FirmwareChunkRequest& req,
+                  nearlybench_v1_FirmwareOperationStatus* status);
+void FwFinalizeAndReboot(const nearlybench_v1_FirmwareFinalizeRequest& req,
+                         nearlybench_v1_FirmwareOperationStatus* status);
+void FwConfirmImage(nearlybench_v1_FirmwareOperationStatus* status);
+void FwEnterMassStorageMode(const nearlybench_v1_FirmwareMscRequest& req,
+                            nearlybench_v1_FirmwareOperationStatus* status);
+
 // Simulator Bench Control (returns false on physical silicon)
 bool SimConfigureBench(const nearlybench_sim_v1_SimBenchConfig& cfg,
                        nearlybench_sim_v1_SimBenchState* state);
