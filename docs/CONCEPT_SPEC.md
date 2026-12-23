@@ -12,25 +12,26 @@ System Engineering & Interface Specification — Target Qty 25 PCBA Revision
 * **Firmware & Software Stack:** Zephyr RTOS paired with Google Pigweed micro-framework (`pw_rpc`, `pw_web`, `pw_transfer`, `pw_system`, `pw_console`). Enables a zero-installation, browser-based WebUSB/WebGL client compatible with standard operating systems and student Chromebooks.  
 * More full featured rust software app with API targeted for AI agent use.
 
-## **2\. Front-Panel & Physical Connector Layout (\~100 mm × 80 mm 4-Layer PCB)**
+## **2\. Front-Panel & Physical Connector Layout (~140–160 mm × 90–100 mm 4-Layer PCB in Extruded Aluminum Enclosure)**
 
-The instrument is engineered onto a compact 100 mm × 80 mm four-layer stackup. Connectors are partitioned by signal domain across three edges to minimize cross-talk and maximize bench ergonomics.
+The instrument is engineered onto a ~140–160 mm × 90–100 mm four-layer stackup that slides into a standard extruded aluminum enclosure (160 × 100 × 35–40 mm or 140 × 100 × 35 mm) with custom silkscreened FR4 front and rear end-plates. This housing provides passive heatsinking for `V_PWR` and the bipolar linear stage, EMI shielding, and a straight-line 1.5 kV isolation moat, while partitioning all analog jacks onto the front panel and all digital/host connections onto the rear panel for clean bench ergonomics.
 
 | PCB Edge | Connector Type | Signal Designation | Functional Characteristics & Protection |
 | :---- | :---- | :---- | :---- |
-| **Left Edge (Analog)** | 4× Right-Angle PCB BNC Jacks | **CH1** (Scope Ch 1\) | 1 MΩ \|\| 15 pF input impedance, ±15V continuous tolerance, standard 1x/10x passive probe support. |
-|  |  | **CH2** (Scope Ch 2\) | 1 MΩ \|\| 15 pF input impedance, ±15V continuous tolerance, AC/DC coupled. |
-|  |  | **AWG 1** (Gen 1\) | 50 Ω output impedance, ±5V swing into Hi-Z (±2.5V into 50 Ω), short-circuit safe. |
-|  |  | **AWG 2** (Gen 2\) | 50 Ω output impedance, ±5V swing into Hi-Z (±2.5V into 50 Ω), independent DAC source. |
-| **Right Edge (Power & DMM)** | 5× 4 mm Shrouded Banana Jacks | **Red (V+)** | Precision bipolar positive DC supply: 0V to \+10V @ 300 mA, low-noise linear op-amp output with closed-loop telemetry and foldback. |
-|  |  | **Blue (V-)** | Precision bipolar negative DC supply: 0V to \-10V @ 300 mA, low-noise linear op-amp output with closed-loop telemetry and foldback. |
+| **Front Edge (Analog)** | 4× Right-Angle PCB BNC Jacks (~15–19 mm pitch) | **CH1** (Scope Ch 1) | 1 MΩ \|\| 15 pF input impedance, ±15V continuous tolerance, standard 1x/10x passive probe support. |
+|  |  | **CH2** (Scope Ch 2) | 1 MΩ \|\| 15 pF input impedance, ±15V continuous tolerance, AC/DC coupled. |
+|  |  | **AWG 1** (Gen 1) | 50 Ω output impedance, ±5V swing into Hi-Z (±2.5V into 50 Ω), short-circuit safe. |
+|  |  | **AWG 2** (Gen 2) | 50 Ω output impedance, ±5V swing into Hi-Z (±2.5V into 50 Ω), independent DAC source. |
+|  | 5× 4 mm Shrouded Banana Jacks (~15–19 mm pitch) | **Red (V+)** | Precision bipolar positive DC supply: 0V to +10V @ 300 mA, low-noise linear op-amp output with closed-loop telemetry and foldback. |
+|  |  | **Blue (V-)** | Precision bipolar negative DC supply: 0V to -10V @ 300 mA, low-noise linear op-amp output with closed-loop telemetry and foldback. |
 |  |  | **Orange (V\_PWR)** | High-power single-ended DC supply: 0.8V to 18V @ up to 2.5A (~24W–25W continuous, dynamically capped to `min(PD_contract, 26W - rail_overhead)` by the 30W isolated DC-DC brick), programmable buck + electronic fuse. |
 |  |  | **Black (GND)** | Common isolated reference node (`GND_ISO`). |
 |  |  | **Yellow (DMM)** | Multiplexed DMM input for Voltage, Resistance, and Diode drops. ±30V tolerant. |
-| **Front Edge (Digital)** | 1× 2×6 0.1" Shrouded Header | **Top Row** | DIO 0, DIO 1, DIO 2, DIO 3, DIO 4, DIO 5 (Logic Analyzer / Bus Pirate). |
+| **Rear Edge (Digital & Host)** | 1× USB-C Receptacle | **USB-C PD / Data** | Host domain (`GND_HOST`): 45W–65W USB-C PD sink (15V–20V via HUSB238) + 480 Mbps High-Speed USB 2.0 isolated across the 1.5 kV moat. |
+|  | 1× 2×6 0.1" Shrouded Header | **Top Row** | DIO 0 (`SWCLK`), DIO 1 (`SWDIO`), DIO 2 (`nRESET`), DIO 3 (Target RX), DIO 4 (Target TX), DIO 5 (Logic Analyzer / Bus Pirate / CMSIS-DAP v2). |
 |  |  | **Bottom Row** | DIO 6, DIO 7, `VREF_OUT` (1.8V / 3.3V / 5.0V selectable), 3× `GND_ISO` pins. |
 
-*Grounding Architecture:* All BNC outer shells, the digital ground pins, and the Black banana jack connect directly to the internal isolated ground plane (`GND_ISO`). `GND_ISO` floats safely with respect to the computer host chassis ground and mains Earth ground across the 1.5 kV galvanic isolation barrier. A dedicated inline DMM current jack is deliberately omitted; current monitoring is achieved non-invasively via internal high-side INA219/INA226 monitors on V+, V-, and V\_PWR, alongside an automated software-driven impedance/current calculation engine.
+*Grounding & Enclosure Isolation Architecture:* All BNC outer shells, the digital ground pins, and the Black banana jack connect directly to the internal isolated ground plane (`GND_ISO`). `GND_ISO` floats safely with respect to the computer host chassis ground and mains Earth ground across the 1.5 kV galvanic isolation barrier. The **USB-C shell (`GND_HOST`) must never be tied to the aluminum enclosure**; either use insulated-body BNC jacks or tie the aluminum case solely to `GND_ISO` via one mounting hole while maintaining an oversized air gap and non-conductive FR4 rear end-plate around the USB-C cutout so the 1.5 kV isolation barrier is never shorted across the chassis. A dedicated inline DMM current jack is deliberately omitted; current monitoring is achieved non-invasively via internal high-side INA219/INA226 monitors on V+, V-, and V\_PWR, alongside an automated software-driven impedance/current calculation engine.
 
 ## **3\. Student-Proof Protection Scheme (AD3 Comparison)**
 
@@ -172,7 +173,7 @@ The bill of materials is structured to leverage components commonly stocked in t
 | **Microcontroller & ADC** | NXP MCX N947VNL (HLQFP-100), AD9288BSTZ-40, 24 MHz MCU crystal, passives | \$8.30 |
 | **Bipolar & High-Power Stage (±10V, V\_PWR)** | TPS5430 inverter, TPS54302 buck, V\_PWR 3A buck stage, OPA2544 dual power op-amp, MCP4251, 3× INA219/INA226 | \$7.20 |
 | **AFE, AWG & Protected DIO** | OPA2350, LMH6643, 74HC4051 muxes, SN74LVC4T245 (DIO 0–3 SWD/HS) + TXS0108E (DIO 4–7), BAT54S arrays, 0603 PTCs | \$5.20 |
-| **Connectors & Fabrication** | 4× PCB-mount BNCs, 5× 4 mm shrouded bananas, 2×6 box header, 100×80 mm 4L PCB \+ PCBA | \$6.80 |
+| **Connectors & Fabrication** | 4× PCB-mount BNCs, 5× 4 mm shrouded bananas, 2×6 box header, ~140–160×90–100 mm 4L PCB + FR4 end-plates + extruded Al enclosure | \$6.80+ |
 | **Total Estimated Cost per Unit** | *(Target production assembly with 30W isolated DC-DC, ADuM3165 24 MHz clock, CMSIS-DAP translator & V\_PWR; excludes external BNC probes/leads)* | **\$39.25** |
 
 ## **8\. Next Steps & Bring-Up Roadmap (Dec 2026 – Feb 2027\)**

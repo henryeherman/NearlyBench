@@ -8,9 +8,12 @@ Licensed under **CERN-OHL-P v2** (`../LICENSE-HARDWARE`).
 - `../docs/PINOUT_MCXN947.md` — Audited `MCXN947VNL` (HLQFP-100) 52-signal conflict-free pinout and MCUXpresso Config Tools verification checklist.
 - `../docs/CONCEPT_SPEC.md` — Full system engineering specification.
 
-## PCB Layout Guardrails (100 mm × 80 mm, 4-Layer)
+## PCB Layout Guardrails (~140–160 mm × 90–100 mm 4-Layer PCB in Extruded Aluminum Enclosure)
 
-1. **Isolation Moat:** Continuous 2.5 mm – 3.0 mm copper keepout across all 4 layers between `GND_HOST` and `GND_ISO` (bridged only by ADuM3165, ISO1640, isolated DC-DC brick, and Y1/Y2 safety caps).
-2. **USB HS Routing:** 90 Ω ± 10% differential pair, length matched within 0.15 mm, stubs < 2.0 mm.
-3. **Star Ground:** Single-point tie between `AGND` and `GND_ISO` directly beneath AD9288BSTZ-40.
-4. **Connector Edge Partitioning:** Left = 4× BNC (CH1, CH2, AWG1, AWG2), Right = 5× 4 mm shrouded banana (V+, V-, V_PWR, GND, DMM), Front = 2×6 0.1" shrouded header (DIO 0–7, VREF_OUT, 3× GND_ISO).
+1. **Enclosure & Heatsinking:** Slides into a standard `160 × 100 × 35–40 mm` (or `140 × 100 × 35 mm`) extruded aluminum enclosure with custom silkscreened FR4 front and rear end-plates, providing EMI shielding and passive heatsinking for `V_PWR` and the bipolar linear stage.
+2. **Isolation Moat & Chassis Safety:** Straight-line 2.5 mm – 3.0 mm continuous copper keepout across all 4 layers between `GND_HOST` and `GND_ISO` (bridged only by ADuM3165, ISO1640, isolated DC-DC brick, and Y1/Y2 safety caps). **Never tie the USB-C shell (`GND_HOST`) to the aluminum case** — tie the case solely to `GND_ISO` at one mounting hole (or use insulated BNCs) and maintain an oversized clearance in the non-conductive FR4 rear end-plate around the USB-C cutout.
+3. **USB HS Routing:** 90 Ω ± 10% differential pair, length matched within 0.15 mm, stubs < 2.0 mm.
+4. **Star Ground:** Single-point tie between `AGND` and `GND_ISO` directly beneath AD9288BSTZ-40.
+5. **Connector Edge Partitioning:**
+   - **Front Panel (Analog):** 4× right-angle BNC (`CH1`, `CH2`, `AWG1`, `AWG2`, ~15–19 mm pitch) + 5× 4 mm shrouded banana (`V+`, `V-`, `V_PWR`, `GND`, `DMM`, ~15–19 mm pitch).
+   - **Rear Panel (Digital & Host):** 1× USB-C (`GND_HOST`) + 1× 2×6 0.1" shrouded header (`DIO 0–7` Logic Analyzer / Bus Pirate / **CMSIS-DAP v2 SWD + Target UART**, `VREF_OUT`, `3× GND_ISO`).

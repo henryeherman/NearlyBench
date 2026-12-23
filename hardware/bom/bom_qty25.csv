@@ -24,4 +24,4 @@ BIST & Self-Cal,Precision 2.500V Reference,REF3025AIDBZR,1,0.60,0.1% golden volt
 BIST & Self-Cal,Internal Calibration Mux,TMUX1108 / 74HC4053,1,0.35,Routes GND/2.5V/AWG/PSU into CH1/CH2/DMM
 BIST & Self-Cal,Precision Reference Resistor,10.00k-0.1%-25ppm,1,0.20,Golden load for DMM Ohm calibration
 BIST & Self-Cal,Loopback & Test Load,1k-ISO + 100R-NFET,1,0.10,AWG->CH and DIO loopback + 50mA PSU load check
-Mechanics & PCB,Connectors & 4L PCBA,4xBNC + 5xBanana + 2x6Hdr + 4L-PCB,1,6.80,100mm x 80mm 4-layer PCB @ Qty 25 JLCPCB
+Mechanics & PCB,Connectors & 4L PCBA + Enclosure,4xBNC + 5xBanana + 2x6Hdr + 4L-PCB + Al-Case,1,6.80,~140-160x90-100mm 4L PCB + FR4 end-plates in extruded Al enclosure (160x100x35-40mm) @ Qty 25 JLCPCB
