@@ -1,0 +1,40 @@
+{
+  "scope_afe": {
+    "clean_lf_db": -20.0,
+    "clean_10mhz_db": -20.293,
+    "delta_10mhz_db": -0.293,
+    "highz_trap_10mhz_db": -21.877,
+    "fault_clamp_v": {
+      "-30V": -0.266,
+      "-15V": -0.244,
+      "+15V": 3.536,
+      "+30V": 3.562
+    }
+  },
+  "awg_stage": {
+    "lpf_200khz_db": -1.36,
+    "lpf_1mhz_db": -23.9,
+    "hiz_swing_v": [
+      -5.0,
+      5.0
+    ],
+    "r50_swing_v": [
+      -2.5,
+      2.5
+    ],
+    "short_ma": 100.0,
+    "short_w": 0.5
+  },
+  "dmm_frontend": {
+    "max_ohm_err_pct": 0.2039,
+    "p30_adc_v": 3.0,
+    "m30_adc_v": -0.137,
+    "m30_exc_before_fix_v": -17.298,
+    "m30_exc_after_fix_v": -0.241
+  },
+  "psu_vplus": {
+    "hw_short_ma": 332.6,
+    "step_peak_v": 5.329,
+    "step_tail_ripple_mv": 1.82
+  }
+}

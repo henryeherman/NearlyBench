@@ -5,7 +5,7 @@ IMAGE ?= nearlybench-dev:latest
 DOCKER_RUN := ./scripts/docker-run.sh
 ARGS ?= --help
 
-.PHONY: help setup docker-build west-init fw-qemu fw-frdm fw-native fw-test spice-test rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up app mcp-app teach-demo nb mcp verify-e2e test-integration test coverage eol-check clean distclean all shell
+.PHONY: help setup docker-build west-init fw-qemu fw-frdm fw-native fw-test spice-test spice-plots rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up app mcp-app teach-demo nb mcp verify-e2e test-integration test coverage eol-check clean distclean all shell
 
 help:
 	@echo "NearlyBench Docker-backed build & simulation targets:"
@@ -17,6 +17,7 @@ help:
 	@echo "  make fw-native     - Build firmware for Zephyr native_sim"
 	@echo "  make fw-test       - Build & run firmware Zephyr ztest unit tests on native_sim (ASan+UBSan)"
 	@echo "  make spice-test    - Run PySpice + ngspice analog circuit verification (AFE, AWG, DMM, PSU)"
+	@echo "  make spice-plots   - Generate PySpice + ngspice PNG plots & summary JSON in hardware/sim/plots/"
 	@echo "  make rust-build    - Build Rust workspace (proto, core, sim, cli, agent, desktop app)"
 	@echo "  make rust-test     - Run Rust unit tests"
 	@echo "  make rust-lint     - Run cargo clippy static analysis (-D warnings)"
@@ -72,6 +73,9 @@ fw-test:
 
 spice-test:
 	$(DOCKER_RUN) 'python3 /workspace/hardware/sim/test_analog_circuits.py'
+
+spice-plots:
+	$(DOCKER_RUN) 'python3 /workspace/hardware/sim/generate_plots.py'
 
 rust-build:
 	$(DOCKER_RUN) 'cd /workspace/host/rust && cargo build'
