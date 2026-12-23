@@ -3,7 +3,8 @@ Isolated Power & USB,USB-C PD Sink Controller,HUSB238,1,0.55,I2C address 0x08; A
 Isolated Power & USB,I2C Digital Isolator,ISO1640BDR,1,1.65,1.5kV+ bidirectional I2C across moat
 Isolated Power & USB,HS USB 2.0 Isolator,ADuM3165BRSZ,1,4.80,480 Mbps isolated USB; clocked by dedicated 24 MHz crystal/oscillator
 Isolated Power & USB,ADuM3165 24 MHz Clock,24MHz-XTAL-3225 (or 24MHz CMOS Osc),1,0.35,Dedicated 24 MHz external clock crystal (+ load caps) or CMOS oscillator for ADuM3165BRSZ
-Isolated Power & USB,30W Isolated DC-DC Brick,TBD-30W-9-36V-TO-24V,1,4.10,+24V_ISO output (~26W net @ ~87% eff) active on USB-PD >=12V; 1.5kV DC isolation; firmware caps V_PWR to min(PD 26W-overhead)
+Isolated Power & USB,30W Isolated DC-DC Brick (1"x1" DIP),URB2424YMD-30WR3 (15W opt: URB2424YMD-15WR3),1,11.50,Mornsun 1"x1" (25.4x25.4x11.7mm) 9-36V->+24V_ISO 89-90% eff 1.5kV iso (pin-compat w/ 15W/20W & SKMW30F-24; LCSC ~$9-15; 15W drop-in ~$6.50); thermal pad to Al case
+Isolated Power & USB,Brick EMI Filter & Safety Cap,10uH-Choke + 100uF + Y1/Y2-2.2nF-2kV,1,0.45,Input LC EMI filter on VBUS + Class Y1/Y2 safety cap across 2.5-3.0mm moat per Mornsun datasheet
 Isolated Power & USB,Aux 5V Isolated Logic Supply,MP2315GJ + B0505S-2WR3,1,1.80,Host-side 4.5-28V->5V pre-reg + 2W 1.5kV isolated 5V->+5V_ISO OR-diode rail so 5V-only laptops power MCU/Scope/DMM/DIO/DAP/FW updates (reduced power mode)
 Isolated Power & USB,USB ESD & VBUS Protection,USBLC6-2SC6 + SMBJ24CA + AO3401A,1,0.40,Inrush limit <500mA + TVS
 MCU & ADC,Core Microcontroller,MCXN947VNL (HLQFP-100),1,5.20,HLQFP-100 dual Cortex-M33 @ 150MHz + USB1 HS PHY (FRDM-MCXN947 dev kit uses VFBGA-184 MCXN947VDF)

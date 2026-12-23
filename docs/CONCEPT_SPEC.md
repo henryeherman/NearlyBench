@@ -84,7 +84,7 @@ The system utilizes an isolated split architecture. Power delivery and USB commu
 * **Transient & Inrush Protection:** The VBUS input passes through a bidirectional SMBJ24CA TVS diode, feeding an AO3401A P-channel MOSFET soft-start load switch to constrain hot-plug inrush current to \< 500 mA.  
 * **Galvanic Power Conversion (Dual-Path: Universal 5V USB + Full 30W USB-PD):**
   * **Always-On Aux Isolated Logic Path (Works on ALL 5V-only laptops/Chromebooks):** Host `VBUS` (4.5V–20V) feeds a tiny wide-input `4.5V–28V → 5.0V` buck (`MP2315GJ`) driving a 2W 1.5 kV isolated `5V → +5V_ISO` converter (`B0505S-2WR3`), OR-combined into the isolated logic rail. Even on a standard 5V-only USB port, the MCU, USB-HS, Scope (`CH1`/`CH2`), DMM, Logic Analyzer (`DIO 0–7`), Bus Pirate, CMSIS-DAP v2, QSPI/MSC staging, and ROM ISP/OTA flashing all work seamlessly in **`POWER_MODE_USB_5V_REDUCED`** (while `V_PWR`, `V+`/`V-`, and ±5V AWG remain cleanly locked out until USB-PD ≥ 12V is negotiated).
-  * **Full-Power Isolated Path (USB-PD ≥ 12V–20V):** Host `VBUS` feeds a 30W high-efficiency isolated DC-DC brick (9V–36V input, `+24V_ISO` output, ~26W net @ ~87% eff, 1.5 kV DC isolation). `PIO1_6` (`PG_24V_ISO`) notifies firmware when `+24V_ISO` is live, unlocking `V+`/`V-` (±10V), full `±5V` AWG, and `V_PWR` (dynamically capped to `min(PD_contract, 26W - rail_overhead)`).  
+  * **Full-Power Isolated Path (USB-PD ≥ 12V–20V):** Host `VBUS` feeds a **Mornsun `URB2424YMD-30WR3`** (`1" × 1"`, `25.4 × 25.4 × 11.7 mm`, 6-sided metal EMI shield, `9V–36V` input → `+24V_ISO @ 1.25A`, 89–90% eff, 1.5 kV DC isolation; pin-compatible with 15W `URB2424YMD-15WR3`, 20W `URB2424YMD-20WR3`, and Mean Well `SKMW30F-24`). Includes an input LC EMI filter (`10 µH` + `100 µF`), Class Y1/Y2 `1–2.2 nF` safety cap across the moat, and a 1–2 mm silicone thermal pad coupling its ~3.7W full-load heat to the aluminum enclosure ceiling. `PIO1_6` (`PG_24V_ISO`) notifies firmware when `+24V_ISO` is live, unlocking `V+`/`V-` (±10V), full `±5V` AWG, and `V_PWR` (dynamically capped to `min(PD_contract, 26W - rail_overhead)`).  
 * **Upstream High-Speed Data:** USB 2.0 D+/D- lines pass through a low-capacitance USBLC6-2SC6 ESD protection diode array and terminate directly at Side 1 of an Analog Devices ADuM3165 high-speed digital isolator. Side 1 is powered exclusively from a 3.3V low-dropout regulator derived from host VBUS.
 
 ### **Isolation Moat**
@@ -173,12 +173,12 @@ The bill of materials is structured to leverage components commonly stocked in t
 
 | Subsystem Component Group | Primary Integrated Circuits & Passives | Est. Unit Cost (USD) |
 | :---- | :---- | :---- |
-| **Isolated Power & USB Data** | HUSB238 PD sink, ISO1640 I2C isolator, ADuM3165 480 Mbps isolator + dedicated 24 MHz clock crystal/osc, 30W isolated DC-DC brick (+24V\_ISO, ~26W net), USBLC6-2SC6, SMBJ24CA | \$11.85 |
-| **Microcontroller & ADC** | NXP MCX N947VNL (HLQFP-100), AD9288BSTZ-40, 24 MHz MCU crystal, passives | \$8.30 |
-| **Bipolar & High-Power Stage (±10V, V\_PWR)** | TPS5430 inverter, TPS54302 buck, V\_PWR 3A buck stage, OPA2544 dual power op-amp, MCP4251, 3× INA219/INA226 | \$7.20 |
-| **AFE, AWG & Protected DIO** | OPA2350, LMH6643, 74HC4051 muxes, SN74LVC4T245 (DIO 0–3 SWD/HS) + TXS0108E (DIO 4–7), BAT54S arrays, 0603 PTCs | \$5.20 |
+| **Isolated Power & USB Data** | HUSB238 PD sink, ISO1640 I2C isolator, ADuM3165 480 Mbps isolator + 24 MHz clock, **Mornsun `URB2424YMD-30WR3`** 1"×1" 30W brick (~\$11.50 LCSC; pin-compat 15W opt ~\$6.50) + input LC/Y-cap, `MP2315GJ + B0505S-2WR3` 2W 5V-USB aux iso supply, USBLC6-2SC6, SMBJ24CA | \$21.50 |
+| **Microcontroller, QSPI & ADC** | NXP MCX N947VNL (HLQFP-100), **8 MB `W25Q64JVSSIQ` QSPI**, AD9288BSTZ-40, 24 MHz MCU crystal, passives | \$8.75 |
+| **Bipolar & High-Power Stage (±10V, V\_PWR)** | TPS5430 inverter, 2× TPS54302 buck, V\_PWR 3A buck stage, OPA2544 dual power op-amp, MCP4251, 3× INA219/INA226 | \$10.75 |
+| **AFE, AWG, Protected DIO & BIST** | OPA2350, LMH6643, 2× 74HC4051 muxes, SN74LVC4T245 (DIO 0–3 SWD/HS) + TXS0108E (DIO 4–7), BAT54S arrays, 0603 PTCs, REF3025 + TMUX1108 + 10k 0.1% BIST | \$6.85 |
 | **Connectors & Fabrication** | 4× PCB-mount BNCs, 5× 4 mm shrouded bananas, 2×6 box header, ~140–160×90–100 mm 4L PCB + FR4 end-plates + extruded Al enclosure | \$6.80+ |
-| **Total Estimated Cost per Unit** | *(Target production assembly with 30W isolated DC-DC, ADuM3165 24 MHz clock, CMSIS-DAP translator & V\_PWR; excludes external BNC probes/leads)* | **\$39.25** |
+| **Total Estimated Cost per Unit** | *(Realistic Qty 25 PCBA w/ 30W `URB2424YMD-30WR3`, 5V-USB aux iso supply, 8 MB QSPI, CMSIS-DAP & BIST; drops to **~\$49.65** with drop-in 15W `URB2424YMD-15WR3`)* | **~\$54.65** |
 
 ## **8\. Next Steps & Bring-Up Roadmap (Dec 2026 – Feb 2027\)**
 
