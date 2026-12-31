@@ -14,10 +14,11 @@ An open-source, student-proof, at-cost (~$38.85 BOM @ Qty 25) USB test and measu
 - **8-Channel Logic Analyzer, Bus Pirate & CMSIS-DAP v2 Debug Probe (DIO 0–7):** 1.8V / 3.3V / 5.0V selectable `VREF_OUT`, SUMP protocol (PulseView / sigrok), VT100 Bus Pirate CLI, and a software-selectable **1.5 kV isolated CMSIS-DAP v2 SWD programmer/debugger** (`DIO0=SWCLK`, `DIO1=SWDIO`, `DIO2=nRESET`, `DIO3/4=Target UART`) compatible with OpenOCD, `probe-rs`, `pyocd`, VS Code, and built right into `nb-app` & `host/web/`.
 - **1.5 kV Galvanic Isolation:** ADuM3165 (480 Mbps USB + dedicated 24 MHz clock) + ISO1640 (HUSB238 PD I2C) + 30W isolated DC-DC brick (~26W net @ ~87% efficiency).
 - **Built-In Self-Test (BIST) & Self-Calibration:** 2.500V reference, 10.00 kΩ reference resistor, internal loopback mux (100 Hz–200 kHz DAC sweep + FlexPWM HF step/harmonic check), and CRC-32 NVS calibration storage.
-- **QEMU Dual Cortex-M33 Simulator:** Run real ARM Cortex-M33 Zephyr + Pigweed firmware in QEMU (`mps2-an521`) with a simulated analog/digital circuit plant before hardware arrives.
-- **Rust Desktop Workbench with Live Control RPC (`nb-app`) & Direct USB (`nusb`):** Native GPU-accelerated `egui` app (Scope, Live FFT, Bode Plotter, AWG, PSU/DMM, Bus Pirate, BIST, QEMU Virtual Bench) supporting both QEMU TCP (`127.0.0.1:4441`) and direct High-Speed USB Bulk (`--rpc usb` / `usb://SERIAL`), with an embedded CORS-enabled **JSON-RPC 2.0 + SSE Control Server (`:8090`)**, live Teaching Banners & plot markers, `nb app` CLI client, and `nb-agent --app-rpc --mcp` AI co-pilot mode — eliminating USB bus contention so humans and AI tutors share one live instrument.
-- **Zero-Install WebGL2 + WebUSB Browser UI (`host/web/`):** Hardware-accelerated WebGL2 oscilloscope, live FFT spectrum, Guided IR Morse Decoder, AWG/PSU/DMM/BIST controls, and dual transport (Live `nb-app` Control RPC over HTTP/SSE or direct Chromium WebUSB Bulk speaking wire-identical Pigweed `pw_hdlc` / `pw_rpc`).
-- **Automated Testing, SPICE Verification, Coverage & HIL/EOL CI (`make test`, `make spice-test`, `make coverage`, GitHub Actions):** Zephyr `ztest` firmware unit suite on `native_sim` (ASan+UBSan, `9/9` passing, `60.4%` line / `74.0%` function coverage), **PySpice + `ngspice` analog circuit verification (`5/5` passing: Scope AFE, AWG LPF/50 Ω, DMM ±30V, PSU foldback/100 µF stability)**, `cargo clippy -D warnings`, 13 Rust unit/contract tests, 11 Web unit/transport tests (`84–96%` V8 coverage), 9-stage QEMU E2E suite, 10-test Python Integration/HIL suite (incl. CMSIS-DAP), 2 live streaming/mux tests, and Qty-25 EOL runner.
+- **Dual-Architecture QEMU Simulators (ARM Cortex-M33 & RISC-V 32):** Run real Zephyr + Pigweed firmware in both ARM QEMU (`mps2/an521/cpu0` via `make sim-up`) and RISC-V 32 QEMU (`qemu_riscv32` via `make sim-up-riscv`), plus out-of-tree Zephyr dual-core AMP support for **MuseLab `nanoCH32H417`** (`WCH CH32H417QEU6` V3F + V5F @ `480 MHz`, `make fw-ch32h417` / `make flash-ch32h417`).
+- **Firmware OTA (`FirmwareService`) & Universal 5V-USB Mode:** Zero-extra-endpoint MCUboot A/B updates over existing `IF0` WebUSB Bulk (`nb fw`), 8 MB `W25Q64` QSPI USB Mass Storage drag-and-drop staging, and automatic `POWER_MODE_USB_5V_REDUCED` graceful degradation on 5V-only laptops.
+- **Rust Desktop Workbench with Live Control RPC (`nb-app`) & Direct USB (`nusb`):** Native GPU-accelerated `egui` app (Scope, Live FFT, Bode Plotter, AWG, PSU/DMM, Bus Pirate, BIST, CMSIS-DAP Probe, QEMU Virtual Bench) supporting QEMU TCP (`127.0.0.1:4441`) and direct High-Speed USB Bulk (`--rpc usb` / `usb://SERIAL`), with an embedded CORS-enabled **JSON-RPC 2.0 + SSE Control Server (`:8090`)**, live Teaching Banners & plot markers, `nb app` CLI client, and `nb-agent --app-rpc --mcp` AI co-pilot mode — eliminating USB bus contention so humans and AI tutors share one live instrument.
+- **Zero-Install WebGL2 + WebUSB Browser UI (`host/web/`):** Hardware-accelerated WebGL2 oscilloscope, live FFT spectrum, Guided IR Morse Decoder, AWG/PSU/DMM/BIST/CMSIS-DAP/FW controls, and dual transport (Live `nb-app` Control RPC over HTTP/SSE or direct Chromium WebUSB Bulk speaking wire-identical Pigweed `pw_hdlc` / `pw_rpc`).
+- **Automated Testing, SPICE Verification, Coverage & HIL/EOL CI (`make test`):** Runs every firmware, analog SPICE, Rust, Web, ARM QEMU, RISC-V QEMU, HIL, streaming/mux, and EOL acceptance test in one reproducible Docker command.
 
 ## Quick Start (Docker Only — Zero Local Tooling)
 
@@ -43,6 +44,34 @@ make web-dev
 ```
 
 See [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) for the complete step-by-step recreation guide, PulseView SUMP bridge, Bus Pirate terminal, and MCP AI-agent setup.
+
+## Test Suites, Scripts & Make Targets
+
+Run the entire verification matrix with **`make all && make test`** (all targets execute reproducibly inside Docker):
+
+| Make Target | Underlying Script / Command | What It Verifies |
+| --- | --- | --- |
+| **`make test`** | All suites below in sequence | Full CI gate (firmware, SPICE, Rust, Web, ARM QEMU, RISC-V QEMU, HIL, streaming, EOL) |
+| **`make fw-test`** | `west build -b native_sim/native/64 tests` | 11 Zephyr `ztest` C++ unit tests under **ASan + UBSan** (drivers, NVS CRC, 5V mode, OTA/MSC, DAP, BIST, Bus Pirate) |
+| **`make spice-test`** | [hardware/sim/test_analog_circuits.py](hardware/sim/test_analog_circuits.py) | 5 `PySpice` + `ngspice 42` analog simulations (Scope AFE Bode/clamps, AWG LPF/50 Ω, DMM ±30V, PSU foldback/100 µF) |
+| **`make spice-plots`** | [hardware/sim/generate_plots.py](hardware/sim/generate_plots.py) | Regenerates high-res PNG simulation plots & `sim_summary.json` in [hardware/sim/plots/](hardware/sim/plots/) |
+| **`make rust-lint`** | `cargo clippy --workspace --all-targets -- -D warnings` | Zero-warning Rust static analysis across all 6 crates |
+| **`make rust-test`** | `cargo test` | Rust HDLC, Pigweed wire-vector, DSP/FFT/Bode, and `nb-app` Control RPC router unit tests |
+| **`make web-test`** | `npm test` (`vitest run`) | 11 TypeScript unit tests (HDLC, FFT, Morse decoder, WebUSB & AppRPC transports) |
+| **`make verify-e2e`** | [scripts/verify-e2e.sh](scripts/verify-e2e.sh) | 9-stage **ARM Cortex-M33 QEMU** E2E (RPC, RC physics, faults, SUMP, Bus Pirate, AI HTTP/MCP, Bode, teaching lab) |
+| **`make verify-riscv`** | [scripts/verify-riscv-qemu.sh](scripts/verify-riscv-qemu.sh) | 5-stage **RISC-V 32 QEMU (`qemu_riscv32`)** E2E (RPC, BIST, RC physics, 5V mode, FirmwareService OTA/MSC, DAP) |
+| **`make test-integration`** | [scripts/run-integration.sh](scripts/run-integration.sh) | 11 Python HIL tests ([tests/integration/test_instrument_hil.py](tests/integration/test_instrument_hil.py)), 2 live Rust streaming/mux concurrency tests, and EOL acceptance ([tests/eol_acceptance.py](tests/eol_acceptance.py)) |
+| **`make coverage`** | `lcov` + `vitest --coverage` | Firmware C++ (`gcov`/`lcov`) and Web TypeScript (V8) coverage reports |
+
+### Firmware Build & Hardware Bring-Up Targets
+
+| Make Target | Board / Artifact | Usage |
+| --- | --- | --- |
+| **`make fw-qemu`** | ARM `mps2/an521/cpu0` → `firmware/build-qemu/zephyr/zephyr.elf` | Run with `make sim-up` |
+| **`make fw-qemu-riscv`** | RISC-V `qemu_riscv32` → `firmware/build-qemu-riscv/zephyr/zephyr.elf` | Run with `make sim-up-riscv` |
+| **`make fw-frdm`** | NXP `frdm_mcxn947/mcxn947/cpu0` (`MCXN947` USB-HS + CMSIS-DAP) | Verify MCX N947 hardware build |
+| **`make fw-ch32h417`** | MuseLab `nanoch32h417` (`V3F` + `V5F` merged `firmware/build-ch32h417/nanoch32h417_dual.bin`) | Dual-core WCH CH32H417QEU6 (480 MHz) build |
+| **`make flash-ch32h417`** | [scripts/flash-ch32h417.sh](scripts/flash-ch32h417.sh) | Flash `nanoch32h417_dual.bin` via on-board WCH-LinkE OpenOCD (`1a86:8010`) |
 
 ## Documentation
 

@@ -52,11 +52,12 @@ class TransportWriter final : public pw::stream::NonSeekableWriter {
 #else
 
 const struct device* g_rpc_uart = nullptr;
+#if IS_ENABLED(CONFIG_UART_INTERRUPT_DRIVEN)
 RING_BUF_DECLARE(g_rpc_rx_rb, 4096);
 K_SEM_DEFINE(g_rpc_rx_sem, 0, 1);
 
 void RpcUartIsr(const struct device* dev, void* /*user_data*/) {
-  while (uart_irq_update(dev) && uart_irq_is_pending(dev)) {
+  while ((uart_irq_update(dev), uart_irq_is_pending(dev))) {
     if (uart_irq_rx_ready(dev)) {
       uint8_t buf[64];
       int n = uart_fifo_read(dev, buf, sizeof(buf));
@@ -67,6 +68,7 @@ void RpcUartIsr(const struct device* dev, void* /*user_data*/) {
     }
   }
 }
+#endif
 
 class TransportWriter final : public pw::stream::NonSeekableWriter {
  private:
@@ -143,10 +145,11 @@ void DispatchBytes(const uint8_t* chunk, size_t n) {
     }
   }
 
+#if IS_ENABLED(CONFIG_UART_INTERRUPT_DRIVEN)
   uart_irq_callback_user_data_set(g_rpc_uart, RpcUartIsr, nullptr);
   uart_irq_rx_enable(g_rpc_uart);
 
-  LOG_INF("Pigweed pw_rpc server online over UART (HDLC addr=%u, chan=%u, mtu=%u)",
+  LOG_INF("Pigweed pw_rpc server online over UART IRQ (HDLC addr=%u, chan=%u, mtu=%u)",
           static_cast<unsigned>(pw::hdlc::kDefaultRpcAddress),
           static_cast<unsigned>(kDefaultChannelId),
           static_cast<unsigned>(g_channel_output.MaximumTransmissionUnit()));
@@ -160,6 +163,22 @@ void DispatchBytes(const uint8_t* chunk, size_t n) {
     }
     DispatchBytes(chunk, n);
   }
+#else
+  LOG_INF("Pigweed pw_rpc server online over UART poll (HDLC addr=%u, chan=%u, mtu=%u)",
+          static_cast<unsigned>(pw::hdlc::kDefaultRpcAddress),
+          static_cast<unsigned>(kDefaultChannelId),
+          static_cast<unsigned>(g_channel_output.MaximumTransmissionUnit()));
+
+  while (true) {
+    unsigned char ch = 0;
+    if (uart_poll_in(g_rpc_uart, &ch) == 0) {
+      uint8_t b = static_cast<uint8_t>(ch);
+      DispatchBytes(&b, 1);
+    } else {
+      k_msleep(1);
+    }
+  }
+#endif
 #endif
 }
 

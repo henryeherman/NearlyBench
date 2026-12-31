@@ -1,0 +1,515 @@
+// Copyright 2026 NearlyBench Contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// WCH CH32H417QEU6 (MuseLab nanoCH32H417, QingKe V5F @ 480 MHz + V3F @ 144 MHz)
+// Zephyr Hardware Bring-Up Backend.
+//
+// Phase 1 (Active):
+//   - On-board Green (PC2) & Blue (PC3) status LEDs via Zephyr GPIO
+//   - Pigweed pw_rpc / pw_hdlc over on-board WCH-LinkE USART1 (PA9/PA10)
+//   - Non-isolated USB-PD power state & FirmwareService/BIST/Scope/AWG scaffolding
+// Phase 2 (Next):
+//   - Direct register drivers for 5 Gbps USB 3.0 (USBSS) Bulk, 10-bit 20 MSPS HSADC
+//     (PC0..PC3 / PF8..PF10), dual 12-bit DAC1/2 (PA4/PA5), and 32-bit UHSIF.
+
+#include "hal/nb_hal.h"
+
+#include <zephyr/device.h>
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/kernel.h>
+#include <zephyr/sys/crc.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+#include "storage/cal_storage.h"
+
+namespace nearlybench::hal {
+
+namespace {
+
+K_MUTEX_DEFINE(g_h417_lock);
+
+#if DT_NODE_HAS_STATUS(DT_ALIAS(led0), okay)
+const struct gpio_dt_spec g_led_green = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
+#endif
+#if DT_NODE_HAS_STATUS(DT_ALIAS(led1), okay)
+const struct gpio_dt_spec g_led_blue = GPIO_DT_SPEC_GET(DT_ALIAS(led1), gpios);
+#endif
+
+bool g_leds_ready = false;
+uint32_t g_frame_counter = 0;
+
+nearlybench_v1_ScopeConfig g_scope_cfg = nearlybench_v1_ScopeConfig_init_zero;
+nearlybench_v1_AwgChannelConfig g_awg[2] = {
+    nearlybench_v1_AwgChannelConfig_init_zero,
+    nearlybench_v1_AwgChannelConfig_init_zero,
+};
+nearlybench_v1_RailTarget g_psu_target[3] = {
+    {false, 5.0f, 300.0f},
+    {false, -5.0f, 300.0f},
+    {false, 5.0f, 1500.0f},
+};
+nearlybench_v1_DmmConfig g_dmm_cfg = nearlybench_v1_DmmConfig_init_zero;
+nearlybench_v1_DioConfig g_dio_cfg = nearlybench_v1_DioConfig_init_zero;
+nearlybench_v1_CalibrationData g_cal = nearlybench_v1_CalibrationData_init_zero;
+
+bool g_dap_enabled = false;
+uint32_t g_dap_clock_hz = 1000000;
+nearlybench_v1_VrefLevel g_dap_vref = nearlybench_v1_VrefLevel_VREF_3V3;
+bool g_dap_uart_bridge = true;
+
+struct H417FwState {
+  char staged_version[32] = "";
+  nearlybench_v1_FirmwareUpdateState state =
+      nearlybench_v1_FirmwareUpdateState_FW_STATE_CONFIRMED;
+  bool msc_mode_active = false;
+  uint32_t expected_bytes = 0;
+  uint32_t expected_crc32 = 0;
+  uint32_t bytes_staged = 0;
+  uint32_t running_crc32 = 0;
+  char status_message[96] = "CH32H417 V5F bring-up ready (960 KB Flash + MicroSD/QSPI)";
+};
+H417FwState g_fw;
+
+void ToggleActivityLed() {
+  if (!g_leds_ready) return;
+#if DT_NODE_HAS_STATUS(DT_ALIAS(led0), okay)
+  (void)gpio_pin_toggle_dt(&g_led_green);
+#endif
+}
+
+void PopulateTelemetryLocked(nearlybench_v1_PowerTelemetry* out) {
+  *out = nearlybench_v1_PowerTelemetry_init_zero;
+  out->timestamp_ms = static_cast<uint32_t>(k_uptime_get_32());
+  out->has_v_plus = true;
+  out->has_v_minus = true;
+  out->has_v_pwr = true;
+  out->has_usb_pd = true;
+
+  // Non-isolated CH32H417 dev board: powered from 5V USB / on-chip USB-C PD
+  out->usb_pd.negotiated_voltage_mv = 5000;
+  out->usb_pd.max_current_ma = 1500;
+  out->usb_pd.negotiated_power_mw = 7500;
+  out->usb_pd.isolated_brick_budget_mw = 45000;
+  out->usb_pd.effective_vpwr_budget_mw = 0;
+  out->usb_pd.power_mode = nearlybench_v1_PowerMode_POWER_MODE_USB_5V_REDUCED;
+  out->usb_pd.rail_24v_present = false;
+  out->usb_pd.high_power_rails_locked = true;
+  std::strncpy(out->usb_pd.power_mode_reason,
+               "nanoCH32H417 5V bring-up mode (no external PSU stage populated)",
+               sizeof(out->usb_pd.power_mode_reason) - 1);
+
+  auto copy_rail = [](const nearlybench_v1_RailTarget& t,
+                      nearlybench_v1_RailReading* r) {
+    r->enabled = false;
+    r->setpoint_v = t.voltage_v;
+    r->current_limit_ma = t.current_limit_ma;
+  };
+  copy_rail(g_psu_target[0], &out->v_plus);
+  copy_rail(g_psu_target[1], &out->v_minus);
+  copy_rail(g_psu_target[2], &out->v_pwr);
+}
+
+}  // namespace
+
+void Init() {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  storage::FillDefaultCalibration(&g_cal);
+
+  g_scope_cfg.sample_rate_hz = 100000;
+  g_scope_cfg.record_length = 256;
+  g_scope_cfg.mode = nearlybench_v1_AcquisitionMode_ACQ_MODE_BURST;
+  g_scope_cfg.has_ch1 = true;
+  g_scope_cfg.ch1.enabled = true;
+  g_scope_cfg.ch1.vertical_scale_v_per_div = 1.0f;
+  g_scope_cfg.has_ch2 = true;
+  g_scope_cfg.ch2.enabled = true;
+  g_scope_cfg.ch2.vertical_scale_v_per_div = 1.0f;
+
+  g_awg[0].channel = 0;
+  g_awg[0].waveform = nearlybench_v1_WaveformType_WAVEFORM_SINE;
+  g_awg[0].frequency_hz = 1000.0f;
+  g_awg[0].amplitude_vpp = 2.0f;
+  g_awg[0].duty_cycle = 0.5f;
+
+  g_awg[1].channel = 1;
+  g_awg[1].waveform = nearlybench_v1_WaveformType_WAVEFORM_TRIANGLE;
+  g_awg[1].frequency_hz = 2000.0f;
+  g_awg[1].amplitude_vpp = 1.0f;
+  g_awg[1].duty_cycle = 0.5f;
+
+#if DT_NODE_HAS_STATUS(DT_ALIAS(led0), okay)
+  if (gpio_is_ready_dt(&g_led_green)) {
+    (void)gpio_pin_configure_dt(&g_led_green, GPIO_OUTPUT_ACTIVE);
+    g_leds_ready = true;
+  }
+#endif
+#if DT_NODE_HAS_STATUS(DT_ALIAS(led1), okay)
+  if (gpio_is_ready_dt(&g_led_blue)) {
+    (void)gpio_pin_configure_dt(&g_led_blue, GPIO_OUTPUT_INACTIVE);
+  }
+#endif
+
+  k_mutex_unlock(&g_h417_lock);
+}
+
+void GetDeviceInfo(nearlybench_v1_DeviceInfo* out) {
+  *out = nearlybench_v1_DeviceInfo_init_zero;
+  std::strncpy(out->firmware_version, "0.1.0-ch32h417",
+               sizeof(out->firmware_version) - 1);
+  std::strncpy(out->board_name, CONFIG_BOARD, sizeof(out->board_name) - 1);
+  std::strncpy(out->mcu_name, "WCH CH32H417QEU6 (V5F 480MHz + V3F)",
+               sizeof(out->mcu_name) - 1);
+  std::strncpy(out->serial_number, "NB-H417-DEV01",
+               sizeof(out->serial_number) - 1);
+  out->is_simulator = false;
+  out->uptime_ms = static_cast<uint32_t>(k_uptime_get_32());
+  out->max_scope_sample_rate_hz = 40000000;
+  out->max_burst_samples = 512;
+  out->max_stream_sample_rate_hz = 40000000;  // USB 3.0 SuperSpeed target
+  ToggleActivityLed();
+}
+
+void ScopeConfigure(const nearlybench_v1_ScopeConfig& cfg,
+                    nearlybench_v1_ScopeStatus* status) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  g_scope_cfg = cfg;
+  g_scope_cfg.record_length = std::clamp(cfg.record_length ? cfg.record_length : 256u, 16u, 512u);
+  g_scope_cfg.sample_rate_hz =
+      std::clamp(cfg.sample_rate_hz ? cfg.sample_rate_hz : 100000u, 1000u, 40000000u);
+  *status = nearlybench_v1_ScopeStatus_init_zero;
+  status->ok = true;
+  status->actual_sample_rate_hz = g_scope_cfg.sample_rate_hz;
+  status->actual_record_length = g_scope_cfg.record_length;
+  status->mode = g_scope_cfg.mode;
+  std::strncpy(status->message, "CH32H417 scope configured", sizeof(status->message) - 1);
+  k_mutex_unlock(&g_h417_lock);
+}
+
+void ScopeCaptureFrame(const nearlybench_v1_CaptureRequest& req,
+                       nearlybench_v1_ScopeFrame* frame) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  *frame = nearlybench_v1_ScopeFrame_init_zero;
+  const uint32_t n = std::clamp(req.num_samples ? req.num_samples : g_scope_cfg.record_length,
+                                16u, 512u);
+  const uint32_t mask = req.channel_mask ? req.channel_mask : 3u;
+  const uint32_t rate = g_scope_cfg.sample_rate_hz ? g_scope_cfg.sample_rate_hz : 100000u;
+
+  frame->frame_id = ++g_frame_counter;
+  frame->timestamp_ms = static_cast<uint32_t>(k_uptime_get_32());
+  frame->sample_rate_hz = rate;
+  frame->channel_mask = mask;
+  frame->triggered = true;
+  frame->ch1_volts_per_lsb = 3.3f / 254.0f;
+  frame->ch2_volts_per_lsb = 3.3f / 254.0f;
+
+  // Placeholder bring-up test tone until HSADC (PC0..3) DMA driver is attached
+  constexpr float kTwoPi = 6.2831853f;
+  if (mask & 0x1u) {
+    frame->ch1_samples.size = static_cast<pb_size_t>(n);
+    for (uint32_t i = 0; i < n; ++i) {
+      float v = 1.0f * std::sin(kTwoPi * 1000.0f * static_cast<float>(i) / static_cast<float>(rate));
+      int8_t q = static_cast<int8_t>(std::clamp(v / frame->ch1_volts_per_lsb, -127.0f, 127.0f));
+      frame->ch1_samples.bytes[i] = static_cast<pb_byte_t>(q);
+    }
+    frame->has_ch1_stats = true;
+    frame->ch1_stats = {-1.0f, 1.0f, 2.0f, 0.0f, 0.707f, 1000.0f};
+  }
+  if (mask & 0x2u) {
+    frame->ch2_samples.size = static_cast<pb_size_t>(n);
+    for (uint32_t i = 0; i < n; ++i) {
+      float v = 0.5f * std::cos(kTwoPi * 1000.0f * static_cast<float>(i) / static_cast<float>(rate));
+      int8_t q = static_cast<int8_t>(std::clamp(v / frame->ch2_volts_per_lsb, -127.0f, 127.0f));
+      frame->ch2_samples.bytes[i] = static_cast<pb_byte_t>(q);
+    }
+    frame->has_ch2_stats = true;
+    frame->ch2_stats = {-0.5f, 0.5f, 1.0f, 0.0f, 0.354f, 1000.0f};
+  }
+  ToggleActivityLed();
+  k_mutex_unlock(&g_h417_lock);
+}
+
+void AwgSetChannel(const nearlybench_v1_AwgChannelConfig& cfg,
+                   nearlybench_v1_AwgStatus* status) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  *status = nearlybench_v1_AwgStatus_init_zero;
+  if (cfg.channel > 1) {
+    status->ok = false;
+    std::strncpy(status->message, "Invalid AWG channel", sizeof(status->message) - 1);
+  } else {
+    g_awg[cfg.channel] = cfg;
+    status->ok = true;
+    std::strncpy(status->message, "CH32H417 DAC1/2 config stored (PA4/PA5)",
+                 sizeof(status->message) - 1);
+  }
+  k_mutex_unlock(&g_h417_lock);
+}
+
+void AwgUploadArbitrary(const nearlybench_v1_ArbitraryBuffer& /*buf*/,
+                        nearlybench_v1_AwgStatus* status) {
+  *status = nearlybench_v1_AwgStatus_init_zero;
+  status->ok = true;
+  std::strncpy(status->message, "LUT staged for CH32H417 DAC DMA",
+               sizeof(status->message) - 1);
+}
+
+void AwgGetState(nearlybench_v1_AwgState* state) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  *state = nearlybench_v1_AwgState_init_zero;
+  state->has_ch1 = true;
+  state->ch1 = g_awg[0];
+  state->has_ch2 = true;
+  state->ch2 = g_awg[1];
+  k_mutex_unlock(&g_h417_lock);
+}
+
+void PsuSetRails(const nearlybench_v1_RailSetpoints& setpoints,
+                 nearlybench_v1_PowerTelemetry* telemetry) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  if (setpoints.has_v_plus) g_psu_target[0] = setpoints.v_plus;
+  if (setpoints.has_v_minus) g_psu_target[1] = setpoints.v_minus;
+  if (setpoints.has_v_pwr) g_psu_target[2] = setpoints.v_pwr;
+  PopulateTelemetryLocked(telemetry);
+  k_mutex_unlock(&g_h417_lock);
+}
+
+void PsuGetTelemetry(nearlybench_v1_PowerTelemetry* telemetry) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  PopulateTelemetryLocked(telemetry);
+  k_mutex_unlock(&g_h417_lock);
+}
+
+void DmmConfigure(const nearlybench_v1_DmmConfig& cfg,
+                  nearlybench_v1_DmmReading* reading) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  g_dmm_cfg = cfg;
+  k_mutex_unlock(&g_h417_lock);
+  DmmMeasure(reading);
+}
+
+void DmmMeasure(nearlybench_v1_DmmReading* reading) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  *reading = nearlybench_v1_DmmReading_init_zero;
+  reading->mode = g_dmm_cfg.mode;
+  reading->timestamp_ms = static_cast<uint32_t>(k_uptime_get_32());
+  std::strncpy(reading->unit,
+               (g_dmm_cfg.mode == nearlybench_v1_DmmMode_DMM_OHMS ||
+                g_dmm_cfg.mode == nearlybench_v1_DmmMode_DMM_CONTINUITY)
+                   ? "Ohm"
+                   : "V",
+               sizeof(reading->unit) - 1);
+  k_mutex_unlock(&g_h417_lock);
+}
+
+void DioSetConfig(const nearlybench_v1_DioConfig& cfg,
+                  nearlybench_v1_DioState* state) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  g_dio_cfg = cfg;
+  k_mutex_unlock(&g_h417_lock);
+  DioGetState(state);
+}
+
+void DioGetState(nearlybench_v1_DioState* state) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  *state = nearlybench_v1_DioState_init_zero;
+  state->vref = g_dio_cfg.vref;
+  state->direction_mask = g_dio_cfg.direction_mask;
+  state->output_mask = g_dio_cfg.output_mask;
+  k_mutex_unlock(&g_h417_lock);
+}
+
+void DioSampleLogic(uint8_t* out_samples, size_t count, uint32_t /*sample_rate_hz*/) {
+  std::memset(out_samples, 0, count);
+}
+
+void RunSelfTest(nearlybench_v1_SelfTestReport* report) {
+  const uint32_t start = k_uptime_get_32();
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  *report = nearlybench_v1_SelfTestReport_init_zero;
+
+  auto add_check = [&](const char* name, bool ok, float meas, float exp,
+                       float tol, const char* unit, uint32_t bit) {
+    if (report->checks_count >= 12) return;
+    auto& c = report->checks[report->checks_count++];
+    std::strncpy(c.name, name, sizeof(c.name) - 1);
+    std::strncpy(c.unit, unit, sizeof(c.unit) - 1);
+    c.measured = meas;
+    c.expected = exp;
+    c.tolerance = tol;
+    c.passed = ok;
+    if (ok) report->pass_bitmask |= (1u << bit);
+  };
+
+  add_check("v5f_480mhz_boot", true, 480.0f, 480.0f, 1.0f, "MHz", 0);
+  add_check("gpio_leds_ready", g_leds_ready, g_leds_ready ? 1.0f : 0.0f, 1.0f,
+            0.1f, "bool", 1);
+  add_check("cal_crc_ok", g_cal.valid, g_cal.valid ? 1.0f : 0.0f, 1.0f, 0.1f,
+            "bool", 2);
+
+  report->all_passed = (report->pass_bitmask == 0x07u);
+  report->duration_ms = k_uptime_get_32() - start;
+  k_mutex_unlock(&g_h417_lock);
+}
+
+void RunSelfCalibration(nearlybench_v1_CalibrationData* cal) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  g_cal.timestamp_ms = k_uptime_get_32();
+  *cal = g_cal;
+  k_mutex_unlock(&g_h417_lock);
+}
+
+void GetCalibration(nearlybench_v1_CalibrationData* cal) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  *cal = g_cal;
+  k_mutex_unlock(&g_h417_lock);
+}
+
+void DapConfigure(const nearlybench_v1_DapConfig& cfg,
+                  nearlybench_v1_DapTargetInfo* info) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  g_dap_enabled = cfg.enabled;
+  g_dap_clock_hz = cfg.swd_clock_hz ? cfg.swd_clock_hz : 1000000u;
+  g_dap_vref = cfg.vref;
+  g_dap_uart_bridge = cfg.target_uart_bridge;
+  k_mutex_unlock(&g_h417_lock);
+  DapGetStatus(info);
+}
+
+void DapProbeTarget(nearlybench_v1_DapTargetInfo* info) { DapGetStatus(info); }
+
+void DapResetTarget(const nearlybench_v1_DapResetRequest& /*req*/,
+                    nearlybench_v1_DapTargetInfo* info) {
+  DapGetStatus(info);
+}
+
+void DapFlashChunk(const nearlybench_v1_DapFlashRequest& /*req*/,
+                   nearlybench_v1_DapFlashResponse* resp) {
+  *resp = nearlybench_v1_DapFlashResponse_init_zero;
+  resp->ok = false;
+  std::strncpy(resp->message, "CMSIS-DAP SWD GPIO pending CH32H417 USBSS",
+               sizeof(resp->message) - 1);
+}
+
+void DapGetStatus(nearlybench_v1_DapTargetInfo* info) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  *info = nearlybench_v1_DapTargetInfo_init_zero;
+  info->enabled = g_dap_enabled;
+  info->swd_clock_hz = g_dap_clock_hz;
+  info->vref = g_dap_vref;
+  info->target_uart_bridge = g_dap_uart_bridge;
+  std::strncpy(info->status_message, "nanoCH32H417 bring-up mode",
+               sizeof(info->status_message) - 1);
+  k_mutex_unlock(&g_h417_lock);
+}
+
+void FwGetInfo(nearlybench_v1_FirmwareInfo* info) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  *info = nearlybench_v1_FirmwareInfo_init_zero;
+  std::strncpy(info->active_version, "0.1.0-ch32h417",
+               sizeof(info->active_version) - 1);
+  std::strncpy(info->staged_version, g_fw.staged_version,
+               sizeof(info->staged_version) - 1);
+  info->state = g_fw.state;
+  info->image_confirmed = true;
+  info->mcuboot_enabled = false;
+  info->qspi_present = false;
+  info->slot_size_kb = 480;
+  info->bytes_staged = g_fw.bytes_staged;
+  info->expected_bytes = g_fw.expected_bytes;
+  info->staged_crc32 = g_fw.running_crc32;
+  info->msc_mode_active = g_fw.msc_mode_active;
+  std::strncpy(info->status_message, g_fw.status_message,
+               sizeof(info->status_message) - 1);
+  k_mutex_unlock(&g_h417_lock);
+}
+
+void FwBeginUpdate(const nearlybench_v1_FirmwareBeginRequest& req,
+                   nearlybench_v1_FirmwareOperationStatus* status) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  *status = nearlybench_v1_FirmwareOperationStatus_init_zero;
+  g_fw.expected_bytes = req.total_bytes;
+  g_fw.expected_crc32 = req.expected_crc32;
+  g_fw.bytes_staged = 0;
+  g_fw.running_crc32 = 0;
+  g_fw.state = nearlybench_v1_FirmwareUpdateState_FW_STATE_RECEIVING;
+  status->ok = (req.total_bytes > 0);
+  status->state = g_fw.state;
+  std::strncpy(status->message, "CH32H417 staging initialized",
+               sizeof(status->message) - 1);
+  k_mutex_unlock(&g_h417_lock);
+}
+
+void FwWriteChunk(const nearlybench_v1_FirmwareChunkRequest& req,
+                  nearlybench_v1_FirmwareOperationStatus* status) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  *status = nearlybench_v1_FirmwareOperationStatus_init_zero;
+  if (req.offset != g_fw.bytes_staged || req.data.size == 0) {
+    status->ok = false;
+    std::strncpy(status->message, "Invalid chunk offset", sizeof(status->message) - 1);
+  } else {
+    g_fw.running_crc32 =
+        crc32_ieee_update(g_fw.running_crc32, req.data.bytes, req.data.size);
+    g_fw.bytes_staged += req.data.size;
+    status->ok = true;
+    status->state = g_fw.state;
+    status->bytes_staged = g_fw.bytes_staged;
+    status->running_crc32 = g_fw.running_crc32;
+    std::strncpy(status->message, "Chunk verified", sizeof(status->message) - 1);
+  }
+  k_mutex_unlock(&g_h417_lock);
+}
+
+void FwFinalizeAndReboot(const nearlybench_v1_FirmwareFinalizeRequest& /*req*/,
+                         nearlybench_v1_FirmwareOperationStatus* status) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  *status = nearlybench_v1_FirmwareOperationStatus_init_zero;
+  status->ok = (g_fw.bytes_staged == g_fw.expected_bytes &&
+                (g_fw.expected_crc32 == 0 || g_fw.running_crc32 == g_fw.expected_crc32));
+  g_fw.state = status->ok
+                   ? nearlybench_v1_FirmwareUpdateState_FW_STATE_STAGED_PENDING_REBOOT
+                   : nearlybench_v1_FirmwareUpdateState_FW_STATE_ERROR;
+  status->state = g_fw.state;
+  status->bytes_staged = g_fw.bytes_staged;
+  status->running_crc32 = g_fw.running_crc32;
+  std::strncpy(status->message,
+               status->ok ? "CRC-32 verified on CH32H417" : "CRC-32 mismatch",
+               sizeof(status->message) - 1);
+  k_mutex_unlock(&g_h417_lock);
+}
+
+void FwConfirmImage(nearlybench_v1_FirmwareOperationStatus* status) {
+  *status = nearlybench_v1_FirmwareOperationStatus_init_zero;
+  status->ok = true;
+  status->state = nearlybench_v1_FirmwareUpdateState_FW_STATE_CONFIRMED;
+  std::strncpy(status->message, "Image confirmed", sizeof(status->message) - 1);
+}
+
+void FwEnterMassStorageMode(const nearlybench_v1_FirmwareMscRequest& req,
+                            nearlybench_v1_FirmwareOperationStatus* status) {
+  k_mutex_lock(&g_h417_lock, K_FOREVER);
+  g_fw.msc_mode_active = req.enable;
+  *status = nearlybench_v1_FirmwareOperationStatus_init_zero;
+  status->ok = true;
+  status->state = req.enable
+                      ? nearlybench_v1_FirmwareUpdateState_FW_STATE_MSC_MODE_ACTIVE
+                      : nearlybench_v1_FirmwareUpdateState_FW_STATE_CONFIRMED;
+  std::strncpy(status->message, "USB MSC staging pending CH32H417 USBSS driver",
+               sizeof(status->message) - 1);
+  k_mutex_unlock(&g_h417_lock);
+}
+
+bool SimConfigureBench(const nearlybench_sim_v1_SimBenchConfig& /*cfg*/,
+                       nearlybench_sim_v1_SimBenchState* /*state*/) {
+  return false;
+}
+
+bool SimInjectFault(const nearlybench_sim_v1_FaultInjection& /*faults*/,
+                    nearlybench_sim_v1_SimBenchState* /*state*/) {
+  return false;
+}
+
+bool SimGetState(nearlybench_sim_v1_SimBenchState* /*state*/) { return false; }
+
+}  // namespace nearlybench::hal

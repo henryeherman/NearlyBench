@@ -37,7 +37,7 @@ K_SEM_DEFINE(g_sump_rx_sem, 0, 256);
 uint8_t g_capture_buf[kMaxSumpSamples];
 
 void SumpUartIsr(const struct device* dev, void* /*user_data*/) {
-  while (uart_irq_update(dev) && uart_irq_is_pending(dev)) {
+  while ((uart_irq_update(dev), uart_irq_is_pending(dev))) {
     if (uart_irq_rx_ready(dev)) {
       uint8_t buf[32];
       int n = uart_fifo_read(dev, buf, sizeof(buf));

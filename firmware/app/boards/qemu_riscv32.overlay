@@ -1,0 +1,18 @@
+/*
+ * Copyright 2026 NearlyBench Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * QEMU RISC-V 32 (`virt` machine) overlay:
+ *   uart0 -> Pigweed pw_rpc over pw_hdlc (TCP :4441 via nb-sim --arch riscv32)
+ */
+
+/ {
+	aliases {
+		nb-rpc-uart = &uart0;
+	};
+};
+
+&uart0 {
+	status = "okay";
+	current-speed = <115200>;
+};

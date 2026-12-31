@@ -478,7 +478,11 @@ void GetDeviceInfo(nearlybench_v1_DeviceInfo* out) {
   *out = nearlybench_v1_DeviceInfo_init_zero;
   std::strncpy(out->firmware_version, "0.1.0-sim", sizeof(out->firmware_version) - 1);
   std::strncpy(out->board_name, CONFIG_BOARD, sizeof(out->board_name) - 1);
+#if defined(CONFIG_RISCV)
+  std::strncpy(out->mcu_name, "RISC-V 32 (QEMU virt)", sizeof(out->mcu_name) - 1);
+#else
   std::strncpy(out->mcu_name, "Cortex-M33 (QEMU MPS2-AN521)", sizeof(out->mcu_name) - 1);
+#endif
   std::strncpy(out->serial_number, "NB-SIM-0001", sizeof(out->serial_number) - 1);
   out->is_simulator = true;
   out->uptime_ms = static_cast<uint32_t>(k_uptime_get_32());

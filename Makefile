@@ -5,7 +5,7 @@ IMAGE ?= nearlybench-dev:latest
 DOCKER_RUN := ./scripts/docker-run.sh
 ARGS ?= --help
 
-.PHONY: help setup docker-build west-init fw-qemu fw-frdm fw-native fw-test spice-test spice-plots rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up app mcp-app teach-demo nb mcp verify-e2e test-integration test coverage eol-check clean distclean all shell
+.PHONY: help setup docker-build west-init fw-qemu fw-qemu-riscv fw-frdm fw-ch32h417 flash-ch32h417 fw-native fw-test spice-test spice-plots rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up sim-up-riscv app mcp-app teach-demo nb mcp verify-e2e verify-riscv test-integration test coverage eol-check clean distclean all shell
 
 help:
 	@echo "NearlyBench Docker-backed build & simulation targets:"
@@ -13,7 +13,10 @@ help:
 	@echo "  make docker-build  - Build reproducible Docker image (Zephyr SDK, QEMU, Rust, protoc, GUI libs)"
 	@echo "  make west-init     - Initialize & update Zephyr + Pigweed west workspace"
 	@echo "  make fw-qemu       - Build Cortex-M33 firmware for QEMU (mps2/an521/cpu0)"
+	@echo "  make fw-qemu-riscv - Build RISC-V 32 firmware for QEMU (qemu_riscv32)"
 	@echo "  make fw-frdm       - Cross-compile firmware for NXP FRDM-MCXN947 (verify HW build)"
+	@echo "  make fw-ch32h417   - Cross-compile dual-core RISC-V firmware for MuseLab nanoCH32H417 (V3F + V5F merged .bin)"
+	@echo "  make flash-ch32h417 - Flash merged nanoch32h417_dual.bin via on-board WCH-LinkE OpenOCD"
 	@echo "  make fw-native     - Build firmware for Zephyr native_sim"
 	@echo "  make fw-test       - Build & run firmware Zephyr ztest unit tests on native_sim (ASan+UBSan)"
 	@echo "  make spice-test    - Run PySpice + ngspice analog circuit verification (AFE, AWG, DMM, PSU)"
@@ -32,9 +35,10 @@ help:
 	@echo "  make mcp-app       - Run MCP AI-Agent server co-piloting live nb-app (:8090, zero USB contention)"
 	@echo "  make nb ARGS='...' - Run NearlyBench CLI (supports both direct & 'nb app ...' live GUI control)"
 	@echo "  make mcp           - Run MCP stdio server directly against simulator (:4441)"
-	@echo "  make test          - Run ALL test suites (fw-test, spice-test, rust-lint, rust-test, web-test, verify-e2e, test-integration)"
+	@echo "  make test          - Run ALL test suites (fw-test, spice-test, rust-lint, rust-test, web-test, verify-e2e, verify-riscv, test-integration)"
 	@echo "  make coverage      - Generate Firmware (gcov/lcov) & Web (V8) coverage reports"
-	@echo "  make verify-e2e    - Run full automated 9-stage QEMU + RPC + SUMP + BP + AI + App RPC test"
+	@echo "  make verify-e2e    - Run full automated 9-stage ARM QEMU + RPC + SUMP + BP + AI + App RPC test"
+	@echo "  make verify-riscv  - Run automated 5-stage RISC-V 32 QEMU (qemu_riscv32) pw_rpc E2E test"
 	@echo "  make test-integration - Run Python Integration/HIL & EOL acceptance suite against live QEMU"
 	@echo "  make eol-check     - Run Qty-25 EOL manufacturing acceptance test against running nb-app (:8090)"
 	@echo "  make all           - Build QEMU fw, FRDM-MCXN947 fw, Rust workspace, and WebGL UI"
@@ -58,9 +62,23 @@ fw-qemu:
 	$(DOCKER_RUN) 'cd /workspace/firmware && \
 		west build -b mps2/an521/cpu0 -d build-qemu app -- -DCMAKE_EXPORT_COMPILE_COMMANDS=ON'
 
+fw-qemu-riscv:
+	$(DOCKER_RUN) 'cd /workspace/firmware && \
+		west build -b qemu_riscv32 -d build-qemu-riscv app'
+
 fw-frdm:
 	$(DOCKER_RUN) 'cd /workspace/firmware && \
 		west build -b frdm_mcxn947/mcxn947/cpu0 -d build-frdm app'
+
+fw-ch32h417:
+	$(DOCKER_RUN) 'cd /workspace/firmware && \
+		west build -b nanoch32h417/ch32h417/v3f -d build-ch32h417-v3f zephyr/samples/basic/minimal -- -DBOARD_ROOT=/workspace/firmware && \
+		west build -b nanoch32h417/ch32h417/v5f -d build-ch32h417-v5f app && \
+		mkdir -p build-ch32h417 && \
+		python3 -c "from pathlib import Path; w=Path(\"build-ch32h417-v3f/zephyr/zephyr.bin\").read_bytes(); a=Path(\"build-ch32h417-v5f/zephyr/zephyr.bin\").read_bytes(); m=bytearray([0xff])*0x10000; m[:len(w)]=w; Path(\"build-ch32h417/nanoch32h417_dual.bin\").write_bytes(m+a); print(f\"Merged nanoch32h417_dual.bin: V3F={len(w)}B + V5F={len(a)}B -> {len(m)+len(a)}B\")"'
+
+flash-ch32h417:
+	./scripts/flash-ch32h417.sh
 
 fw-native:
 	$(DOCKER_RUN) 'cd /workspace/firmware && \
@@ -110,6 +128,9 @@ APP_RPC_PORT ?= 8090
 sim-up:
 	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb-sim --elf /workspace/firmware/build-qemu/zephyr/zephyr.elf --base-port $(BASE_PORT) --http-bind 0.0.0.0:$(HTTP_PORT)'
 
+sim-up-riscv:
+	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb-sim --arch riscv32 --elf /workspace/firmware/build-qemu-riscv/zephyr/zephyr.elf --base-port $(BASE_PORT) --http-bind 0.0.0.0:$(HTTP_PORT)'
+
 app:
 	DOCKER_EXTRA_ARGS="--network host -e DISPLAY=$${DISPLAY:-:0} -v /tmp/.X11-unix:/tmp/.X11-unix" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb-app --rpc 127.0.0.1:$$(( $(BASE_PORT) + 1 )) --control-http 127.0.0.1:$(APP_RPC_PORT)'
 
@@ -128,10 +149,13 @@ mcp:
 verify-e2e:
 	$(DOCKER_RUN) './scripts/verify-e2e.sh'
 
+verify-riscv:
+	$(DOCKER_RUN) './scripts/verify-riscv-qemu.sh'
+
 test-integration:
 	$(DOCKER_RUN) './scripts/run-integration.sh'
 
-test: fw-test spice-test rust-lint rust-test web-test verify-e2e test-integration
+test: fw-test spice-test rust-lint rust-test web-test verify-e2e verify-riscv test-integration
 
 coverage: web-coverage
 	$(DOCKER_RUN) 'cd /workspace/firmware && \
@@ -144,7 +168,7 @@ coverage: web-coverage
 eol-check:
 	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) 'python3 /workspace/tests/eol_acceptance.py --url http://127.0.0.1:$(APP_RPC_PORT) --out-dir /workspace/build'
 
-all: fw-qemu fw-frdm rust-build web-build
+all: fw-qemu fw-qemu-riscv fw-frdm fw-ch32h417 rust-build web-build
 
 shell:
 	$(DOCKER_RUN) 'bash'

@@ -109,7 +109,7 @@ int MockI2cTransfer(const struct device* /*dev*/, struct i2c_msg* msgs,
   return -EIO;
 }
 
-const struct i2c_driver_api g_mock_i2c_api = {
+static DEVICE_API(i2c, g_mock_i2c_api) = {
     .configure = MockI2cConfigure,
     .transfer = MockI2cTransfer,
 };
@@ -152,7 +152,7 @@ int MockSpiRelease(const struct device* /*dev*/,
   return 0;
 }
 
-const struct spi_driver_api g_mock_spi_api = {
+static DEVICE_API(spi, g_mock_spi_api) = {
     .transceive = MockSpiTransceive,
     .release = MockSpiRelease,
 };

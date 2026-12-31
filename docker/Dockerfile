@@ -131,5 +131,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && /opt/venv/bin/pip install --no-cache-dir "numpy<2" PySpice \
     && chmod -R a+rX /opt/venv
 
+# RISC-V Zephyr SDK toolchain (for WCH CH32H417 QingKe V3F/V5F) + libusb for WCH-LinkE
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libusb-1.0-0-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && cd "/opt/zephyr-sdk-${ZEPHYR_SDK_VERSION}" \
+    && ./setup.sh -t riscv64-zephyr-elf -c \
+    && chmod -R a+rX "/opt/zephyr-sdk-${ZEPHYR_SDK_VERSION}"
+
+# RISC-V QEMU (qemu-system-riscv32) for running NearlyBench RISC-V firmware in simulation
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    qemu-system-misc \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /workspace
 CMD ["/bin/bash"]

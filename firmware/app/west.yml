@@ -3,7 +3,7 @@
 #
 # Narrow Zephyr + Pigweed west manifest for NearlyBench.
 # Pulls only the modules required for ARM Cortex-M33 QEMU (mps2/an521/cpu0),
-# native_sim, and NXP FRDM-MCXN947.
+# native_sim, NXP FRDM-MCXN947, and WCH CH32H417 (nanoCH32H417 RISC-V).
 
 manifest:
   self:
@@ -18,7 +18,8 @@ manifest:
   projects:
     - name: zephyr
       remote: zephyrproject-rtos
-      revision: v4.4.0
+      # Pinned Zephyr main commit including WCH CH32H417 dual-core AMP support
+      revision: 6ca1ee107bf289064886aa2d860a6130a0674969
       clone-depth: 1
       import:
         name-allowlist:
@@ -26,6 +27,7 @@ manifest:
           - cmsis_6
           - cmsis-dsp
           - hal_nxp
+          - hal_wch
           - nanopb
           - picolibc
 

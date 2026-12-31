@@ -1,0 +1,28 @@
+/*
+ * Copyright 2026 NearlyBench Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Pin control for MuseLab nanoCH32H417 v1.0 (CH32H417QEU6, QFN-128).
+ * Per schematic nanoCH32H417-v1.0.pdf:
+ *   - On-board WCH-LinkE virtual serial port:
+ *       PA9  (USART1_TX, AF7) -> SB4 -> WL_UART3_RX
+ *       PA10 (USART1_RX, AF7) -> SB3 -> WL_UART3_TX
+ */
+
+#include <zephyr/dt-bindings/pinctrl/ch32h41x-pinctrl.h>
+
+&pinctrl {
+	usart1_default: usart1_default {
+		group1 {
+			pinmux = <USART1_TX_PA9_AF7>;
+			output-high;
+			drive-push-pull;
+			slew-rate = "max-speed-180mhz";
+		};
+
+		group2 {
+			pinmux = <USART1_RX_PA10_AF7>;
+			bias-pull-up;
+		};
+	};
+};

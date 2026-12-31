@@ -1,0 +1,14 @@
+/*
+ * Copyright 2026 NearlyBench Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * MuseLab nanoCH32H417 Devicetree Overlay for NearlyBench V5F bring-up:
+ *   - Routes Pigweed pw_rpc / pw_hdlc over USART1 (PA9 TX / PA10 RX),
+ *     connected directly to the on-board WCH-LinkE USB-UART bridge.
+ */
+
+/ {
+	aliases {
+		nb-rpc-uart = &usart1;
+	};
+};

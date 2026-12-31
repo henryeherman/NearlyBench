@@ -22,6 +22,13 @@ config NEARLYBENCH_HAL_MCXN947
       Enables the MCX N947 hardware driver backend (FlexIO0/SmartDMA AD9288,
       DAC0/2, LPI2C HUSB238/INA219, LPSPI1 MCP4251, LPADC0 DMM, NVS).
 
+config NEARLYBENCH_HAL_CH32H417
+    bool "WCH CH32H417 Dual-Core RISC-V Backend (MuseLab nanoCH32H417)"
+    help
+      Enables the WCH CH32H417QEU6 (QingKe V5F 480 MHz + V3F 144 MHz)
+      hardware bring-up backend with GPIO LED status, WCH-LinkE USART1
+      pw_rpc transport, and hooks for HSADC/DAC/USBSS (USB 3.0).
+
 endchoice
 
 config NEARLYBENCH_USB_COMPOSITE

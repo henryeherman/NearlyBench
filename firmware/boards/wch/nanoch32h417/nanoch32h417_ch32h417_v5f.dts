@@ -1,0 +1,93 @@
+/*
+ * Copyright 2026 NearlyBench Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * MuseLab nanoCH32H417 v1.0 (WCH CH32H417QEU6, QFN-128) — V5F application core.
+ * Verified against schematic nanoCH32H417-v1.0.pdf:
+ *   - HSE Crystal (X2): 25 MHz -> V5F @ 480 MHz, HCLK @ 120 MHz
+ *   - Console UART (on-board WCH-LinkE USB-UART): USART1 PA9 (TX) / PA10 (RX), AF7
+ *   - User LEDs: D2 Green on PC2 (active low), D1 Blue on PC3 (active low)
+ */
+
+/dts-v1/;
+
+#include <wch/ch32h417/ch32h417_v5f.dtsi>
+#include "nanoch32h417-pinctrl.dtsi"
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	compatible = "muselab,nanoch32h417", "wch,ch32h417";
+	model = "MuseLab nanoCH32H417";
+
+	chosen {
+		zephyr,sram = &sram0;
+		zephyr,flash = &flash0;
+		zephyr,console = &usart1;
+		zephyr,shell-uart = &usart1;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+		status = "okay";
+
+		led_green: led0 {
+			gpios = <&gpioc 2 GPIO_ACTIVE_LOW>;
+			label = "Green LED D2 (PC2)";
+		};
+
+		led_blue: led1 {
+			gpios = <&gpioc 3 GPIO_ACTIVE_LOW>;
+			label = "Blue LED D1 (PC3)";
+		};
+	};
+
+	aliases {
+		led0 = &led_green;
+		led1 = &led_blue;
+	};
+};
+
+&gpioa {
+	status = "okay";
+};
+
+&gpiob {
+	status = "okay";
+};
+
+&gpioc {
+	status = "okay";
+};
+
+&gpiod {
+	status = "okay";
+};
+
+&gpioe {
+	status = "okay";
+};
+
+&gpiof {
+	status = "okay";
+};
+
+&clk_hse {
+	clock-frequency = <DT_FREQ_M(25)>;
+	status = "okay";
+};
+
+&pll {
+	clocks = <&clk_hse>;
+	status = "okay";
+};
+
+&rcc {
+	clocks = <&pll>;
+};
+
+&usart1 {
+	current-speed = <115200>;
+	pinctrl-0 = <&usart1_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};

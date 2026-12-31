@@ -8,6 +8,7 @@
 #include <zephyr/kernel.h>
 
 #include <algorithm>
+#include <cstring>
 
 #include "bus_pirate/bp_cli.h"
 #include "hal/nb_hal.h"
@@ -144,7 +145,14 @@ class BusPirateServiceImpl final
   pw::Status ExecuteCommand(const nearlybench_v1_BusPirateCommand& req,
                             nearlybench_v1_BusPirateResponse& resp) {
     resp = nearlybench_v1_BusPirateResponse_init_zero;
+#if IS_ENABLED(CONFIG_NEARLYBENCH_ENABLE_BUS_PIRATE)
     resp.ok = bus_pirate::ExecuteLine(req.command, resp.output, sizeof(resp.output));
+#else
+    (void)req;
+    resp.ok = false;
+    std::strncpy(resp.output, "Bus Pirate CLI disabled on this build",
+                 sizeof(resp.output) - 1);
+#endif
     return pw::OkStatus();
   }
 

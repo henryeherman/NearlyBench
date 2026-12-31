@@ -262,12 +262,12 @@ static int webusb_init_cb(struct usbd_class_data *const c_data)
 	return 0;
 }
 
-static void *webusb_get_desc_cb(struct usbd_class_data *const c_data,
-				const enum usbd_speed speed)
+static const void *webusb_get_desc_cb(struct usbd_class_data *const c_data,
+				      const enum usbd_speed speed)
 {
 	struct nb_webusb_priv *priv = usbd_class_get_private(c_data);
 
-	return (speed == USBD_SPEED_HS) ? (void *)priv->hs_desc : (void *)priv->fs_desc;
+	return (speed == USBD_SPEED_HS) ? (const void *)priv->hs_desc : (const void *)priv->fs_desc;
 }
 
 static struct usbd_class_api nb_webusb_api = {
@@ -321,19 +321,21 @@ static const uint8_t nb_webusb_url[] = {
 	'n', 'e', 'a', 'r', 'l', 'y', 'b', 'e', 'n', 'c', 'h', '.', 'o', 'r', 'g',
 };
 
-static int nb_webusb_vreq_cb(const struct usbd_context *const ctx,
-			     const struct usb_setup_packet *const setup,
-			     struct net_buf *const buf)
+static struct net_buf *nb_webusb_vreq_cb(const struct usbd_context *const ctx,
+					 const struct usb_setup_packet *const setup)
 {
-	ARG_UNUSED(ctx);
-
 	if (setup->wIndex == WEBUSB_REQ_GET_URL &&
 	    USB_GET_DESCRIPTOR_INDEX(setup->wValue) == NB_WEBUSB_LANDING_PAGE) {
-		net_buf_add_mem(buf, nb_webusb_url,
-				MIN(net_buf_tailroom(buf), sizeof(nb_webusb_url)));
-		return 0;
+		uint16_t len = MIN(setup->wLength, sizeof(nb_webusb_url));
+		struct net_buf *buf = usbd_ep_ctrl_data_in_alloc(ctx, len);
+
+		if (buf == NULL) {
+			return NULL;
+		}
+		net_buf_add_mem(buf, nb_webusb_url, len);
+		return buf;
 	}
-	return -ENOTSUP;
+	return NULL;
 }
 
 USBD_DESC_BOS_VREQ_DEFINE(nb_desc_webusb, sizeof(nb_bos_webusb), &nb_bos_webusb,
@@ -403,19 +405,21 @@ static const struct nb_bos_msosv2_desc nb_bos_msosv2 = {
 	},
 };
 
-static int nb_msosv2_vreq_cb(const struct usbd_context *const ctx,
-			     const struct usb_setup_packet *const setup,
-			     struct net_buf *const buf)
+static struct net_buf *nb_msosv2_vreq_cb(const struct usbd_context *const ctx,
+					 const struct usb_setup_packet *const setup)
 {
-	ARG_UNUSED(ctx);
-
 	if (setup->bRequest == NB_MSOS2_VENDOR_CODE &&
 	    setup->wIndex == MS_OS_20_DESCRIPTOR_INDEX) {
-		net_buf_add_mem(buf, &nb_msosv2_desc,
-				MIN(net_buf_tailroom(buf), sizeof(nb_msosv2_desc)));
-		return 0;
+		uint16_t len = MIN(setup->wLength, sizeof(nb_msosv2_desc));
+		struct net_buf *buf = usbd_ep_ctrl_data_in_alloc(ctx, len);
+
+		if (buf == NULL) {
+			return NULL;
+		}
+		net_buf_add_mem(buf, &nb_msosv2_desc, len);
+		return buf;
 	}
-	return -ENOTSUP;
+	return NULL;
 }
 
 USBD_DESC_BOS_VREQ_DEFINE(nb_desc_msosv2, sizeof(nb_bos_msosv2), &nb_bos_msosv2,

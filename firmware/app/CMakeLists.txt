@@ -12,6 +12,9 @@ endif()
 set(dir_pw_third_party_nanopb "${CMAKE_CURRENT_SOURCE_DIR}/../modules/lib/nanopb" CACHE PATH "" FORCE)
 set(pw_protobuf_compiler_PYTHON_OUT_DIR "${CMAKE_BINARY_DIR}/pw_python_protos" CACHE PATH "" FORCE)
 
+# Discover out-of-tree boards (e.g. MuseLab nanoCH32H417 in firmware/boards/wch/)
+list(APPEND BOARD_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
+
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(nearlybench_firmware LANGUAGES C CXX)
 
@@ -53,6 +56,10 @@ elseif(CONFIG_NEARLYBENCH_HAL_MCXN947)
     src/hal/drivers/husb238_pd.cpp
     src/hal/drivers/ina219_mon.cpp
     src/hal/drivers/mcp4251_psu.cpp
+  )
+elseif(CONFIG_NEARLYBENCH_HAL_CH32H417)
+  target_sources(app PRIVATE
+    src/hal/nb_hal_ch32h417.cpp
   )
 endif()
 

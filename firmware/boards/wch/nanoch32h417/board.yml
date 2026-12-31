@@ -1,0 +1,6 @@
+board:
+  name: nanoch32h417
+  full_name: MuseLab nanoCH32H417
+  vendor: wch
+  socs:
+    - name: ch32h417

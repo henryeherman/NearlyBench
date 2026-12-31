@@ -1,0 +1,9 @@
+identifier: nanoch32h417/ch32h417/v3f
+name: MuseLab nanoCH32H417 (V3F boot core)
+type: mcu
+arch: riscv
+toolchain:
+  - zephyr
+ram: 64
+flash: 64
+supported: []

@@ -27,9 +27,13 @@ use tokio::sync::Mutex;
 use tracing::{info, warn};
 
 #[derive(Parser)]
-#[command(name = "nb-sim", about = "NearlyBench QEMU Cortex-M33 Simulator Runner & Bridge")]
+#[command(name = "nb-sim", about = "NearlyBench QEMU (ARM Cortex-M33 / RISC-V 32) Simulator Runner & Bridge")]
 struct Args {
-    /// Path to Zephyr mps2/an521/cpu0 zephyr.elf binary
+    /// Target QEMU architecture: "arm" (mps2-an521) or "riscv32" (virt)
+    #[arg(long, default_value = "arm")]
+    arch: String,
+
+    /// Path to Zephyr zephyr.elf binary
     #[arg(long, default_value = "/workspace/firmware/build-qemu/zephyr/zephyr.elf")]
     elf: PathBuf,
 
@@ -131,25 +135,46 @@ async fn main() -> Result<()> {
     let p_bp = args.base_port + 3;
     let p_rpc_qemu = args.base_port + 100; // Internal QEMU UART1 socket behind mux
 
-    info!(
-        "Launching QEMU mps2-an521 (Cortex-M33): console=:{p_console} rpc_mux=:{p_rpc_mux} sump=:{p_sump} bus_pirate=:{p_bp}"
-    );
-
-    let mut child = Command::new("qemu-system-arm")
-        .arg("-M").arg("mps2-an521")
-        .arg("-cpu").arg("cortex-m33")
-        .arg("-nographic")
-        .arg("-kernel").arg(&args.elf)
-        .arg("-serial").arg(format!("tcp:0.0.0.0:{p_console},server=on,wait=off"))
-        .arg("-serial").arg(format!("tcp:127.0.0.1:{p_rpc_qemu},server=on,wait=off"))
-        .arg("-serial").arg(format!("tcp:0.0.0.0:{p_sump},server=on,wait=off"))
-        .arg("-serial").arg(format!("tcp:0.0.0.0:{p_bp},server=on,wait=off"))
-        .stdin(Stdio::null())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .kill_on_drop(true)
-        .spawn()
-        .context("failed to spawn qemu-system-arm")?;
+    let mut child = if args.arch == "riscv32" {
+        info!(
+            "Launching QEMU virt (RISC-V 32): rpc_mux=:{p_rpc_mux} (uart0=:{p_rpc_qemu})"
+        );
+        Command::new("qemu-system-riscv32")
+            .arg("-machine").arg("virt")
+            .arg("-bios").arg("none")
+            .arg("-m").arg("256")
+            .arg("-cpu").arg("rv32")
+            .arg("-nographic")
+            .arg("-monitor").arg("none")
+            .arg("-net").arg("none")
+            .arg("-kernel").arg(&args.elf)
+            .arg("-serial").arg(format!("tcp:127.0.0.1:{p_rpc_qemu},server=on,wait=off"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit())
+            .kill_on_drop(true)
+            .spawn()
+            .context("failed to spawn qemu-system-riscv32")?
+    } else {
+        info!(
+            "Launching QEMU mps2-an521 (Cortex-M33): console=:{p_console} rpc_mux=:{p_rpc_mux} sump=:{p_sump} bus_pirate=:{p_bp}"
+        );
+        Command::new("qemu-system-arm")
+            .arg("-M").arg("mps2-an521")
+            .arg("-cpu").arg("cortex-m33")
+            .arg("-nographic")
+            .arg("-kernel").arg(&args.elf)
+            .arg("-serial").arg(format!("tcp:0.0.0.0:{p_console},server=on,wait=off"))
+            .arg("-serial").arg(format!("tcp:127.0.0.1:{p_rpc_qemu},server=on,wait=off"))
+            .arg("-serial").arg(format!("tcp:0.0.0.0:{p_sump},server=on,wait=off"))
+            .arg("-serial").arg(format!("tcp:0.0.0.0:{p_bp},server=on,wait=off"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit())
+            .kill_on_drop(true)
+            .spawn()
+            .context("failed to spawn qemu-system-arm")?
+    };
 
     // Connect single upstream TCP socket to QEMU UART1
     let qemu_rpc_addr = format!("127.0.0.1:{p_rpc_qemu}");
