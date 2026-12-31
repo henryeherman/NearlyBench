@@ -1,0 +1,20 @@
+/*
+ * Copyright 2026 NearlyBench Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Enables UART4 (`nb-virtbus-uart`) on QEMU ARM MPS2 AN521 as the dedicated
+ * binary virtual hardware bus bridge to Rust `nearlybench-plantsim`.
+ */
+
+/ {
+	aliases {
+		nb-virtbus-uart = &uart4;
+	};
+};
+
+&uart4 {
+	status = "okay";
+	current-speed = <115200>;
+	/delete-property/ pinctrl-0;
+	/delete-property/ pinctrl-names;
+};

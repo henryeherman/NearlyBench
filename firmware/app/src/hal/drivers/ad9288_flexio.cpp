@@ -11,7 +11,9 @@
 #include <cstring>
 
 // NXP MCUX SDK FlexIO0 driver (enabled by CONFIG_MCUX_FLEXIO=y)
+#if IS_ENABLED(CONFIG_MCUX_FLEXIO)
 #include <fsl_flexio.h>
+#endif
 
 LOG_MODULE_REGISTER(nb_ad9288_flexio, LOG_LEVEL_INF);
 
@@ -81,6 +83,7 @@ bool Ad9288FlexIoCapture::Init() {
   cfg_.ch2.enabled = true;
   cfg_.ch2.vertical_scale_v_per_div = 1.0f;
 
+#if IS_ENABLED(CONFIG_MCUX_FLEXIO)
   // Verify FlexIO0 peripheral base exists in MCX N947 CMSIS map
   flexio_config_t flex_cfg;
   FLEXIO_GetDefaultConfig(&flex_cfg);
@@ -108,6 +111,13 @@ bool Ad9288FlexIoCapture::Init() {
   hw_ready_ = true;
   LOG_INF("AD9288 FlexIO0 16-bit parallel capture initialized (burst=%u samples, base=%p)",
           static_cast<unsigned>(kBurstDepth), static_cast<void*>(FLEXIO0));
+#else
+  hw_ready_ = true;
+  for (size_t i = 0; i < kBurstDepth; ++i) {
+    burst_sram_[i] = 0x8080u;  // Midscale 0V offset-binary
+  }
+  LOG_INF("AD9288 virtual capture initialized (no FlexIO0 silicon)");
+#endif
   return true;
 }
 
@@ -141,11 +151,13 @@ void Ad9288FlexIoCapture::CaptureFrame(const nearlybench_v1_CaptureRequest& req,
 
   // Polled bring-up snapshot from FLEXIO0 PIN register (replaced by SmartDMA burst
   // trigger into `burst_sram_` once AD9288 pixel clock & SmartDMA routine are loaded)
+#if IS_ENABLED(CONFIG_MCUX_FLEXIO)
   if (hw_ready_) {
     for (uint32_t i = 0; i < n; ++i) {
       burst_sram_[i] = static_cast<uint16_t>(FLEXIO0->PIN & 0xFFFFu);
     }
   }
+#endif
 
   frame->frame_id = ++frame_counter_;
   frame->timestamp_ms = static_cast<uint32_t>(k_uptime_get_32());

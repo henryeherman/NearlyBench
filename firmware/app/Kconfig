@@ -29,6 +29,13 @@ config NEARLYBENCH_HAL_CH32H417
       hardware bring-up backend with GPIO LED status, WCH-LinkE USART1
       pw_rpc transport, and hooks for HSADC/DAC/USBSS (USB 3.0).
 
+config NEARLYBENCH_HAL_VIRTBUS
+    bool "Real Hardware Drivers over Zephyr Virtual Bus Bridge (QEMU -> Rust PlantSim)"
+    help
+      Runs the production I2C/SPI/ADC/DAC firmware drivers (HUSB238, INA219,
+      MCP4251, DMM ADC, AWG DAC) inside QEMU with bus transactions forwarded
+      over a dedicated UART to the external Rust nearlybench-plantsim simulator.
+
 endchoice
 
 config NEARLYBENCH_USB_COMPOSITE

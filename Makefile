@@ -5,14 +5,15 @@ IMAGE ?= nearlybench-dev:latest
 DOCKER_RUN := ./scripts/docker-run.sh
 ARGS ?= --help
 
-.PHONY: help setup docker-build west-init fw-qemu fw-qemu-riscv fw-frdm fw-ch32h417 flash-ch32h417 fw-native fw-test spice-test spice-plots rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up sim-up-riscv app mcp-app teach-demo nb mcp verify-e2e verify-riscv test-integration test coverage eol-check clean distclean all shell
+.PHONY: help setup docker-build west-init fw-qemu fw-qemu-virtbus fw-qemu-riscv fw-frdm fw-ch32h417 flash-ch32h417 fw-native fw-test spice-test spice-plots rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up sim-up-virtbus sim-up-riscv app mcp-app teach-demo nb mcp verify-e2e verify-virtbus verify-riscv test-integration test coverage eol-check clean distclean all shell
 
 help:
 	@echo "NearlyBench Docker-backed build & simulation targets:"
 	@echo "  make setup         - Full one-command bootstrap: docker-build + west-init + all + test"
 	@echo "  make docker-build  - Build reproducible Docker image (Zephyr SDK, QEMU, Rust, protoc, GUI libs)"
 	@echo "  make west-init     - Initialize & update Zephyr + Pigweed west workspace"
-	@echo "  make fw-qemu       - Build Cortex-M33 firmware for QEMU (mps2/an521/cpu0)"
+	@echo "  make fw-qemu       - Build Cortex-M33 firmware for QEMU (mps2/an521/cpu0, built-in plant)"
+	@echo "  make fw-qemu-virtbus - Build Cortex-M33 QEMU firmware running REAL I2C/SPI/ADC/DAC drivers over Rust PlantSim bridge"
 	@echo "  make fw-qemu-riscv - Build RISC-V 32 firmware for QEMU (qemu_riscv32)"
 	@echo "  make fw-frdm       - Cross-compile firmware for NXP FRDM-MCXN947 (verify HW build)"
 	@echo "  make fw-ch32h417   - Cross-compile dual-core RISC-V firmware for MuseLab nanoCH32H417 (V3F + V5F merged .bin)"
@@ -35,9 +36,10 @@ help:
 	@echo "  make mcp-app       - Run MCP AI-Agent server co-piloting live nb-app (:8090, zero USB contention)"
 	@echo "  make nb ARGS='...' - Run NearlyBench CLI (supports both direct & 'nb app ...' live GUI control)"
 	@echo "  make mcp           - Run MCP stdio server directly against simulator (:4441)"
-	@echo "  make test          - Run ALL test suites (fw-test, spice-test, rust-lint, rust-test, web-test, verify-e2e, verify-riscv, test-integration)"
+	@echo "  make test          - Run ALL test suites (fw-test, spice-test, rust-lint, rust-test, web-test, verify-e2e, verify-virtbus, verify-riscv, test-integration)"
 	@echo "  make coverage      - Generate Firmware (gcov/lcov) & Web (V8) coverage reports"
 	@echo "  make verify-e2e    - Run full automated 9-stage ARM QEMU + RPC + SUMP + BP + AI + App RPC test"
+	@echo "  make verify-virtbus - Run closed-loop Option A test (real C++ I2C/SPI/ADC/DAC drivers in QEMU -> Rust PlantSim)"
 	@echo "  make verify-riscv  - Run automated 5-stage RISC-V 32 QEMU (qemu_riscv32) pw_rpc E2E test"
 	@echo "  make test-integration - Run Python Integration/HIL & EOL acceptance suite against live QEMU"
 	@echo "  make eol-check     - Run Qty-25 EOL manufacturing acceptance test against running nb-app (:8090)"
@@ -61,6 +63,12 @@ west-init:
 fw-qemu:
 	$(DOCKER_RUN) 'cd /workspace/firmware && \
 		west build -b mps2/an521/cpu0 -d build-qemu app -- -DCMAKE_EXPORT_COMPILE_COMMANDS=ON'
+
+fw-qemu-virtbus:
+	$(DOCKER_RUN) 'cd /workspace/firmware && \
+		west build -b mps2/an521/cpu0 -d build-qemu-virtbus app -- \
+		-DEXTRA_CONF_FILE=boards/mps2_an521_virtbus.conf \
+		-DDTC_OVERLAY_FILE="boards/mps2_an521_cpu0.overlay;boards/mps2_an521_virtbus.overlay"'
 
 fw-qemu-riscv:
 	$(DOCKER_RUN) 'cd /workspace/firmware && \
@@ -128,6 +136,9 @@ APP_RPC_PORT ?= 8090
 sim-up:
 	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb-sim --elf /workspace/firmware/build-qemu/zephyr/zephyr.elf --base-port $(BASE_PORT) --http-bind 0.0.0.0:$(HTTP_PORT)'
 
+sim-up-virtbus:
+	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb-sim --virtbus --elf /workspace/firmware/build-qemu-virtbus/zephyr/zephyr.elf --base-port $(BASE_PORT) --http-bind 0.0.0.0:$(HTTP_PORT)'
+
 sim-up-riscv:
 	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb-sim --arch riscv32 --elf /workspace/firmware/build-qemu-riscv/zephyr/zephyr.elf --base-port $(BASE_PORT) --http-bind 0.0.0.0:$(HTTP_PORT)'
 
@@ -149,13 +160,16 @@ mcp:
 verify-e2e:
 	$(DOCKER_RUN) './scripts/verify-e2e.sh'
 
+verify-virtbus:
+	$(DOCKER_RUN) './scripts/verify-virtbus.sh'
+
 verify-riscv:
 	$(DOCKER_RUN) './scripts/verify-riscv-qemu.sh'
 
 test-integration:
 	$(DOCKER_RUN) './scripts/run-integration.sh'
 
-test: fw-test spice-test rust-lint rust-test web-test verify-e2e verify-riscv test-integration
+test: fw-test spice-test rust-lint rust-test web-test verify-e2e verify-virtbus verify-riscv test-integration
 
 coverage: web-coverage
 	$(DOCKER_RUN) 'cd /workspace/firmware && \
@@ -168,7 +182,7 @@ coverage: web-coverage
 eol-check:
 	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) 'python3 /workspace/tests/eol_acceptance.py --url http://127.0.0.1:$(APP_RPC_PORT) --out-dir /workspace/build'
 
-all: fw-qemu fw-qemu-riscv fw-frdm fw-ch32h417 rust-build web-build
+all: fw-qemu fw-qemu-virtbus fw-qemu-riscv fw-frdm fw-ch32h417 rust-build web-build
 
 shell:
 	$(DOCKER_RUN) 'bash'

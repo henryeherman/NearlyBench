@@ -14,12 +14,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
+use axum::extract::State;
+use axum::routing::{get, post};
+use axum::{Json, Router};
 use clap::Parser;
 use nearlybench_agent::http_api;
 use nearlybench_core::NearlyBenchClient;
+use nearlybench_plantsim::{serve_qemu_virtbus, PlantFaults, VirtualHardwarePlant};
 use nearlybench_proto::hdlc::{encode_ui_frame, HdlcDecoder, DEFAULT_RPC_ADDRESS};
 use nearlybench_proto::pw_rpc_internal::{Packet, PacketType};
 use prost::Message;
+use serde::Deserialize;
+use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::Command;
@@ -44,6 +50,101 @@ struct Args {
     /// HTTP API bind address (set empty "" to disable HTTP API)
     #[arg(long, default_value = "127.0.0.1:8080")]
     http_bind: String,
+
+    /// Attach Rust VirtualHardwarePlant (I2C/SPI/ADC/DAC) bridge on QEMU UART4
+    #[arg(long)]
+    virtbus: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct PlantConfigReq {
+    charger_wattage_w: Option<u32>,
+    dmm_external_v: Option<f32>,
+    load_vplus_ohms: Option<f32>,
+    load_vminus_ohms: Option<f32>,
+    load_vpwr_ohms: Option<f32>,
+    vpwr_setpoint_v: Option<f32>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PlantFaultReq {
+    short_vplus: Option<bool>,
+    short_vminus: Option<bool>,
+    short_vpwr: Option<bool>,
+    husb238_nack: Option<bool>,
+    ina_vplus_nack: Option<bool>,
+    dmm_overvoltage: Option<bool>,
+}
+
+fn build_plant_router(plant: Arc<Mutex<VirtualHardwarePlant>>) -> Router {
+    Router::new()
+        .route(
+            "/api/v1/plant/state",
+            get(|State(p): State<Arc<Mutex<VirtualHardwarePlant>>>| async move {
+                let snap = p.lock().await.snapshot();
+                Json(serde_json::to_value(snap).unwrap_or_else(|_| json!({})))
+            }),
+        )
+        .route(
+            "/api/v1/plant/config",
+            post(
+                |State(p): State<Arc<Mutex<VirtualHardwarePlant>>>,
+                 Json(req): Json<PlantConfigReq>| async move {
+                    let mut guard = p.lock().await;
+                    if let Some(w) = req.charger_wattage_w {
+                        guard.set_charger_wattage(w);
+                    }
+                    if let Some(v) = req.dmm_external_v {
+                        guard.dmm_external_v = v;
+                    }
+                    if let Some(r) = req.load_vplus_ohms {
+                        guard.load_vplus_ohms = r;
+                    }
+                    if let Some(r) = req.load_vminus_ohms {
+                        guard.load_vminus_ohms = r;
+                    }
+                    if let Some(r) = req.load_vpwr_ohms {
+                        guard.load_vpwr_ohms = r;
+                    }
+                    if let Some(v) = req.vpwr_setpoint_v {
+                        guard.vpwr_setpoint_v = v;
+                    }
+                    guard.recompute_physics();
+                    Json(serde_json::to_value(guard.snapshot()).unwrap_or_else(|_| json!({})))
+                },
+            ),
+        )
+        .route(
+            "/api/v1/plant/fault",
+            post(
+                |State(p): State<Arc<Mutex<VirtualHardwarePlant>>>,
+                 Json(req): Json<PlantFaultReq>| async move {
+                    let mut guard = p.lock().await;
+                    let mut f: PlantFaults = guard.faults.clone();
+                    if let Some(v) = req.short_vplus {
+                        f.short_vplus = v;
+                    }
+                    if let Some(v) = req.short_vminus {
+                        f.short_vminus = v;
+                    }
+                    if let Some(v) = req.short_vpwr {
+                        f.short_vpwr = v;
+                    }
+                    if let Some(v) = req.husb238_nack {
+                        f.husb238_nack = v;
+                    }
+                    if let Some(v) = req.ina_vplus_nack {
+                        f.ina_vplus_nack = v;
+                    }
+                    if let Some(v) = req.dmm_overvoltage {
+                        f.dmm_overvoltage = v;
+                    }
+                    guard.set_faults(f);
+                    Json(serde_json::to_value(guard.snapshot()).unwrap_or_else(|_| json!({})))
+                },
+            ),
+        )
+        .with_state(plant)
 }
 
 struct QemuRpcUpstream {
@@ -134,6 +235,7 @@ async fn main() -> Result<()> {
     let p_sump = args.base_port + 2;
     let p_bp = args.base_port + 3;
     let p_rpc_qemu = args.base_port + 100; // Internal QEMU UART1 socket behind mux
+    let p_virtbus_qemu = args.base_port + 104; // Internal QEMU UART4 virtual bus bridge
 
     let mut child = if args.arch == "riscv32" {
         info!(
@@ -157,23 +259,59 @@ async fn main() -> Result<()> {
             .context("failed to spawn qemu-system-riscv32")?
     } else {
         info!(
-            "Launching QEMU mps2-an521 (Cortex-M33): console=:{p_console} rpc_mux=:{p_rpc_mux} sump=:{p_sump} bus_pirate=:{p_bp}"
+            "Launching QEMU mps2-an521 (Cortex-M33): console=:{p_console} rpc_mux=:{p_rpc_mux} sump=:{p_sump} bus_pirate=:{p_bp} virtbus={}",
+            args.virtbus
         );
-        Command::new("qemu-system-arm")
-            .arg("-M").arg("mps2-an521")
+        let mut cmd = Command::new("qemu-system-arm");
+        cmd.arg("-M").arg("mps2-an521")
             .arg("-cpu").arg("cortex-m33")
             .arg("-nographic")
             .arg("-kernel").arg(&args.elf)
             .arg("-serial").arg(format!("tcp:0.0.0.0:{p_console},server=on,wait=off"))
             .arg("-serial").arg(format!("tcp:127.0.0.1:{p_rpc_qemu},server=on,wait=off"))
             .arg("-serial").arg(format!("tcp:0.0.0.0:{p_sump},server=on,wait=off"))
-            .arg("-serial").arg(format!("tcp:0.0.0.0:{p_bp},server=on,wait=off"))
-            .stdin(Stdio::null())
+            .arg("-serial").arg(format!("tcp:0.0.0.0:{p_bp},server=on,wait=off"));
+        if args.virtbus {
+            cmd.arg("-serial")
+                .arg(format!("tcp:127.0.0.1:{p_virtbus_qemu},server=on,wait=off"));
+        }
+        cmd.stdin(Stdio::null())
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit())
             .kill_on_drop(true)
             .spawn()
             .context("failed to spawn qemu-system-arm")?
+    };
+
+    // If --virtbus is active, attach the Rust VirtualHardwarePlant bridge to UART4 FIRST
+    // so firmware boot-time I2C/SPI Init() calls succeed live!
+    let plant_opt = if args.virtbus {
+        let plant = Arc::new(Mutex::new(VirtualHardwarePlant::default()));
+        let vb_addr = format!("127.0.0.1:{p_virtbus_qemu}");
+        let mut vb_stream = None;
+        for _ in 0..40 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if let Ok(s) = TcpStream::connect(&vb_addr).await {
+                vb_stream = Some(s);
+                break;
+            }
+        }
+        let vb_stream = match vb_stream {
+            Some(s) => s,
+            None => {
+                let _ = child.kill().await;
+                bail!("Failed to connect Rust PlantSim bridge to QEMU UART4 on {vb_addr}");
+            }
+        };
+        let plant_for_task = Arc::clone(&plant);
+        tokio::spawn(async move {
+            if let Err(e) = serve_qemu_virtbus(vb_stream, plant_for_task).await {
+                warn!("VirtualHardwarePlant bridge ended: {e}");
+            }
+        });
+        Some(plant)
+    } else {
+        None
     };
 
     // Connect single upstream TCP socket to QEMU UART1
@@ -252,7 +390,10 @@ async fn main() -> Result<()> {
     }
 
     if !args.http_bind.is_empty() {
-        let app = http_api::build_router(client);
+        let mut app = http_api::build_router(client);
+        if let Some(plant) = plant_opt {
+            app = app.merge(build_plant_router(plant));
+        }
         let listener = TcpListener::bind(&args.http_bind).await?;
         info!("AI-Agent HTTP API ready at http://{}/api/v1/tools", args.http_bind);
         tokio::select! {

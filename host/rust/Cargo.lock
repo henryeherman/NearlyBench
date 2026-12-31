@@ -2213,6 +2213,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nearlybench-plantsim"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "nearlybench-proto"
 version = "0.1.0"
 dependencies = [
@@ -2233,8 +2243,11 @@ dependencies = [
  "clap",
  "nearlybench-agent",
  "nearlybench-core",
+ "nearlybench-plantsim",
  "nearlybench-proto",
  "prost",
+ "serde",
+ "serde_json",
  "tokio",
  "tracing",
  "tracing-subscriber",

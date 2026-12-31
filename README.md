@@ -59,6 +59,7 @@ Run the entire verification matrix with **`make all && make test`** (all targets
 | **`make rust-test`** | `cargo test` | Rust HDLC, Pigweed wire-vector, DSP/FFT/Bode, and `nb-app` Control RPC router unit tests |
 | **`make web-test`** | `npm test` (`vitest run`) | 11 TypeScript unit tests (HDLC, FFT, Morse decoder, WebUSB & AppRPC transports) |
 | **`make verify-e2e`** | [scripts/verify-e2e.sh](scripts/verify-e2e.sh) | 9-stage **ARM Cortex-M33 QEMU** E2E (RPC, RC physics, faults, SUMP, Bus Pirate, AI HTTP/MCP, Bode, teaching lab) |
+| **`make verify-virtbus`** | [scripts/verify-virtbus.sh](scripts/verify-virtbus.sh) | 5-stage **Option A Virtual Bus Bridge** E2E: real C++ production drivers (`Husb238Pd`, `Ina219Monitor`, `Mcp4251Digipot`, ADC, DAC) in QEMU → UART4 → Rust **`nearlybench-plantsim`** (closed-loop SPI→I2C physics, short-circuit OC trip, 5V-USB lockout, I2C NACK fault injection) |
 | **`make verify-riscv`** | [scripts/verify-riscv-qemu.sh](scripts/verify-riscv-qemu.sh) | 5-stage **RISC-V 32 QEMU (`qemu_riscv32`)** E2E (RPC, BIST, RC physics, 5V mode, FirmwareService OTA/MSC, DAP) |
 | **`make test-integration`** | [scripts/run-integration.sh](scripts/run-integration.sh) | 11 Python HIL tests ([tests/integration/test_instrument_hil.py](tests/integration/test_instrument_hil.py)), 2 live Rust streaming/mux concurrency tests, and EOL acceptance ([tests/eol_acceptance.py](tests/eol_acceptance.py)) |
 | **`make coverage`** | `lcov` + `vitest --coverage` | Firmware C++ (`gcov`/`lcov`) and Web TypeScript (V8) coverage reports |
@@ -68,6 +69,7 @@ Run the entire verification matrix with **`make all && make test`** (all targets
 | Make Target | Board / Artifact | Usage |
 | --- | --- | --- |
 | **`make fw-qemu`** | ARM `mps2/an521/cpu0` → `firmware/build-qemu/zephyr/zephyr.elf` | Run with `make sim-up` |
+| **`make fw-qemu-virtbus`** | ARM `mps2/an521/cpu0` (real I2C/SPI/ADC/DAC drivers) → `firmware/build-qemu-virtbus/zephyr/zephyr.elf` | Run with `make sim-up-virtbus` (`nb-sim --virtbus`, `/api/v1/plant/*`) |
 | **`make fw-qemu-riscv`** | RISC-V `qemu_riscv32` → `firmware/build-qemu-riscv/zephyr/zephyr.elf` | Run with `make sim-up-riscv` |
 | **`make fw-frdm`** | NXP `frdm_mcxn947/mcxn947/cpu0` (`MCXN947` USB-HS + CMSIS-DAP) | Verify MCX N947 hardware build |
 | **`make fw-ch32h417`** | MuseLab `nanoch32h417` (`V3F` + `V5F` merged `firmware/build-ch32h417/nanoch32h417_dual.bin`) | Dual-core WCH CH32H417QEU6 (480 MHz) build |

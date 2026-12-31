@@ -34,6 +34,9 @@
 #include "hal/drivers/ina219_mon.h"
 #include "hal/drivers/mcp4251_psu.h"
 #include "storage/cal_storage.h"
+#if IS_ENABLED(CONFIG_NEARLYBENCH_HAL_VIRTBUS)
+#include "hal/virt_bus.h"
+#endif
 
 LOG_MODULE_REGISTER(nb_hal_mcxn947, LOG_LEVEL_INF);
 
@@ -173,6 +176,18 @@ void Init() {
   // 2. FlexIO0 / SmartDMA AD9288 parallel capture
   (void)g_scope.Init();
 
+#if IS_ENABLED(CONFIG_NEARLYBENCH_HAL_VIRTBUS)
+  (void)virt_bus::Init();
+  const struct device* i2c_dev = virt_bus::GetI2cDevice();
+  (void)g_pd.Init(i2c_dev, 20000);
+  (void)g_ina_vplus.Init(i2c_dev, 0x40, 0.100f);
+  (void)g_ina_vminus.Init(i2c_dev, 0x41, 0.100f);
+  (void)g_ina_vpwr.Init(i2c_dev, 0x44, 0.020f);
+  (void)g_digipot.Init(virt_bus::GetSpiDevice());
+  g_dac0 = virt_bus::GetDacDevice(0);
+  g_dac1 = virt_bus::GetDacDevice(1);
+  g_dmm_adc = virt_bus::GetAdcDevice();
+#else
   // 3. I2C bus (HUSB238 PD + 3x INA219 high-side monitors)
 #if DT_NODE_HAS_STATUS(DT_ALIAS(nb_i2c), okay)
   const struct device* i2c_dev = DEVICE_DT_GET(DT_ALIAS(nb_i2c));
@@ -215,6 +230,7 @@ void Init() {
     (void)adc_channel_setup(g_dmm_adc, &adc_cfg);
   }
 #endif
+#endif
 
   k_mutex_unlock(&g_hw_lock);
   LOG_INF("NearlyBench MCX N947 HAL initialized (FlexIO0, LPI2C, LPSPI, DAC, LPADC, NVS)");
@@ -222,11 +238,19 @@ void Init() {
 
 void GetDeviceInfo(nearlybench_v1_DeviceInfo* out) {
   *out = nearlybench_v1_DeviceInfo_init_zero;
+#if IS_ENABLED(CONFIG_NEARLYBENCH_HAL_VIRTBUS)
+  std::strncpy(out->firmware_version, "0.1.0-virtbus", sizeof(out->firmware_version) - 1);
+  std::strncpy(out->board_name, CONFIG_BOARD, sizeof(out->board_name) - 1);
+  std::strncpy(out->mcu_name, "Cortex-M33 QEMU + Rust PlantSim", sizeof(out->mcu_name) - 1);
+  std::strncpy(out->serial_number, "NB-VBUS-0001", sizeof(out->serial_number) - 1);
+  out->is_simulator = true;
+#else
   std::strncpy(out->firmware_version, "0.1.0-mcxn947", sizeof(out->firmware_version) - 1);
   std::strncpy(out->board_name, CONFIG_BOARD, sizeof(out->board_name) - 1);
   std::strncpy(out->mcu_name, "NXP MCX N947 (Dual Cortex-M33)", sizeof(out->mcu_name) - 1);
   std::strncpy(out->serial_number, "NB-HW-FRDM01", sizeof(out->serial_number) - 1);
   out->is_simulator = false;
+#endif
   out->uptime_ms = static_cast<uint32_t>(k_uptime_get_32());
   out->max_scope_sample_rate_hz = drivers::Ad9288FlexIoCapture::kMaxBurstRateHz;
   out->max_burst_samples = 512;
@@ -509,7 +533,11 @@ void FwGetInfo(nearlybench_v1_FirmwareInfo* info) {
   info->mcuboot_enabled = false;
   info->image_confirmed = true;
 #endif
+#if DT_NODE_EXISTS(DT_NODELABEL(w25q64jvssiq))
   info->qspi_present = DT_NODE_HAS_STATUS(DT_NODELABEL(w25q64jvssiq), okay);
+#else
+  info->qspi_present = false;
+#endif
   info->qspi_size_kb = info->qspi_present ? 8192u : 0u;
   info->slot_size_kb = 960u;
   info->bytes_staged = g_hw_fw.bytes_staged;

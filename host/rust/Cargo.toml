@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/nearlybench-proto",
     "crates/nearlybench-core",
+    "crates/nearlybench-plantsim",
     "crates/nearlybench-sim",
     "crates/nearlybench-cli",
     "crates/nearlybench-agent",
