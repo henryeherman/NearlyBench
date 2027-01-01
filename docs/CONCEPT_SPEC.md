@@ -242,4 +242,4 @@ Alongside the isolated MCX N947 baseline, NearlyBench actively supports and prot
     * TCP `:4443` — Bus Pirate VT100 CLI
     * HTTP/WebSocket `:8080` — Browser WebGL2 UI (`host/web`) + AI REST API (zero-driver school Chromebooks/tablets)
     * mDNS (`nearlybench-XXXX.local`) — Zero-config classroom LAN discovery (plus optional future SCPI/LXI `:5025`)
-  * **Dual-Core Offload & Dev-Board Testability:** Zephyr's Ethernet/TCP stack can run on the V3F core (or V5F with ETH DMA) without perturbing real-time V5F scope/AWG timing, and can be verified immediately on the existing `nanoCH32H417` header `J11` (`MDIT_P/N`, `MDIR_P/N`) with a low-cost RJ45 MagJack breakout.
+  * **Dual-Core Offload & Dev-Board Testability:** Zephyr's Ethernet/TCP stack can run on the V3F core (or V5F with ETH DMA) without perturbing real-time V5F scope/AWG timing, and can be verified immediately on the **on-board `HR911105A` RJ45 MagJack (`J11`)** of the MuseLab `nanoCH32H417` (`MDIT_P/N`, `MDIR_P/N`, `LED0=PF2`, `LED1=PF0`, zero extra breakout hardware required).
