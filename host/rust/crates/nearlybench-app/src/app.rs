@@ -11,6 +11,9 @@ use egui_plot::{Legend, Line, Plot, PlotPoints, VLine};
 use nearlybench_core::analysis::BodePoint;
 use nearlybench_core::{sim_v1, v1};
 
+use crate::self_test_guide::{
+    bist_lesson, cal_lesson, cal_live_summary, CAL_STEP_KEYS, PREVIEW_BIST_KEYS,
+};
 use crate::state::{ActiveTab, LiveAppSnapshot, SharedState, TeachingBanner};
 use crate::worker::{
     estimate_cutoff_3db_hz, spawn_worker, AppCommand, AppEvent, ScopeSnapshot,
@@ -439,6 +442,20 @@ impl NearlyBenchApp {
                 }
                 AppEvent::TeachingBanner(b) => {
                     self.teaching_banner = b;
+                }
+                AppEvent::SyncSelfTestFocus {
+                    kind,
+                    step_index,
+                    teach_mode,
+                } => {
+                    if kind == "cal" {
+                        self.cal_step_idx = step_index;
+                    } else {
+                        self.self_test_selected_idx = step_index;
+                    }
+                    if let Some(tm) = teach_mode {
+                        self.self_test_teach_mode = tm;
+                    }
                 }
                 AppEvent::RemoteActivity(note) => {
                     self.last_remote_note = note;
@@ -1250,115 +1267,14 @@ impl NearlyBenchApp {
         });
     }
 
-    fn self_test_lesson(raw: &str) -> (&'static str, &'static str, &'static str, &'static str, &'static str) {
-        // Returns: (title, signal_path, how_it_works, why_it_matters, if_it_fails)
-        match raw {
-            "v5f_480mhz_boot" => (
-                "MCU Core Clock (480 MHz)",
-                "25 MHz XTAL -> USBHS PLL (480 MHz) -> QingKe V5F Core / 120 MHz HCLK",
-                "Reads the RCC clock tree & PLL lock registers to verify the V5F core and peripheral timers are running at exact nominal frequency.",
-                "Every oscilloscope sample rate, FFT frequency bin, AWG tone frequency, and UART baud rate is divided directly from this master clock.",
-                "Check crystal oscillator / PLL lock, or reset the board (WCH-LinkE debug attach can temporarily drop clock to 400 MHz until reset).",
-            ),
-            "gpio_leds_ready" => (
-                "Board Status LEDs & GPIO Bus",
-                "GPIO Port C (PC2 Green, PC3 Blue) via Zephyr GPIO driver",
-                "Verifies the GPIO peripheral clocks and pin-mux controller initialized cleanly and can toggle on-board status indicators.",
-                "Confirms the low-level digital I/O subsystem and devicetree pin bindings are healthy before driving external headers.",
-                "Verify board devicetree overlay and GPIO peripheral clock enable bits.",
-            ),
-            "cal_crc_ok" => (
-                "Calibration Integrity (CRC-32)",
-                "CalibrationData struct -> IEEE 802.3 CRC-32 checksum",
-                "Recomputes the 32-bit CRC over all gain/offset calibration floats and verifies the table is marked valid.",
-                "A single flipped bit in flash calibration could silently scale every voltage measurement by a garbage factor; CRC-32 guarantees safe fallback.",
-                "Click 'Run Self-Calibration' to generate and checksum a fresh calibration table.",
-            ),
-            "vrefint_1v2_ok" => (
-                "Internal Bandgap Reference (VREFINT)",
-                "On-chip 1.20 V Bandgap -> ADC1_CH17 (16-sample average)",
-                "Samples the MCU's temperature-stabilized silicon bandgap (~1.20 V) against VDDA to verify ADC reference health and actual supply voltage.",
-                "An ADC only measures voltages as a ratio of VDDA. Measuring a known internal bandgap lets us detect sagging USB power and calibrate the DMM.",
-                "Check 3.3 V LDO / VDDA rail voltage and VREFP decoupling capacitor; sagging USB power shifts VREFINT readings.",
-            ),
-            "dac1_adc4_loopback_ok" => (
-                "AWG1 -> Scope CH1 DC Linearity",
-                "DAC1 (12-bit, PA4) -> internal silicon pad -> ADC1_CH4",
-                "Drives 3 static DC codes (25%, 50%, 75% of 3.3 V) on DAC1 and reads each point back on ADC1, checking worst-case absolute error.",
-                "Verifies DAC output buffer drive, midscale virtual ground (1.65 V), and ADC1 linearity across the full dynamic range with zero external wires.",
-                "Check that nothing external is shorting or heavily loading PA4 (J10 pin 3), and re-run Self-Calibration.",
-            ),
-            "dac2_adc5_loopback_ok" => (
-                "AWG2 -> Scope CH2 DC Linearity",
-                "DAC2 (12-bit, PA5) -> internal silicon pad -> ADC2_CH5",
-                "Drives 3 static DC codes (25%, 50%, 75% of 3.3 V) on DAC2 and reads each point back on ADC2, verifying independent CH2 accuracy.",
-                "Confirms the second channel matches CH1 — critical for accurate two-channel phase and gain-ratio Bode plots.",
-                "Check that nothing external is shorting or heavily loading PA5 (J10 pin 4), and re-run Self-Calibration.",
-            ),
-            "awg_ac_loopback_ok" => (
-                "Dynamic AC Waveform Loopback",
-                "TIM4 + DMA2 -> DAC1 (2.5 kHz Sine) -> TIM3 + DMA1 -> ADC1/ADC2 (200 kSPS)",
-                "Synthesizes a real 2.5 kHz sine wave via timer-paced DMA and simultaneously captures 512 samples at 200 kSPS, checking frequency & amplitude.",
-                "Static DC tests can pass even if DMA, timers, or shared SRAM buffers are broken. This end-to-end AC test proves real-time waveform timing.",
-                "Verify TIM3/TIM4/TIM7 triggers, DMAMUX routing, and that DMA buffers sit in shared AXI SRAM (not CPU-local DTCM).",
-            ),
-            "hsadc_20msps_ok" => (
-                "20 MSPS HSADC Burst & Settled Floor",
-                "USBHSPLL (480 MHz / 24) -> 10-bit HSADC0 (PC0) -> Burst DMA",
-                "Captures a 256-sample burst at 20 MSPS after discarding initial pipeline settling cycles, verifying DMA completion and clean peak-to-peak floor.",
-                "High-speed ADCs suffer startup reference transients if sampled too early. Checking settled Vpp guarantees clean sample-0 capture on fast edges.",
-                "Verify PC0 has no large floating noise source attached and USBHSPLL 480 MHz clock is locked.",
-            ),
-            "scope_offset_ok" => (
-                "Scope Zero Offset",
-                "GND_ISO -> TMUX1108 Calibration Mux -> AFE -> AD9288",
-                "Shorts the oscilloscope AFE input to isolated ground internally and verifies residual DC offset is within millivolts of 0.000 V.",
-                "Op-amp input offset voltage gets multiplied by AFE gain; verifying and trimming zero offset keeps DC measurements accurate.",
-                "Run Self-Calibration to re-trim zero offset, or inspect AFE op-amp bias and analog mux leakage.",
-            ),
-            "ref_2v5_ok" => (
-                "Precision 2.500 V Reference (REF3025)",
-                "REF3025 (2.500 V) -> TMUX1108 -> Scope AFE / DMM ADC",
-                "Routes the precision 0.2% 2.500 V board reference into the measurement front-end and checks measured voltage against 2.500 V.",
-                "Acts as the traceable on-board voltage standard that anchors every Scope, AWG, and DMM gain correction factor.",
-                "Check REF3025 output pin voltage with a handheld multimeter and verify analog rail decoupling.",
-            ),
-            "psu_plus_ok" => (
-                "V+ Programmable Power Rail",
-                "V+ DAC Setpoint -> Buck/LDO -> INA219 Sense -> BIST Mux",
-                "Commands V+ to a known test voltage and reads back voltage & current telemetry to verify closed-loop regulation and no short circuit.",
-                "Catches blown pass transistors, tripped 300 mA foldback breakers, or breadboard shorts before powering a student's circuit.",
-                "Disconnect external breadboard loads from V+ (Red jack) and click 'Clear Faults' in Power & DMM.",
-            ),
-            "psu_minus_ok" => (
-                "V- Programmable Power Rail",
-                "V- Inverting Stage -> INA219 Sense -> BIST Mux",
-                "Commands V- to a known negative test voltage and verifies regulation and current-limit breaker health.",
-                "Split-supply op-amp labs rely on clean symmetric ±V rails; a shorted V- rail will clip or latch analog circuits.",
-                "Disconnect external breadboard loads from V- (Blue jack) and clear electronic breaker faults.",
-            ),
-            "dio_loopback_ok" => (
-                "DIO Protection & PTC Polyfuse Check",
-                "DIO0 -> 1 kOhm Loopback -> DIO1 (through 0603 PTC Polyfuses)",
-                "Drives logic high/low patterns on DIO0 and verifies DIO1 reads them back through the series protection polyfuses and level shifters.",
-                "Detects an open or damaged PTC polyfuse (e.g., after an accidental 12 V touch on a logic pin) before debugging SPI/I2C/SWD.",
-                "Inspect the DIO protection PTCs / level shifter (SN74LVC4T245) or clear the simulated DIO fault in QEMU Virtual Bench.",
-            ),
-            "awg_loopback_ok" => (
-                "AWG -> Scope Loopback Path",
-                "AWG1/AWG2 -> TMUX1108 Loopback Mux -> Scope CH1/CH2",
-                "Internally routes the AWG outputs directly into the oscilloscope inputs and verifies amplitude and frequency end-to-end.",
-                "Proves both signal generation and acquisition work together — isolating instrument problems from breadboard wiring bugs.",
-                "Check TMUX1108 control GPIOs, AWG output stage (LMH6643), and AFE mux selection.",
-            ),
-            _ => (
-                "Hardware Subsystem Check",
-                "Internal BIST Diagnostic Path",
-                "Measures the subsystem against factory nominal limits and checks if the error falls inside tolerance.",
-                "Automated built-in self-tests build confidence that measurements reflect your circuit, not a broken lab tool.",
-                "Inspect the measured vs. expected value above and check board connections.",
-            ),
-        }
+    fn set_bist_step(&mut self, idx: usize) {
+        self.self_test_selected_idx = idx;
+        self.shared.update(|s| s.self_test_selected_idx = idx);
+    }
+
+    fn set_cal_step(&mut self, idx: usize) {
+        self.cal_step_idx = idx;
+        self.shared.update(|s| s.cal_step_idx = idx);
     }
 
     fn ui_self_test_tab(&mut self, ui: &mut egui::Ui) {
@@ -1458,25 +1374,19 @@ impl NearlyBenchApp {
                 self.start_loopback_demo();
             }
             ui.separator();
-            ui.checkbox(
-                &mut self.self_test_teach_mode,
-                "Explain Each Step (Teaching Mode)",
-            );
+            if ui
+                .checkbox(
+                    &mut self.self_test_teach_mode,
+                    "Explain Each Step (Teaching Mode)",
+                )
+                .changed()
+            {
+                let tm = self.self_test_teach_mode;
+                self.shared.update(|s| s.self_test_teach_mode = tm);
+            }
         });
 
         ui.add_space(6.0);
-
-        // Default preview check keys before BIST has been run
-        const PREVIEW_KEYS: &[&str] = &[
-            "v5f_480mhz_boot",
-            "gpio_leds_ready",
-            "cal_crc_ok",
-            "vrefint_1v2_ok",
-            "dac1_adc4_loopback_ok",
-            "dac2_adc5_loopback_ok",
-            "awg_ac_loopback_ok",
-            "hsadc_20msps_ok",
-        ];
 
         ui.columns(2, |cols| {
             // Left column: Prusa-style interactive checklist + Step-by-Step Educational Inspector
@@ -1529,7 +1439,7 @@ impl NearlyBenchApp {
                                     ui.end_row();
 
                                     for (idx, c) in rep.checks.iter().enumerate() {
-                                        let (label, _, _, _, _) = Self::self_test_lesson(&c.name);
+                                        let lesson = bist_lesson(&c.name);
                                         let selected = idx == self.self_test_selected_idx;
                                         ui.label(
                                             RichText::new(format!("{}", idx + 1))
@@ -1547,8 +1457,8 @@ impl NearlyBenchApp {
                                                 RichText::new("FAIL").strong().color(Color32::RED),
                                             );
                                         }
-                                        if ui.selectable_label(selected, label).clicked() {
-                                            self.self_test_selected_idx = idx;
+                                        if ui.selectable_label(selected, lesson.title).clicked() {
+                                            self.set_bist_step(idx);
                                         }
                                         ui.label(
                                             RichText::new(format!("{:.4} {}", c.measured, c.unit))
@@ -1587,22 +1497,25 @@ impl NearlyBenchApp {
                                 });
                         });
                     } else {
-                        if self.self_test_selected_idx >= PREVIEW_KEYS.len() {
-                            self.self_test_selected_idx = 0;
+                        if self.self_test_selected_idx >= PREVIEW_BIST_KEYS.len() {
+                            self.set_bist_step(0);
                         }
                         ui.label(
                             "Click 'Run Full Wizard' above to test live silicon, or click any step below to explore what it verifies:",
                         );
                         ui.add_space(4.0);
                         egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
-                            for (idx, key) in PREVIEW_KEYS.iter().enumerate() {
-                                let (title, _, _, _, _) = Self::self_test_lesson(key);
+                            for (idx, key) in PREVIEW_BIST_KEYS.iter().enumerate() {
+                                let lesson = bist_lesson(key);
                                 let selected = idx == self.self_test_selected_idx;
                                 if ui
-                                    .selectable_label(selected, format!("Step {}: {title}", idx + 1))
+                                    .selectable_label(
+                                        selected,
+                                        format!("Step {}: {}", idx + 1, lesson.title),
+                                    )
                                     .clicked()
                                 {
-                                    self.self_test_selected_idx = idx;
+                                    self.set_bist_step(idx);
                                 }
                             }
                         });
@@ -1616,20 +1529,22 @@ impl NearlyBenchApp {
                         .last_bist
                         .as_ref()
                         .map(|r| r.checks.len())
-                        .unwrap_or(PREVIEW_KEYS.len())
+                        .unwrap_or(PREVIEW_BIST_KEYS.len())
                         .max(1);
                     let idx = self.self_test_selected_idx.min(total_steps - 1);
                     let active_key: String = self
                         .last_bist
                         .as_ref()
                         .and_then(|r| r.checks.get(idx).map(|c| c.name.clone()))
-                        .unwrap_or_else(|| PREVIEW_KEYS[idx.min(PREVIEW_KEYS.len() - 1)].to_string());
+                        .unwrap_or_else(|| {
+                            PREVIEW_BIST_KEYS[idx.min(PREVIEW_BIST_KEYS.len() - 1)].to_string()
+                        });
                     let active_check = self
                         .last_bist
                         .as_ref()
                         .and_then(|r| r.checks.get(idx))
                         .cloned();
-                    let (title, path, how, why, fail_tip) = Self::self_test_lesson(&active_key);
+                    let lesson = bist_lesson(&active_key);
 
                     egui::Frame::group(ui.style())
                         .fill(Color32::from_rgb(24, 34, 48))
@@ -1639,8 +1554,9 @@ impl NearlyBenchApp {
                             ui.horizontal(|ui| {
                                 ui.label(
                                     RichText::new(format!(
-                                        "Step {}/{total_steps}: {title}",
-                                        idx + 1
+                                        "Step {}/{total_steps}: {}",
+                                        idx + 1,
+                                        lesson.title
                                     ))
                                     .size(15.0)
                                     .strong()
@@ -1650,11 +1566,12 @@ impl NearlyBenchApp {
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
                                         if ui.small_button("Next >").clicked() {
-                                            self.self_test_selected_idx = (idx + 1) % total_steps;
+                                            self.set_bist_step((idx + 1) % total_steps);
                                         }
                                         if ui.small_button("< Prev").clicked() {
-                                            self.self_test_selected_idx =
-                                                (idx + total_steps - 1) % total_steps;
+                                            self.set_bist_step(
+                                                (idx + total_steps - 1) % total_steps,
+                                            );
                                         }
                                     },
                                 );
@@ -1664,7 +1581,7 @@ impl NearlyBenchApp {
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(RichText::new("Signal Path:").strong());
                                 ui.label(
-                                    RichText::new(path)
+                                    RichText::new(lesson.signal_path)
                                         .monospace()
                                         .color(Color32::from_rgb(255, 213, 79)),
                                 );
@@ -1687,17 +1604,23 @@ impl NearlyBenchApp {
                             }
                             ui.add_space(4.0);
                             ui.label(RichText::new("How We Test It:").strong());
-                            ui.label(RichText::new(how).color(Color32::from_gray(230)));
+                            ui.label(
+                                RichText::new(lesson.how_it_works).color(Color32::from_gray(230)),
+                            );
                             ui.add_space(3.0);
                             ui.label(RichText::new("Why Engineers Test This:").strong());
-                            ui.label(RichText::new(why).color(Color32::from_gray(230)));
+                            ui.label(
+                                RichText::new(lesson.why_it_matters).color(Color32::from_gray(230)),
+                            );
                             ui.add_space(3.0);
                             ui.label(
                                 RichText::new("If This Fails (How to Debug):")
                                     .strong()
                                     .color(Color32::from_rgb(255, 195, 110)),
                             );
-                            ui.label(RichText::new(fail_tip).color(Color32::from_gray(220)));
+                            ui.label(
+                                RichText::new(lesson.if_it_fails).color(Color32::from_gray(220)),
+                            );
                         });
                 }
             });
@@ -1730,7 +1653,7 @@ impl NearlyBenchApp {
                             .on_hover_text("Click to inspect Step 4: IEEE CRC-32 Seal")
                             .clicked()
                         {
-                            self.cal_step_idx = 3;
+                            self.set_cal_step(3);
                         }
                         ui.add_space(4.0);
 
@@ -1758,7 +1681,7 @@ impl NearlyBenchApp {
                                     if let Some(target_step) = step_link {
                                         let is_sel = self.cal_step_idx == target_step;
                                         if ui.selectable_label(is_sel, name).clicked() {
-                                            self.cal_step_idx = target_step;
+                                            self.set_cal_step(target_step);
                                         }
                                     } else {
                                         ui.label(name);
@@ -1781,73 +1704,10 @@ impl NearlyBenchApp {
 
                     if self.self_test_teach_mode {
                         ui.add_space(6.0);
-                        const CAL_STEPS: usize = 4;
-                        let step = self.cal_step_idx.min(CAL_STEPS - 1);
-                        let (step_title, step_path, step_how, step_why, step_live) = match step {
-                            0 => (
-                                "Measure On-Chip Bandgap (VREFINT)",
-                                "1.200 V Silicon Bandgap -> ADC1_CH17 (32-sample avg)",
-                                "Reads the temperature-stabilized internal 1.200 V bandgap against VDDA and computes dmm_v_gain_corr = 1.200 / VREF_meas.",
-                                "ADCs measure voltages relative to VDDA (3.3 V). If USB power sags to 3.24 V, every reading drifts unless scaled against VREFINT.",
-                                self.last_cal
-                                    .map(|c| {
-                                        format!(
-                                            "Live result: DMM Gain = {:.5}x (est. VREFINT ≈ {:.4} V)",
-                                            c.dmm_v_gain_corr,
-                                            if c.dmm_v_gain_corr > 0.1 {
-                                                1.20 / c.dmm_v_gain_corr
-                                            } else {
-                                                0.0
-                                            }
-                                        )
-                                    })
-                                    .unwrap_or_else(|| "Not run yet — click 'Run Self-Calibration'".to_string()),
-                            ),
-                            1 => (
-                                "Scope CH1 Zero-Wire 3-Point Linear Fit",
-                                "DAC1 (PA4) codes 1024 / 2048 / 3072 -> ADC1_CH4 (32-sample avg)",
-                                "Steps DAC1 across -0.825 V, 0.000 V, and +0.825 V around 1.65 V midscale, solving V_true = (V_meas - offset) * gain.",
-                                "Removes both DC zero offset (op-amp/buffer bias) and slope error so Scope CH1 reads accurate millivolts across the full range.",
-                                self.last_cal
-                                    .map(|c| {
-                                        format!(
-                                            "Live result: CH1 Gain = {:.5}x, Offset = {:+.2} mV",
-                                            c.ch1_gain_corr,
-                                            c.ch1_offset_v * 1000.0
-                                        )
-                                    })
-                                    .unwrap_or_else(|| "Not run yet — click 'Run Self-Calibration'".to_string()),
-                            ),
-                            2 => (
-                                "Scope CH2 Zero-Wire 3-Point Linear Fit",
-                                "DAC2 (PA5) codes 1024 / 2048 / 3072 -> ADC2_CH5 (32-sample avg)",
-                                "Independently sweeps DAC2 -> ADC2 across the same 3 points and computes CH2's own gain & offset, then restores running AWG DMA.",
-                                "Two-channel measurements like Bode plots compute 20*log10(CH2/CH1); matching CH2 to CH1 prevents fake dB gain tilt.",
-                                self.last_cal
-                                    .map(|c| {
-                                        format!(
-                                            "Live result: CH2 Gain = {:.5}x, Offset = {:+.2} mV",
-                                            c.ch2_gain_corr,
-                                            c.ch2_offset_v * 1000.0
-                                        )
-                                    })
-                                    .unwrap_or_else(|| "Not run yet — click 'Run Self-Calibration'".to_string()),
-                            ),
-                            _ => (
-                                "Seal with IEEE CRC-32 & Apply Live",
-                                "CalibrationData (13 floats) -> IEEE 802.3 CRC-32 -> Active Scope/DMM",
-                                "Computes a 32-bit CRC checksum over all calibration floats, sets valid=true, and immediately applies corrections to every capture.",
-                                "If power fails mid-write or flash flips a bit, CRC verification catches it and safely falls back to unity (1.0x, 0 mV) instead of corrupt data.",
-                                self.last_cal
-                                    .map(|c| {
-                                        format!(
-                                            "Live result: valid={} | CRC-32 = {:#010x}",
-                                            c.valid, c.crc32
-                                        )
-                                    })
-                                    .unwrap_or_else(|| "Not run yet — click 'Run Self-Calibration'".to_string()),
-                            ),
-                        };
+                        let cal_steps = CAL_STEP_KEYS.len();
+                        let step = self.cal_step_idx.min(cal_steps - 1);
+                        let lesson = cal_lesson(step);
+                        let step_live = cal_live_summary(step, self.last_cal.as_ref());
 
                         egui::Frame::group(ui.style())
                             .fill(Color32::from_rgb(24, 40, 30))
@@ -1857,8 +1717,9 @@ impl NearlyBenchApp {
                                 ui.horizontal(|ui| {
                                     ui.label(
                                         RichText::new(format!(
-                                            "Cal Step {}/{CAL_STEPS}: {step_title}",
-                                            step + 1
+                                            "Cal Step {}/{cal_steps}: {}",
+                                            step + 1,
+                                            lesson.title
                                         ))
                                         .size(14.5)
                                         .strong()
@@ -1868,18 +1729,19 @@ impl NearlyBenchApp {
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
                                             if ui.small_button("Next >").clicked() {
-                                                self.cal_step_idx = (step + 1) % CAL_STEPS;
+                                                self.set_cal_step((step + 1) % cal_steps);
                                             }
                                             if ui.small_button("< Prev").clicked() {
-                                                self.cal_step_idx =
-                                                    (step + CAL_STEPS - 1) % CAL_STEPS;
+                                                self.set_cal_step(
+                                                    (step + cal_steps - 1) % cal_steps,
+                                                );
                                             }
                                         },
                                     );
                                 });
                                 ui.add_space(3.0);
                                 ui.horizontal_wrapped(|ui| {
-                                    for i in 0..CAL_STEPS {
+                                    for i in 0..cal_steps {
                                         let lbl = match i {
                                             0 => "1. VREFINT",
                                             1 => "2. CH1 Fit",
@@ -1887,7 +1749,7 @@ impl NearlyBenchApp {
                                             _ => "4. CRC-32",
                                         };
                                         if ui.selectable_label(step == i, lbl).clicked() {
-                                            self.cal_step_idx = i;
+                                            self.set_cal_step(i);
                                         }
                                     }
                                 });
@@ -1895,7 +1757,7 @@ impl NearlyBenchApp {
                                 ui.horizontal_wrapped(|ui| {
                                     ui.label(RichText::new("Path:").strong());
                                     ui.label(
-                                        RichText::new(step_path)
+                                        RichText::new(lesson.signal_path)
                                             .monospace()
                                             .small()
                                             .color(Color32::from_rgb(255, 213, 79)),
@@ -1909,14 +1771,14 @@ impl NearlyBenchApp {
                                 ui.add_space(3.0);
                                 ui.label(RichText::new("How:").strong());
                                 ui.label(
-                                    RichText::new(step_how)
+                                    RichText::new(lesson.how_it_works)
                                         .small()
                                         .color(Color32::from_gray(230)),
                                 );
                                 ui.add_space(2.0);
                                 ui.label(RichText::new("Why:").strong());
                                 ui.label(
-                                    RichText::new(step_why)
+                                    RichText::new(lesson.why_it_matters)
                                         .small()
                                         .color(Color32::from_gray(225)),
                                 );

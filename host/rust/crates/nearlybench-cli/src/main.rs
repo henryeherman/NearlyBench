@@ -70,6 +70,18 @@ enum AppCmd {
         #[arg(long, default_value_t = 4.0)]
         vpp: f32,
     },
+    /// Focus a Self-Test ('bist') or Self-Calibration ('cal') step live in nb-app with an optional AI explanation
+    Step {
+        /// bist | cal
+        kind: String,
+        /// 1-based step number or check key (e.g. 1..8, awg_ac_loopback_ok, vrefint, ch1_fit)
+        step: String,
+        /// Optional live explanation banner displayed above the highlighted step
+        #[arg(long)]
+        explain: Option<String>,
+    },
+    /// List all Self-Test & Self-Calibration steps with live measurements and explanations
+    Steps,
     /// Invoke any nb-app JSON-RPC 2.0 method directly (e.g. `nb app rpc app.set_awg --params '{...}'`)
     Rpc {
         method: String,
@@ -262,6 +274,24 @@ async fn main() -> Result<()> {
                     )
                     .await?
                 }
+                AppCmd::Step {
+                    kind,
+                    step,
+                    explain,
+                } => {
+                    app.call(
+                        "app.inspect_self_test_step",
+                        json!({
+                            "kind": kind,
+                            "step": step,
+                            "switch_tab": true,
+                            "teach_mode": true,
+                            "explanation": explain,
+                        }),
+                    )
+                    .await?
+                }
+                AppCmd::Steps => app.call("app.list_self_test_steps", json!({})).await?,
                 AppCmd::Rpc { method, params } => {
                     let parsed: Value = serde_json::from_str(&params)?;
                     app.call(&method, parsed).await?

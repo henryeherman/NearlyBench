@@ -117,6 +117,14 @@ pub enum AppCommand {
         banner: Option<TeachingBanner>,
         reply: RpcReply,
     },
+    FocusSelfTestStep {
+        kind: String,
+        step_index: usize,
+        switch_tab: bool,
+        teach_mode: Option<bool>,
+        banner: Option<TeachingBanner>,
+        reply: RpcReply,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -170,6 +178,11 @@ pub enum AppEvent {
     FwInfo(v1::FirmwareInfo),
     SimState(sim_v1::SimBenchState),
     TeachingBanner(Option<TeachingBanner>),
+    SyncSelfTestFocus {
+        kind: String,
+        step_index: usize,
+        teach_mode: Option<bool>,
+    },
     RemoteActivity(String),
     Status(String),
 }
@@ -1011,6 +1024,58 @@ pub async fn run_worker_async(
                     emit(AppEvent::RemoteActivity(note));
                     emit(AppEvent::TeachingBanner(banner.clone()));
                     reply_ok(reply, json!({ "teaching_banner": banner }));
+                }
+                AppCommand::FocusSelfTestStep {
+                    kind,
+                    step_index,
+                    switch_tab,
+                    teach_mode,
+                    banner,
+                    reply,
+                } => {
+                    let is_cal = kind == "cal";
+                    shared.update(|s| {
+                        if switch_tab {
+                            s.active_tab = ActiveTab::SelfTest;
+                        }
+                        if is_cal {
+                            s.cal_step_idx = step_index;
+                        } else {
+                            s.self_test_selected_idx = step_index;
+                        }
+                        if let Some(tm) = teach_mode {
+                            s.self_test_teach_mode = tm;
+                        }
+                        if let Some(b) = &banner {
+                            s.teaching_banner = Some(b.clone());
+                        }
+                    });
+                    if switch_tab {
+                        emit(AppEvent::SyncTab(ActiveTab::SelfTest));
+                    }
+                    emit(AppEvent::SyncSelfTestFocus {
+                        kind: kind.clone(),
+                        step_index,
+                        teach_mode,
+                    });
+                    if let Some(b) = banner {
+                        emit(AppEvent::TeachingBanner(Some(b)));
+                    }
+                    let snap = shared.snapshot();
+                    let step_json = if is_cal {
+                        crate::self_test_guide::build_cal_step_json(&snap, step_index)
+                    } else {
+                        crate::self_test_guide::build_bist_step_json(&snap, step_index)
+                    };
+                    let note = format!(
+                        "[AI Tutor] Explaining {} step {}: {}",
+                        if is_cal { "Cal" } else { "BIST" },
+                        step_index + 1,
+                        step_json["title"].as_str().unwrap_or("")
+                    );
+                    shared.push_remote_activity(note.clone());
+                    emit(AppEvent::RemoteActivity(note));
+                    reply_ok(reply, step_json);
                 }
             }
         }

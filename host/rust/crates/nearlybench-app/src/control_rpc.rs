@@ -217,6 +217,22 @@ pub fn method_catalog() -> Value {
                 "plot_marker_hz": "optional f64",
                 "plot_marker_label": "optional string"
             }
+        },
+        {
+            "name": "app.list_self_test_steps",
+            "description": "Return all Self-Test (BIST) and Self-Calibration steps with live hardware measurements, signal paths, and engineering explanations for AI-guided walkthroughs.",
+            "params": {}
+        },
+        {
+            "name": "app.inspect_self_test_step",
+            "description": "Focus a specific Self-Test ('bist') or Self-Calibration ('cal') step live in nb-app, optionally showing a tailored AI teaching banner, and return its live measurement and curriculum metadata.",
+            "params": {
+                "kind": "bist | cal (default bist)",
+                "step": "1-based step number or key (e.g. 1..8, 'awg_ac_loopback_ok', 'vrefint', 'ch1_fit', 'ch2_fit', 'crc32')",
+                "switch_tab": "optional bool (default true)",
+                "teach_mode": "optional bool (default true)",
+                "explanation": "optional string (live Teaching Banner message shown above the highlighted step)"
+            }
         }
     ])
 }
@@ -846,6 +862,81 @@ async fn dispatch_jsonrpc(ctx: &ControlCtx, method: &str, params: &Value) -> Res
             .await
         }
 
+        "app.list_self_test_steps" => {
+            let snap = ctx.shared.snapshot();
+            Ok(crate::self_test_guide::build_all_steps_json(&snap))
+        }
+
+        "app.inspect_self_test_step" => {
+            let snap = ctx.shared.snapshot();
+            let raw_kind = params
+                .get("kind")
+                .and_then(|v| v.as_str())
+                .unwrap_or("bist")
+                .trim()
+                .to_ascii_lowercase();
+            let kind = match raw_kind.as_str() {
+                "cal" | "calibration" | "self_cal" => "cal".to_string(),
+                _ => "bist".to_string(),
+            };
+            let step_val = params.get("step").cloned().unwrap_or_else(|| json!(1));
+            let step_index = if kind == "cal" {
+                crate::self_test_guide::resolve_cal_step_index(&step_val)
+            } else {
+                crate::self_test_guide::resolve_bist_step_index(&snap, &step_val)
+            };
+            let switch_tab = params
+                .get("switch_tab")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            let teach_mode = params.get("teach_mode").and_then(|v| v.as_bool()).or(Some(true));
+
+            let banner = params
+                .get("explanation")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .map(|msg| {
+                    let preview = if kind == "cal" {
+                        crate::self_test_guide::build_cal_step_json(&snap, step_index)
+                    } else {
+                        crate::self_test_guide::build_bist_step_json(&snap, step_index)
+                    };
+                    let title = preview["title"].as_str().unwrap_or("Self-Test Step").to_string();
+                    let badge = format!(
+                        "{} Step {}/{}",
+                        if kind == "cal" { "Cal" } else { "BIST" },
+                        preview["step_number"].as_u64().unwrap_or(1),
+                        preview["total_steps"].as_u64().unwrap_or(1),
+                    );
+                    TeachingBanner {
+                        title,
+                        message: msg.to_string(),
+                        severity: params
+                            .get("severity")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("tip")
+                            .to_string(),
+                        step_badge: Some(badge),
+                        plot_marker_hz: None,
+                        plot_marker_label: None,
+                    }
+                });
+
+            send_and_wait(
+                &ctx.cmd_tx,
+                |tx| AppCommand::FocusSelfTestStep {
+                    kind,
+                    step_index,
+                    switch_tab,
+                    teach_mode,
+                    banner,
+                    reply: Some(tx),
+                },
+                5,
+            )
+            .await
+        }
+
         _ => Err(anyhow!("Method not found: {method}")),
     }
 }
@@ -999,6 +1090,10 @@ mod tests {
         let rpc = AppRpcClient::new(&format!("http://{addr}"));
         let state = rpc.call("app.get_state", json!({})).await.unwrap();
         assert_eq!(state["rpc_addr"], "127.0.0.1:4441");
+
+        let steps = rpc.call("app.list_self_test_steps", json!({})).await.unwrap();
+        assert_eq!(steps["cal_steps"].as_array().unwrap().len(), 4);
+        assert_eq!(steps["bist_steps"].as_array().unwrap().len(), 8);
 
         let err = rpc.call("app.does_not_exist", json!({})).await.unwrap_err();
         assert!(err.to_string().contains("Method not found"));

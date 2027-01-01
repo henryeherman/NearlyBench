@@ -3,6 +3,7 @@
 
 mod app;
 mod control_rpc;
+mod self_test_guide;
 mod state;
 mod worker;
 

@@ -69,6 +69,26 @@ fn app_mode_tools() -> Value {
                 }
             }
         }),
+        json!({
+            "name": "nb_app_list_self_test_steps",
+            "description": "Return all Self-Test (BIST) and Self-Calibration steps with live measured hardware values, signal paths, and engineering explanations so the AI tutor can guide the student step-by-step.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "nb_app_inspect_self_test_step",
+            "description": "Highlight a specific Self-Test (kind='bist') or Self-Calibration (kind='cal') step live in the student's Self-Test & Cal tab, optionally showing a custom AI teaching banner, and return the step's live measurement and lesson context.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "kind": { "type": "string", "enum": ["bist", "cal"], "default": "bist" },
+                    "step": { "description": "1-based step number (e.g. 1..8 for bist, 1..4 for cal) or key name (e.g. 'awg_ac_loopback_ok', 'vrefint', 'ch1_fit', 'ch2_fit', 'crc32')" },
+                    "switch_tab": { "type": "boolean", "default": true },
+                    "teach_mode": { "type": "boolean", "default": true },
+                    "explanation": { "type": "string", "description": "Optional custom AI tutor explanation shown live in the Teaching Banner above the highlighted step" }
+                },
+                "required": ["step"]
+            }
+        }),
     ]);
     Value::Array(base)
 }
@@ -79,6 +99,10 @@ async fn dispatch_via_app(app: &AppRpcClient, name: &str, args: &Value) -> Resul
         "nb_app_set_tab" => app.call("app.set_tab", args.clone()).await,
         "nb_app_set_teaching_banner" => app.call("app.set_teaching_banner", args.clone()).await,
         "nb_app_run_bode_sweep" => app.call("app.run_bode_sweep", args.clone()).await,
+        "nb_app_list_self_test_steps" => app.call("app.list_self_test_steps", json!({})).await,
+        "nb_app_inspect_self_test_step" => {
+            app.call("app.inspect_self_test_step", args.clone()).await
+        }
         "nb_get_device_info" => {
             let st = app.call("app.get_state", json!({})).await?;
             Ok(st.get("device_info").cloned().unwrap_or(st))
@@ -234,7 +258,7 @@ mod tests {
 
         let app_tools = app_mode_tools();
         let app_arr = app_tools.as_array().expect("app_mode_tools must be an array");
-        assert_eq!(app_arr.len(), arr.len() + 4);
+        assert_eq!(app_arr.len(), arr.len() + 6);
         let mut app_names = HashSet::new();
         for t in app_arr {
             let name = t["name"].as_str().unwrap();
@@ -242,6 +266,8 @@ mod tests {
         }
         assert!(app_names.contains("nb_app_get_state"));
         assert!(app_names.contains("nb_app_set_teaching_banner"));
+        assert!(app_names.contains("nb_app_list_self_test_steps"));
+        assert!(app_names.contains("nb_app_inspect_self_test_step"));
     }
 
     #[tokio::test]
@@ -271,6 +297,16 @@ mod tests {
             .unwrap();
         assert_eq!(res["echo_method"], "app.set_tab");
         assert_eq!(res["echo_params"]["tab"], "bode");
+
+        let step_res = dispatch_via_app(
+            &client,
+            "nb_app_inspect_self_test_step",
+            &json!({ "kind": "cal", "step": "ch1_fit" }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(step_res["echo_method"], "app.inspect_self_test_step");
+        assert_eq!(step_res["echo_params"]["kind"], "cal");
 
         let err = dispatch_via_app(&client, "nb_nonexistent_tool", &json!({}))
             .await
