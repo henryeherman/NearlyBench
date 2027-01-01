@@ -30,6 +30,9 @@ pub const PREVIEW_BIST_KEYS: &[&str] = &[
     "dac2_adc5_loopback_ok",
     "awg_ac_loopback_ok",
     "hsadc_20msps_ok",
+    "dio_pupd_ok",
+    "dio_walking_bridge_ok",
+    "ext_probe_pins_ok",
 ];
 
 pub const CAL_STEP_KEYS: &[&str] = &["vrefint", "ch1_fit", "ch2_fit", "crc32"];
@@ -99,6 +102,30 @@ pub fn bist_lesson(raw: &str) -> StepLesson {
             how_it_works: "Captures a 256-sample burst at 20 MSPS after discarding initial pipeline settling cycles, verifying DMA completion and clean peak-to-peak floor.",
             why_it_matters: "High-speed ADCs suffer startup reference transients if sampled too early. Checking settled Vpp guarantees clean sample-0 capture on fast edges.",
             if_it_fails: "Verify PC0 has no large floating noise source attached and USBHSPLL 480 MHz clock is locked.",
+        },
+        "dio_pupd_ok" => StepLesson {
+            key: "dio_pupd_ok",
+            title: "DIO 0-7 Pull-Up / Pull-Down Rail Short Check",
+            signal_path: "GPIOD PD0..PD7 (Internal ~40 kOhm Pull-Up -> 0xFF, Pull-Down -> 0x00)",
+            how_it_works: "Enables each pin's internal ~40 kOhm pull-up (verifying all 8 read HIGH = 0xFF) then switches to internal pull-down (verifying all 8 read LOW = 0x00).",
+            why_it_matters: "Instantly catches any pin shorted to GND, shorted to 3.3 V, or a blown ESD clamp diode with zero external jumper wires.",
+            if_it_fails: "Disconnect breadboard jumpers from PD0..PD7 (J9/J5) or inspect for solder shorts to GND/3.3V and damaged ESD diodes.",
+        },
+        "dio_walking_bridge_ok" => StepLesson {
+            key: "dio_walking_bridge_ok",
+            title: "DIO 0-7 Walking-1/0 Solder-Bridge & Tri-State Scan",
+            signal_path: "GPIOD PD0..PD7 (Output HIGH/LOW vs Neighbor Pull-Down/Up + Floating Hold)",
+            how_it_works: "Drives one pin at a time HIGH while the other 7 hold Pull-Down (Walking-1), repeats inverted (Walking-0), then verifies Tri-State charge-hold and pull-down RC decay.",
+            why_it_matters: "Standard boundary-scan EOL test: pinpoints adjacent-pin solder bridges, accidental breadboard shorts, or heavy capacitive/leaky loads automatically.",
+            if_it_fails: "Check adjacent pins on header J9/J5 for solder bridges or remove external wires tying two DIO pins together.",
+        },
+        "ext_probe_pins_ok" => StepLesson {
+            key: "ext_probe_pins_ok",
+            title: "External Probe Pads PU/PD & Bridge Check",
+            signal_path: "PA3 (DMM), PA6/PA7 (External Scope J10.5/6), PC0 (HSADC0) -> Restored to Analog",
+            how_it_works: "Briefly tests all 4 external analog/probe pads through Pull-Up, Pull-Down, Walking-1/0 bridge scan, and Tri-State hold/decay, then returns them to high-Z Analog mode.",
+            why_it_matters: "Verifies the external BNC/header probe inputs are free of rail shorts, pin-to-pin bridges, or accidental live connections before analog measurements.",
+            if_it_fails: "Disconnect any external test leads or jumpers from J10 (PA3/PA6/PA7) and P2 (PC0), then re-run Self-Test.",
         },
         "scope_offset_ok" => StepLesson {
             key: "scope_offset_ok",

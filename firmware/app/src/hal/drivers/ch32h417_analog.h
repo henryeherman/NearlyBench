@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "hal/gpio_bist.h"
 #include "lab_instrument.pb.h"
 
 namespace nearlybench::hal::ch32h417 {
@@ -61,5 +62,14 @@ bool CaptureScopeDual(uint32_t sample_rate_hz, uint32_t num_samples,
                       bool internal_loopback = true);
 
 AnalogDiag GetAnalogDiag();
+
+// Runs Pull-Up / Pull-Down / Walking-1 / Walking-0 / Tri-State BIST on the
+// 8-bit DIO header bank PD0..PD7 (J5.2, J9.2..8) with zero external wires.
+GpioBistResult RunDioBankGpioBist();
+
+// Runs Pull-Up / Pull-Down / Walking-1 / Walking-0 / Tri-State BIST on the
+// 4 external analog/probe header pins {PA3, PA6, PA7, PC0}, then restores them
+// cleanly to Analog Input mode.
+GpioBistResult RunExtProbePinsGpioBist();
 
 }  // namespace nearlybench::hal::ch32h417

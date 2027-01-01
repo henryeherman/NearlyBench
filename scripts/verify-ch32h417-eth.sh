@@ -54,12 +54,15 @@ assert info['is_simulator'] is False, info
 fw = nb('fw', 'info')
 assert 'V6=fe80::' in fw['status_message'], fw
 
-print('=== [3/6] 8-Check Silicon Hardware BIST & Live Self-Cal over IPv6 Link-Local ===')
+print('=== [3/6] 11-Check Silicon Hardware BIST & Live Self-Cal over IPv6 Link-Local ===')
 cal = nb_target('auto', 'cal')
 assert cal['valid'] is True and cal['crc32'] != 0, cal
 bist = nb_target('auto', 'bist')
 print(f'  BIST over IPv6 all_passed={bist[\"all_passed\"]} checks={len(bist[\"checks\"])} ({bist[\"duration_ms\"]} ms)')
-assert bist['all_passed'] is True and len(bist['checks']) >= 8, bist
+assert bist['all_passed'] is True and len(bist['checks']) >= 11, bist
+bist_map = {c['name']: c['passed'] for c in bist['checks']}
+for k in ('dio_pupd_ok', 'dio_walking_bridge_ok', 'ext_probe_pins_ok'):
+    assert bist_map.get(k) is True, f'Missing/failed GPIO BIST {k}: {bist}'
 
 print('=== [4/6] Multi-Waveform Loopback + FFT Harmonics + External Mode over Ethernet ===')
 def peak_near(peaks, target_hz, tol_hz=500.0):

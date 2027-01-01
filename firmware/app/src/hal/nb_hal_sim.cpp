@@ -6,6 +6,7 @@
 // HUSB238 PD + 30W isolated brick power-budgeting, foldback breakers, DMM PTC
 // protection, DIO/SUMP logic streams, and Section 9 BIST/Self-Calibration.
 
+#include "hal/gpio_bist.h"
 #include "hal/nb_hal.h"
 #include "hal/scope_trigger.h"
 
@@ -941,7 +942,76 @@ void RunSelfTest(nearlybench_v1_SelfTestReport* report) {
   add_check("awg_loopback_ok", 2.001f + NextNoiseUnit() * 0.005f, 2.000f, 0.050f, "Vpp", 6);
   add_check("dmm_10k_ok", g_sim.faults.dmm_overvoltage ? 0.0f : 10002.0f, 10000.0f, 50.0f, "Ohm", 7);
 
-  report->all_passed = (report->pass_bitmask == 0xFFu);
+  // Simulated zero-wire GPIO Pull-Up / Pull-Down / Walking-1 & 0 / Tri-State BIST
+  struct SimPinBank {
+    GpioPinMode mode[8]{};
+    uint8_t latched_float = 0;
+    uint8_t stuck_low_mask = 0;
+  };
+  auto run_sim_bank = [](uint8_t num_pins, uint8_t stuck_low) -> GpioBistResult {
+    SimPinBank bank{};
+    bank.stuck_low_mask = stuck_low;
+    for (uint8_t i = 0; i < 8u; ++i) bank.mode[i] = GpioPinMode::kInputFloating;
+    GpioBankOps ops{};
+    ops.ctx = &bank;
+    ops.set_mode = [](void* ctx, uint8_t pin, GpioPinMode m) {
+      auto* b = static_cast<SimPinBank*>(ctx);
+      if (pin >= 8u) return;
+      if (m == GpioPinMode::kOutputHigh) {
+        b->latched_float |= static_cast<uint8_t>(1u << pin);
+      } else if (m == GpioPinMode::kOutputLow) {
+        b->latched_float &= static_cast<uint8_t>(~(1u << pin));
+      }
+      b->mode[pin] = m;
+    };
+    ops.read_all = [](void* ctx) -> uint16_t {
+      auto* b = static_cast<SimPinBank*>(ctx);
+      uint16_t v = 0u;
+      for (uint8_t i = 0; i < 8u; ++i) {
+        if ((b->stuck_low_mask >> i) & 1u) continue;
+        bool hi = false;
+        switch (b->mode[i]) {
+          case GpioPinMode::kOutputHigh:
+          case GpioPinMode::kInputPullUp:
+            hi = true;
+            break;
+          case GpioPinMode::kOutputLow:
+          case GpioPinMode::kInputPullDown:
+            hi = false;
+            break;
+          case GpioPinMode::kInputFloating:
+            hi = ((b->latched_float >> i) & 1u) != 0u;
+            break;
+        }
+        if (hi) v |= static_cast<uint16_t>(1u << i);
+      }
+      return v;
+    };
+    return RunGpioPinBankBist(ops, num_pins);
+  };
+
+  auto count_bits = [](uint16_t m) -> uint8_t {
+    uint8_t n = 0;
+    while (m) {
+      n += static_cast<uint8_t>(m & 1u);
+      m >>= 1u;
+    }
+    return n;
+  };
+  const GpioBistResult dio_b = run_sim_bank(8u, g_sim.faults.dio_damaged_ptc ? 0x04u : 0x00u);
+  const uint16_t good_mask =
+      static_cast<uint16_t>(0xFFu & ~(dio_b.stuck_low_mask | dio_b.stuck_high_mask));
+  add_check("dio_pupd_ok", static_cast<float>(good_mask), 255.0f, 0.5f, "mask", 8);
+
+  const uint8_t dio_bad =
+      count_bits(static_cast<uint16_t>(dio_b.bridge_mask | dio_b.tristate_fail_mask));
+  add_check("dio_walking_bridge_ok",
+            static_cast<float>(8u - std::min<uint8_t>(dio_bad, 8u)), 8.0f, 0.5f, "pins", 9);
+
+  const GpioBistResult ext_b = run_sim_bank(4u, 0x00u);
+  add_check("ext_probe_pins_ok", ext_b.all_ok() ? 4.0f : 0.0f, 4.0f, 0.5f, "pins", 10);
+
+  report->all_passed = (report->pass_bitmask == 0x7FFu);
   report->duration_ms = static_cast<uint32_t>(k_uptime_get_32()) - start_ms + 12u;
   k_mutex_unlock(&g_sim_lock);
 }

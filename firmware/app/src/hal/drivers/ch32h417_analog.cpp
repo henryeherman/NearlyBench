@@ -517,4 +517,106 @@ AnalogDiag GetAnalogDiag() {
   return g_diag;
 }
 
+namespace {
+
+inline void SetCh32GpioMode(GPIO_TypeDef* port, uint8_t pin, GpioPinMode mode) {
+  uint32_t cfg_val = 0x4u;  // Default: Floating Input (CNF=01, MODE=00)
+  switch (mode) {
+    case GpioPinMode::kInputPullUp:
+      cfg_val = 0x8u;  // CNF=10 (PU/PD), MODE=00
+      port->BSHR = (1u << pin);
+      break;
+    case GpioPinMode::kInputPullDown:
+      cfg_val = 0x8u;
+      port->BCR = (1u << pin);
+      break;
+    case GpioPinMode::kInputFloating:
+      cfg_val = 0x4u;
+      break;
+    case GpioPinMode::kOutputHigh:
+      port->BSHR = (1u << pin);
+      cfg_val = 0x3u;  // CNF=00 (Push-Pull), MODE=11 (50 MHz)
+      break;
+    case GpioPinMode::kOutputLow:
+      port->BCR = (1u << pin);
+      cfg_val = 0x3u;
+      break;
+  }
+  if (pin < 8u) {
+    const uint32_t shift = pin * 4u;
+    port->CFGLR = (port->CFGLR & ~(0xFu << shift)) | (cfg_val << shift);
+  } else {
+    const uint32_t shift = (pin - 8u) * 4u;
+    port->CFGHR = (port->CFGHR & ~(0xFu << shift)) | (cfg_val << shift);
+  }
+}
+
+void BusyDelayUs(void* /*ctx*/, uint32_t us) {
+  k_busy_wait(us);
+}
+
+void DioBankSetMode(void* /*ctx*/, uint8_t pin, GpioPinMode mode) {
+  if (pin < 8u) {
+    SetCh32GpioMode(GPIOD, pin, mode);
+  }
+}
+
+uint16_t DioBankReadAll(void* /*ctx*/) {
+  return static_cast<uint16_t>(GPIOD->INDR & 0x00FFu);
+}
+
+struct ExtPinRef {
+  GPIO_TypeDef* port;
+  uint8_t pin;
+};
+
+static const ExtPinRef kExtProbePins[4] = {
+    {GPIOA, 3u},  // J10.2 DMM sense
+    {GPIOA, 6u},  // J10.5 Scope CH1 external probe
+    {GPIOA, 7u},  // J10.6 Scope CH2 external probe
+    {GPIOC, 0u},  // P2 HSADC0 20 MSPS input
+};
+
+void ExtProbeSetMode(void* /*ctx*/, uint8_t idx, GpioPinMode mode) {
+  if (idx < 4u) {
+    SetCh32GpioMode(kExtProbePins[idx].port, kExtProbePins[idx].pin, mode);
+  }
+}
+
+uint16_t ExtProbeReadAll(void* /*ctx*/) {
+  uint16_t mask = 0u;
+  for (uint8_t i = 0; i < 4u; ++i) {
+    if ((kExtProbePins[i].port->INDR >> kExtProbePins[i].pin) & 1u) {
+      mask |= static_cast<uint16_t>(1u << i);
+    }
+  }
+  return mask;
+}
+
+}  // namespace
+
+GpioBistResult RunDioBankGpioBist() {
+  // Enable GPIOD peripheral clock (HB2PCENR bit 5 = IOPDEN)
+  RCC->HB2PCENR |= (1u << 5);
+  GpioBankOps ops{};
+  ops.set_mode = DioBankSetMode;
+  ops.read_all = DioBankReadAll;
+  ops.delay_us = BusyDelayUs;
+  return RunGpioPinBankBist(ops, 8u);
+}
+
+GpioBistResult RunExtProbePinsGpioBist() {
+  RCC->HB2PCENR |= (1u << 2) | (1u << 4);  // IOPAEN | IOPCEN
+  GpioBankOps ops{};
+  ops.set_mode = ExtProbeSetMode;
+  ops.read_all = ExtProbeReadAll;
+  ops.delay_us = BusyDelayUs;
+  GpioBistResult res = RunGpioPinBankBist(ops, 4u);
+  // Restore all 4 external analog/probe pads cleanly back to high-Z Analog Input mode
+  for (const auto& p : kExtProbePins) {
+    SetPinAnalog(p.port, p.pin);
+  }
+  return res;
+}
+
 }  // namespace nearlybench::hal::ch32h417

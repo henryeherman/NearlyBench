@@ -1144,7 +1144,7 @@ mod tests {
 
         let steps = rpc.call("app.list_self_test_steps", json!({})).await.unwrap();
         assert_eq!(steps["cal_steps"].as_array().unwrap().len(), 4);
-        assert_eq!(steps["bist_steps"].as_array().unwrap().len(), 8);
+        assert_eq!(steps["bist_steps"].as_array().unwrap().len(), 11);
 
         let err = rpc.call("app.does_not_exist", json!({})).await.unwrap_err();
         assert!(err.to_string().contains("Method not found"));

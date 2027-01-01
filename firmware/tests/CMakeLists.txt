@@ -34,6 +34,7 @@ target_include_directories(app PRIVATE "${NB_APP_SRC}")
 target_sources(app PRIVATE
   src/test_firmware.cpp
   "${NB_APP_SRC}/hal/nb_hal_sim.cpp"
+  "${NB_APP_SRC}/hal/gpio_bist.cpp"
   "${NB_APP_SRC}/hal/scope_trigger.cpp"
   "${NB_APP_SRC}/bus_pirate/bp_cli.cpp"
   "${NB_APP_SRC}/storage/cal_storage.cpp"

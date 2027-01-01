@@ -69,7 +69,7 @@ assert '480MHz/120MHz' in fw['status_message'], fw
 assert 'BRR=1042' in fw['status_message'], fw
 assert 'VREF=1.' in fw['status_message'], fw
 
-print('=== [4/6] Built-In Self-Test (8-Check Silicon BIST) & Live Self-Calibration ===')
+print('=== [4/6] Built-In Self-Test (11-Check Silicon BIST) & Live Self-Calibration ===')
 cal = nb('cal')
 print(f'  Self-Cal: valid={cal[\"valid\"]} crc={cal[\"crc32\"]:#010x} '
       f'ch1=(gain={cal[\"ch1_gain_corr\"]:.4f}, off={cal[\"ch1_offset_v\"]:+.4f}V) '
@@ -84,7 +84,10 @@ print(f'  BIST all_passed={bist[\"all_passed\"]} checks={len(bist[\"checks\"])} 
 for c in bist['checks']:
     print(f'    - {c[\"name\"]}: passed={c[\"passed\"]} meas={c[\"measured\"]:.4f}{c[\"unit\"]} exp={c[\"expected\"]}')
 assert bist['all_passed'] is True, bist
-assert len(bist['checks']) >= 8, bist
+assert len(bist['checks']) >= 11, bist
+bist_names = {c['name']: c['passed'] for c in bist['checks']}
+for k in ('dio_pupd_ok', 'dio_walking_bridge_ok', 'ext_probe_pins_ok'):
+    assert bist_names.get(k) is True, f'Missing/failed GPIO BIST check {k}: {bist}'
 
 print('=== [5/6] Multi-Waveform Hardware Loopback + FFT Harmonic & External Probe Tests ===')
 def peak_near(peaks, target_hz, tol_hz=500.0):

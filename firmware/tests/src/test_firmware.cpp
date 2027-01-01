@@ -23,6 +23,7 @@
 #include <cstring>
 
 #include "bus_pirate/bp_cli.h"
+#include "hal/gpio_bist.h"
 #include "hal/scope_trigger.h"
 #include "hal/drivers/husb238_pd.h"
 #include "hal/drivers/ina219_mon.h"
@@ -449,7 +450,7 @@ ZTEST(nb_hal_and_cli, test_internal_loopback_bypasses_dut_filter) {
 }
 
 ZTEST(nb_hal_and_cli, test_bist_and_fault_injection_isolation) {
-  // Clean state -> all 8 BIST checks pass
+  // Clean state -> all 11 BIST checks pass (incl. GPIO PU/PD, Walking-Bridge, Ext-Probe)
   nearlybench_sim_v1_FaultInjection no_faults = nearlybench_sim_v1_FaultInjection_init_zero;
   nearlybench_sim_v1_SimBenchState st{};
   zassert_true(nearlybench::hal::SimInjectFault(no_faults, &st));
@@ -457,7 +458,7 @@ ZTEST(nb_hal_and_cli, test_bist_and_fault_injection_isolation) {
   nearlybench_v1_SelfTestReport rep{};
   nearlybench::hal::RunSelfTest(&rep);
   zassert_true(rep.all_passed, "Clean BIST should pass all checks");
-  zassert_equal(rep.checks_count, 8);
+  zassert_equal(rep.checks_count, 11);
 
   // Inject damaged DIO polyfuse -> BIST must catch it
   nearlybench_sim_v1_FaultInjection bad_dio = nearlybench_sim_v1_FaultInjection_init_zero;
@@ -829,4 +830,137 @@ ZTEST(nb_hal_and_cli, test_scope_trigger_modes_auto_normal_single_and_source) {
   nearlybench::hal::ScopeCaptureFrame(req, &fr);
   zassert_true(fr.triggered);
   zassert_equal(fr.ch1_samples.size, 128u);
+}
+
+ZTEST(nb_hal_and_cli, test_gpio_bist_clean_stuck_bridge_tristate_and_level_shifter) {
+  struct MockPinBank {
+    nearlybench::hal::GpioPinMode mode[8]{};
+    uint8_t float_charge = 0;
+    uint8_t stuck_gnd = 0;
+    uint8_t stuck_vcc = 0;
+    uint8_t leak_low_float = 0;  // Simulates pin that fails tri-state high charge-hold
+    int8_t bridge_a = -1;
+    int8_t bridge_b = -1;
+    bool oe_tristate = true;
+    bool bside_pullup = false;
+    uint8_t bside_open_mask = 0;  // Simulates broken SN74LVC4T245 / open PTC on B-side
+  };
+
+  auto make_ops = [](MockPinBank* b) {
+    nearlybench::hal::LevelShifterBistOps ls{};
+    ls.a_side.ctx = b;
+    ls.a_side.set_mode = [](void* ctx, uint8_t pin, nearlybench::hal::GpioPinMode m) {
+      auto* s = static_cast<MockPinBank*>(ctx);
+      if (pin >= 8u) return;
+      if (m == nearlybench::hal::GpioPinMode::kOutputHigh) {
+        s->float_charge |= static_cast<uint8_t>(1u << pin);
+      } else if (m == nearlybench::hal::GpioPinMode::kOutputLow) {
+        s->float_charge &= static_cast<uint8_t>(~(1u << pin));
+      }
+      s->mode[pin] = m;
+    };
+    ls.a_side.read_all = [](void* ctx) -> uint16_t {
+      auto* s = static_cast<MockPinBank*>(ctx);
+      // When SN74LVC4T245 is enabled (OE#=LOW, B->A), B-side 4.7k/100k drives A-side
+      if (!s->oe_tristate) {
+        uint16_t bval = s->bside_pullup ? static_cast<uint16_t>(0xFFu & ~s->bside_open_mask) : 0u;
+        return static_cast<uint16_t>((bval & ~s->stuck_gnd) | s->stuck_vcc);
+      }
+      uint16_t out = 0u;
+      for (uint8_t i = 0; i < 8u; ++i) {
+        bool hi = false;
+        switch (s->mode[i]) {
+          case nearlybench::hal::GpioPinMode::kOutputHigh:
+          case nearlybench::hal::GpioPinMode::kInputPullUp:
+            hi = true;
+            break;
+          case nearlybench::hal::GpioPinMode::kOutputLow:
+          case nearlybench::hal::GpioPinMode::kInputPullDown:
+            hi = false;
+            break;
+          case nearlybench::hal::GpioPinMode::kInputFloating:
+            hi = (((s->float_charge >> i) & 1u) != 0u) && (((s->leak_low_float >> i) & 1u) == 0u);
+            break;
+        }
+        if ((s->stuck_gnd >> i) & 1u) hi = false;
+        if ((s->stuck_vcc >> i) & 1u) hi = true;
+        if (hi) out |= static_cast<uint16_t>(1u << i);
+      }
+      // Apply resistive/direct solder bridge between bridge_a and bridge_b (strong output wins)
+      if (s->bridge_a >= 0 && s->bridge_b >= 0) {
+        const uint8_t a = static_cast<uint8_t>(s->bridge_a);
+        const uint8_t bb = static_cast<uint8_t>(s->bridge_b);
+        const bool a_out = (s->mode[a] == nearlybench::hal::GpioPinMode::kOutputHigh ||
+                            s->mode[a] == nearlybench::hal::GpioPinMode::kOutputLow);
+        const bool b_out = (s->mode[bb] == nearlybench::hal::GpioPinMode::kOutputHigh ||
+                            s->mode[bb] == nearlybench::hal::GpioPinMode::kOutputLow);
+        if (a_out && !b_out) {
+          const bool v = (s->mode[a] == nearlybench::hal::GpioPinMode::kOutputHigh);
+          if (v) out |= static_cast<uint16_t>(1u << bb);
+          else out &= static_cast<uint16_t>(~(1u << bb));
+        } else if (b_out && !a_out) {
+          const bool v = (s->mode[bb] == nearlybench::hal::GpioPinMode::kOutputHigh);
+          if (v) out |= static_cast<uint16_t>(1u << a);
+          else out &= static_cast<uint16_t>(~(1u << a));
+        }
+      }
+      return out;
+    };
+    ls.set_oe_tristate = [](void* ctx, bool tri) {
+      static_cast<MockPinBank*>(ctx)->oe_tristate = tri;
+    };
+    ls.set_bside_pullup = [](void* ctx, bool en) {
+      static_cast<MockPinBank*>(ctx)->bside_pullup = en;
+    };
+    return ls;
+  };
+
+  // 1. Healthy 8-pin bank + healthy Rev1 SN74LVC4T245 level shifter -> 100% PASS
+  MockPinBank clean{};
+  auto ls_clean = nearlybench::hal::RunLevelShifterBist(make_ops(&clean), 8u);
+  zassert_true(ls_clean.all_ok());
+  zassert_equal(ls_clean.a_side.pullup_read, 0xFFu);
+  zassert_equal(ls_clean.a_side.pulldown_read, 0x00u);
+  zassert_equal(ls_clean.b_side_low_read, 0x00u);
+  zassert_equal(ls_clean.b_side_high_read, 0xFFu);
+
+  // 2. Pin 3 shorted to GND -> stuck_low_mask == (1 << 3)
+  MockPinBank gnd_short{};
+  gnd_short.stuck_gnd = (1u << 3);
+  auto r_gnd = nearlybench::hal::RunGpioPinBankBist(make_ops(&gnd_short).a_side, 8u);
+  zassert_false(r_gnd.pupd_ok);
+  zassert_equal(r_gnd.stuck_low_mask, (1u << 3));
+
+  // 3. Pin 5 shorted to VCC -> stuck_high_mask == (1 << 5)
+  MockPinBank vcc_short{};
+  vcc_short.stuck_vcc = (1u << 5);
+  auto r_vcc = nearlybench::hal::RunGpioPinBankBist(make_ops(&vcc_short).a_side, 8u);
+  zassert_false(r_vcc.pupd_ok);
+  zassert_equal(r_vcc.stuck_high_mask, (1u << 5));
+
+  // 4. Solder bridge between Pin 2 and Pin 3 -> PU/PD passes, Walking-1/0 pinpoints 2<->3!
+  MockPinBank bridged{};
+  bridged.bridge_a = 2;
+  bridged.bridge_b = 3;
+  auto r_br = nearlybench::hal::RunGpioPinBankBist(make_ops(&bridged).a_side, 8u);
+  zassert_true(r_br.pupd_ok);
+  zassert_false(r_br.bridge_ok);
+  zassert_equal(r_br.bridge_pin_a, 2);
+  zassert_equal(r_br.bridge_pin_b, 3);
+
+  // 5. Leaky/clamped tri-state pin 6 -> tristate_fail_mask == (1 << 6)
+  MockPinBank leaky{};
+  leaky.leak_low_float = (1u << 6);
+  auto r_leak = nearlybench::hal::RunGpioPinBankBist(make_ops(&leaky).a_side, 8u);
+  zassert_true(r_leak.pupd_ok && r_leak.bridge_ok);
+  zassert_false(r_leak.tristate_ok);
+  zassert_equal(r_leak.tristate_fail_mask, (1u << 6));
+
+  // 6. Open B-side PTC on DIO1 -> A-side passes, B-side switchable 4.7k pull-up catches DIO1!
+  MockPinBank open_ptc{};
+  open_ptc.bside_open_mask = (1u << 1);
+  auto ls_ptc = nearlybench::hal::RunLevelShifterBist(make_ops(&open_ptc), 8u);
+  zassert_true(ls_ptc.a_side.all_ok());
+  zassert_false(ls_ptc.b_side_ok);
+  zassert_equal(ls_ptc.b_side_high_read, 0xFDu);
 }
