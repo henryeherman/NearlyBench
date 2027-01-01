@@ -74,6 +74,36 @@ async fn live_streaming_rpcs_arbitrary_awg_and_dio() {
         .await
         .expect("BusPirateService.SetDioConfig");
     assert_eq!(dio.vref, v1::VrefLevel::Vref3v3 as i32);
+
+    // 5. Internal Loopback mode toggle via ScopeService
+    let st_lb = client
+        .scope_configure(&v1::ScopeConfig {
+            sample_rate_hz: 100_000,
+            record_length: 256,
+            internal_loopback: true,
+            ..Default::default()
+        })
+        .await
+        .expect("ScopeService.Configure loopback=true");
+    assert!(st_lb.internal_loopback);
+    let fr_lb = client
+        .scope_capture(&v1::CaptureRequest {
+            channel_mask: 3,
+            num_samples: 256,
+        })
+        .await
+        .expect("ScopeService.CaptureFrame loopback=true");
+    assert!(fr_lb.internal_loopback);
+    let st_ext = client
+        .scope_configure(&v1::ScopeConfig {
+            sample_rate_hz: 100_000,
+            record_length: 256,
+            internal_loopback: false,
+            ..Default::default()
+        })
+        .await
+        .expect("ScopeService.Configure loopback=false");
+    assert!(!st_ext.internal_loopback);
 }
 
 #[tokio::test]

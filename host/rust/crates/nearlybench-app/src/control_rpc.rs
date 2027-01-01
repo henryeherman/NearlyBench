@@ -54,10 +54,11 @@ pub fn method_catalog() -> Value {
         },
         {
             "name": "app.configure_scope",
-            "description": "Configure oscilloscope sample rate, record length, channel enables, and AC/DC coupling.",
+            "description": "Configure oscilloscope sample rate, record length, internal loopback, channel enables, and AC/DC coupling.",
             "params": {
                 "sample_rate_hz": "u32",
                 "record_length": "u32 (16..512)",
+                "internal_loopback": "optional bool (route AWG1/2 -> Scope CH1/2 internally)",
                 "ch1_enabled": "optional bool",
                 "ch2_enabled": "optional bool",
                 "ch1_ac": "optional bool",
@@ -295,6 +296,10 @@ async fn dispatch_jsonrpc(ctx: &ControlCtx, method: &str, params: &Value) -> Res
                 .get("ch2_ac")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(snap.ch2_ac);
+            let loopback = params
+                .get("internal_loopback")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(snap.scope_loopback);
 
             let cfg = v1::ScopeConfig {
                 sample_rate_hz: rate,
@@ -321,6 +326,7 @@ async fn dispatch_jsonrpc(ctx: &ControlCtx, method: &str, params: &Value) -> Res
                     ..Default::default()
                 }),
                 trigger: None,
+                internal_loopback: loopback,
             };
             send_and_wait(
                 &ctx.cmd_tx,

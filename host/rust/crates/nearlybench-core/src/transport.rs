@@ -129,13 +129,13 @@ impl SerialTransport {
         let bytes = data.to_vec();
         tokio::task::spawn_blocking(move || -> Result<()> {
             let mut f = wr.lock().map_err(|_| anyhow!("serial writer mutex poisoned"))?;
-            // Pace small 1-byte USB-CDC writes (700 us) so on-board debug bridges with
-            // tiny CDC-to-UART TX buffers (such as WCH-LinkE CH32V305 on nanoCH32H417)
-            // never drop bytes on host->target pw_rpc frames.
+            // Pace 1-byte USB-CDC writes above one Full-Speed USB 1 ms frame (1.5 ms)
+            // so host USB scheduling never coalesces multiple bytes into WCH-LinkE's
+            // tiny CH32V305 CDC-to-UART TX FIFO.
             for chunk in bytes.chunks(1) {
                 f.write_all(chunk)?;
                 f.flush()?;
-                std::thread::sleep(std::time::Duration::from_micros(700));
+                std::thread::sleep(std::time::Duration::from_micros(1500));
             }
             Ok(())
         })

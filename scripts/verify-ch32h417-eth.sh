@@ -40,32 +40,52 @@ fw = nb('fw', 'info')
 print('  FirmwareInfo:', fw['status_message'])
 assert 'ETH=UP:100M' in fw['status_message'] or 'ETH=UP:10M' in fw['status_message'], fw
 
-print('=== [3/5] 6-Check Silicon Hardware BIST over Ethernet ===')
+print('=== [3/5] 8-Check Silicon Hardware BIST & Live Self-Cal over Ethernet ===')
+cal = nb('cal')
+assert cal['valid'] is True and cal['crc32'] != 0, cal
 bist = nb('bist')
-print(f'  BIST all_passed={bist[\"all_passed\"]} checks={len(bist[\"checks\"])}')
-assert bist['all_passed'] is True and len(bist['checks']) >= 6, bist
+print(f'  BIST all_passed={bist[\"all_passed\"]} checks={len(bist[\"checks\"])} ({bist[\"duration_ms\"]} ms)')
+assert bist['all_passed'] is True and len(bist['checks']) >= 8, bist
 
-print('=== [4/5] Real DAC1/2 -> ADC1/2 Dual-Channel Waveform Loopback over Ethernet ===')
+print('=== [4/5] Multi-Waveform Loopback + FFT Harmonics + External Mode over Ethernet ===')
+def peak_near(peaks, target_hz, tol_hz=500.0):
+    matches = [p for p in peaks if abs(p['freq_hz'] - target_hz) <= tol_hz]
+    return max(matches, key=lambda p: p['magnitude_v']) if matches else None
+
 awg1 = nb('awg', '--ch', '0', '--wave', 'sine', '--freq', '2500', '--vpp', '2.4')
-awg2 = nb('awg', '--ch', '1', '--wave', 'square', '--freq', '5000', '--vpp', '1.8')
+awg2 = nb('awg', '--ch', '1', '--wave', 'square', '--freq', '2500', '--vpp', '2.0')
 assert awg1['ok'] and awg2['ok'], (awg1, awg2)
-scope = nb('scope', '--rate', '200000', '--samples', '512', '--fft')
+scope = nb('scope', '--rate', '200000', '--samples', '512', '--fft', '--loopback')
 ch1, ch2 = scope['ch1_stats'], scope['ch2_stats']
-print(f'  Scope 200kSPS: CH1={ch1[\"freq_hz\"]:.1f}Hz {ch1[\"vpp_v\"]:.3f}Vpp, CH2={ch2[\"freq_hz\"]:.1f}Hz {ch2[\"vpp_v\"]:.3f}Vpp')
+p1, p2 = scope['ch1_fft_peaks'], scope['ch2_fft_peaks']
+print(f'  Sine/Square 200kSPS: CH1={ch1[\"freq_hz\"]:.1f}Hz {ch1[\"vpp_v\"]:.3f}Vpp, CH2={ch2[\"freq_hz\"]:.1f}Hz {ch2[\"vpp_v\"]:.3f}Vpp')
+assert scope['internal_loopback'] is True
 assert 2350.0 <= ch1['freq_hz'] <= 2650.0 and 2.15 <= ch1['vpp_v'] <= 2.65, ch1
-assert 4750.0 <= ch2['freq_hz'] <= 5250.0 and 1.60 <= ch2['vpp_v'] <= 2.00, ch2
+assert (p1[0]['magnitude_dbv'] - p1[1]['magnitude_dbv']) > 20.0, p1
+sq_f1, sq_f3 = peak_near(p2, 2500.0), peak_near(p2, 7500.0)
+assert sq_f1 and sq_f3 and -13.0 <= (sq_f3['magnitude_dbv'] - sq_f1['magnitude_dbv']) <= -6.5, p2
+
+nb('awg', '--ch', '0', '--wave', 'triangle', '--freq', '2500', '--vpp', '2.0')
+nb('awg', '--ch', '1', '--wave', 'ramp', '--freq', '2500', '--vpp', '2.0')
+sc2 = nb('scope', '--rate', '200000', '--samples', '512', '--fft', '--loopback')
+ramp_f1, ramp_f2 = peak_near(sc2['ch2_fft_peaks'], 2500.0), peak_near(sc2['ch2_fft_peaks'], 5000.0)
+assert ramp_f1 and ramp_f2 and -9.5 <= (ramp_f2['magnitude_dbv'] - ramp_f1['magnitude_dbv']) <= -3.0, sc2['ch2_fft_peaks']
+print(f'  Ramp 2nd even harmonic: {ramp_f2[\"magnitude_dbv\"] - ramp_f1[\"magnitude_dbv\"]:.2f} dB (ideal -6.02 dB)')
+
+ext = nb('scope', '--rate', '200000', '--samples', '256')
+assert ext['internal_loopback'] is False and ext['ch1_stats']['vpp_v'] < 0.8, ext
 
 print('=== [5/5] Sustained 10-Frame Ethernet Scope Burst Throughput Check ===')
 t_start = time.monotonic()
 for _ in range(10):
-    fr = nb('scope', '--rate', '200000', '--samples', '512')
-    assert fr['frame_id'] >= 1
+    fr = nb('scope', '--rate', '200000', '--samples', '512', '--loopback')
+    assert fr['frame_id'] >= 1 and fr['internal_loopback'] is True
 elapsed = time.monotonic() - t_start
 print(f'  10 full 512-sample dual-channel scope CLI round-trips in {elapsed:.2f}s ({10.0/elapsed:.1f} fps via CLI!)')
 
-# Restore default 1 kHz / 2 kHz waveforms & 100 kSPS scope rate
+# Restore default 1 kHz / 2 kHz waveforms & 100 kSPS internal loopback
 nb('awg', '--ch', '0', '--wave', 'sine', '--freq', '1000', '--vpp', '2.0')
 nb('awg', '--ch', '1', '--wave', 'triangle', '--freq', '2000', '--vpp', '1.0')
-nb('scope', '--rate', '100000', '--samples', '256')
+nb('scope', '--rate', '100000', '--samples', '256', '--loopback')
 print('ALL 5 REAL-HARDWARE ETHERNET STAGES PASSED ON PHYSICAL CH32H417QEU6!')
 PY"

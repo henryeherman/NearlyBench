@@ -164,11 +164,16 @@ void AnalogInit(uint32_t hclk_hz) {
   RCC->CFGR2 = (RCC->CFGR2 & ~RCC_HSADCSRC) | (2u << 28);
 
   // 2. Configure analog pins:
-  //    PA3 = ADC1_CH3 (DMM), PA4 = DAC1 / ADC1_CH4 (AWG1/Scope1),
-  //    PA5 = DAC2 / ADC2_CH5 (AWG2/Scope2), PC0 = HSADC0 (20 MSPS burst)
+  //    PA3 = ADC1_CH3 (DMM), PA4 = DAC1 / ADC1_CH4 (AWG1 / Internal Loopback CH1),
+  //    PA5 = DAC2 / ADC2_CH5 (AWG2 / Internal Loopback CH2),
+  //    PA6 = ADC1_CH6 (External Scope CH1, J10.5),
+  //    PA7 = ADC2_CH7 (External Scope CH2, J10.6),
+  //    PC0 = HSADC0 (20 MSPS burst)
   SetPinAnalog(GPIOA, 3);
   SetPinAnalog(GPIOA, 4);
   SetPinAnalog(GPIOA, 5);
+  SetPinAnalog(GPIOA, 6);
+  SetPinAnalog(GPIOA, 7);
   SetPinAnalog(GPIOC, 0);
 
   // 3. Reset & calibrate ADC1 and ADC2
@@ -350,7 +355,8 @@ float ReadAdc2Volts(uint8_t channel, uint8_t avg_samples) {
 namespace {
 
 bool CaptureHsadcBurst(uint32_t sample_rate_hz, uint32_t num_samples,
-                       float* ch1_v, float* ch2_v, uint32_t* actual_rate_hz) {
+                       float* ch1_v, float* ch2_v, uint32_t* actual_rate_hz,
+                       bool internal_loopback) {
   // HSADC clock = USBHSPLL (480 MHz). Hardware divider = (clk_div + 1), max 20 MSPS (div >= 23).
   uint32_t clk_div = 480000000u / std::clamp(sample_rate_hz, 1000000u, 20000000u);
   if (clk_div > 0) clk_div -= 1u;
@@ -394,7 +400,7 @@ bool CaptureHsadcBurst(uint32_t sample_rate_hz, uint32_t num_samples,
 
   if (!done) return false;
 
-  const float ch2_dc = ReadAdc2Volts(5, 4) - kMidscaleVolts;
+  const float ch2_dc = ReadAdc2Volts(internal_loopback ? 5u : 7u, 4) - kMidscaleVolts;
   for (uint32_t i = 0; i < n; ++i) {
     const uint16_t raw10 = g_hsadc_buf0[kHsadcDiscard + i] & 0x03FFu;
     if (ch1_v) ch1_v[i] = (static_cast<float>(raw10) / 1023.0f) * kVddaVolts - kMidscaleVolts;
@@ -407,19 +413,25 @@ bool CaptureHsadcBurst(uint32_t sample_rate_hz, uint32_t num_samples,
 }  // namespace
 
 bool CaptureScopeDual(uint32_t sample_rate_hz, uint32_t num_samples,
-                      float* ch1_v, float* ch2_v, uint32_t* actual_rate_hz) {
+                      float* ch1_v, float* ch2_v, uint32_t* actual_rate_hz,
+                      bool internal_loopback) {
   if (!g_diag.initialized) return false;
 
   const uint32_t n = std::clamp(num_samples, 16u, static_cast<uint32_t>(kMaxScopeSamples));
 
   // Route >1 MSPS bursts to the 10-bit 20 MSPS HSADC0 (PC0)
   if (sample_rate_hz > 1000000u) {
-    return CaptureHsadcBurst(sample_rate_hz, n, ch1_v, ch2_v, actual_rate_hz);
+    return CaptureHsadcBurst(sample_rate_hz, n, ch1_v, ch2_v, actual_rate_hz,
+                             internal_loopback);
   }
 
-  // Simultaneous 12-bit dual-channel capture: ADC1 Ch4 (PA4) + ADC2 Ch5 (PA5),
+  // Simultaneous 12-bit dual-channel capture:
+  //   internal_loopback=true:  ADC1 Ch4 (PA4 / DAC1) + ADC2 Ch5 (PA5 / DAC2)
+  //   internal_loopback=false: ADC1 Ch6 (PA6 / J10.5) + ADC2 Ch7 (PA7 / J10.6)
   // hardware-paced by TIM3 TRGO and transferred via DMA1_Channel1 (32-bit packed).
   const uint32_t target_rate = std::clamp(sample_rate_hz, 1000u, 800000u);
+  const uint8_t ch1_adc = internal_loopback ? 4u : 6u;
+  const uint8_t ch2_adc = internal_loopback ? 5u : 7u;
 
   TIM3->CTLR1 = 0;
   DMA1_Channel1->CFGR = 0;
@@ -427,13 +439,13 @@ bool CaptureScopeDual(uint32_t sample_rate_hz, uint32_t num_samples,
 
   // Select fast sample time (CyclesMode2 = 13.5 cycles; @15 MHz ADC clk -> ~0.9 us/conv)
   const uint8_t smp_mode = (target_rate > 250000u) ? 1u : 3u;
-  SetAdcSampleTime(ADC1, 4, smp_mode);
-  SetAdcSampleTime(ADC2, 5, smp_mode);
+  SetAdcSampleTime(ADC1, ch1_adc, smp_mode);
+  SetAdcSampleTime(ADC2, ch2_adc, smp_mode);
 
   ADC1->RSQR1 = 0;
-  ADC1->RSQR3 = 4u;  // PA4 (DAC1 / Scope CH1)
+  ADC1->RSQR3 = static_cast<uint32_t>(ch1_adc);
   ADC2->RSQR1 = 0;
-  ADC2->RSQR3 = 5u;  // PA5 (DAC2 / Scope CH2)
+  ADC2->RSQR3 = static_cast<uint32_t>(ch2_adc);
 
   // Clear any stale EOC/data left by prior single-shot DMM/VREFINT reads
   (void)ADC1->RDATAR;

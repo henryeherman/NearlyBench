@@ -100,6 +100,9 @@ enum Cmd {
         samples: u32,
         #[arg(long)]
         fft: bool,
+        /// Route AWG1/2 -> Scope CH1/2 internally (PA4/PA5 on CH32H417, TMUX1108 on PCB, DUT bypass on sim)
+        #[arg(long)]
+        loopback: bool,
     },
     /// Configure AWG channel
     Awg {
@@ -294,7 +297,12 @@ async fn main() -> Result<()> {
             "{}",
             serde_json::to_string_pretty(&client.ping(seq).await?)?
         ),
-        Cmd::Scope { rate, samples, fft } => {
+        Cmd::Scope {
+            rate,
+            samples,
+            fft,
+            loopback,
+        } => {
             client
                 .scope_configure(&v1::ScopeConfig {
                     sample_rate_hz: rate,
@@ -311,6 +319,7 @@ async fn main() -> Result<()> {
                         ..Default::default()
                     }),
                     trigger: None,
+                    internal_loopback: loopback,
                 })
                 .await?;
             let frame = client
@@ -332,14 +341,15 @@ async fn main() -> Result<()> {
             let mut out = json!({
                 "frame_id": frame.frame_id,
                 "sample_rate_hz": frame.sample_rate_hz,
+                "internal_loopback": frame.internal_loopback,
                 "ch1_stats": frame.ch1_stats,
                 "ch2_stats": frame.ch2_stats,
             });
             if fft {
                 out["ch1_fft_peaks"] =
-                    serde_json::to_value(top_spectral_peaks(&ch1_v, frame.sample_rate_hz, 3))?;
+                    serde_json::to_value(top_spectral_peaks(&ch1_v, frame.sample_rate_hz, 5))?;
                 out["ch2_fft_peaks"] =
-                    serde_json::to_value(top_spectral_peaks(&ch2_v, frame.sample_rate_hz, 3))?;
+                    serde_json::to_value(top_spectral_peaks(&ch2_v, frame.sample_rate_hz, 5))?;
             }
             println!("{}", serde_json::to_string_pretty(&out)?);
         }

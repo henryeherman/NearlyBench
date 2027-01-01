@@ -204,6 +204,7 @@ fn build_scope_snapshot(frame: v1::ScopeFrame) -> ScopeSnapshot {
         timestamp_ms: frame.timestamp_ms,
         sample_rate_hz: frame.sample_rate_hz,
         num_samples: ch1_v.len().max(ch2_v.len()),
+        internal_loopback: frame.internal_loopback,
         ch1_stats: frame.ch1_stats,
         ch2_stats: frame.ch2_stats,
         ch1_fft_peaks: top_spectral_peaks(&ch1_v, frame.sample_rate_hz, 3),
@@ -275,6 +276,7 @@ pub async fn run_bode_sweep(
                     ..Default::default()
                 }),
                 trigger: None,
+                internal_loopback: false,
             })
             .await?;
 
@@ -460,6 +462,7 @@ pub async fn run_worker_async(
                                 if snap.summary.sample_rate_hz > 0 {
                                     s.scope_rate_hz = snap.summary.sample_rate_hz;
                                 }
+                                s.scope_loopback = snap.summary.internal_loopback;
                                 s.last_scope = Some(snap.summary.clone());
                             });
                             emit(AppEvent::ScopeData(snap));
@@ -480,6 +483,7 @@ pub async fn run_worker_async(
                             shared.update(|s| {
                                 s.scope_rate_hz = st.actual_sample_rate_hz;
                                 s.scope_samples = st.actual_record_length;
+                                s.scope_loopback = st.internal_loopback;
                                 if let Some(ch1) = &cfg.ch1 {
                                     s.ch1_enabled = ch1.enabled;
                                     s.ch1_ac = ch1.coupling == v1::Coupling::Ac as i32;
@@ -1024,11 +1028,12 @@ pub async fn run_worker_async(
                     Ok(frame) => {
                         let snap = build_scope_snapshot(frame);
                         shared.update(|s| {
-                                if snap.summary.sample_rate_hz > 0 {
-                                    s.scope_rate_hz = snap.summary.sample_rate_hz;
-                                }
-                                s.last_scope = Some(snap.summary.clone());
-                            });
+                            if snap.summary.sample_rate_hz > 0 {
+                                s.scope_rate_hz = snap.summary.sample_rate_hz;
+                            }
+                            s.scope_loopback = snap.summary.internal_loopback;
+                            s.last_scope = Some(snap.summary.clone());
+                        });
                         emit(AppEvent::ScopeData(snap));
                     }
                     Err(e) => {

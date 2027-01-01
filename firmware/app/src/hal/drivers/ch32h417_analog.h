@@ -51,11 +51,14 @@ float ReadAdc2Volts(uint8_t channel, uint8_t avg_samples = 8);
 
 // Captures simultaneous dual-channel Scope samples into ch1_v / ch2_v (centered around 0 V
 // by subtracting kMidscaleVolts so bipolar AWG loopback reads symmetric ±V).
-//   - sample_rate_hz <= 1,000,000: TIM3-triggered ADC1(PA4)+ADC2(PA5) RegSimult DMA
+//   - sample_rate_hz <= 1,000,000:
+//       * internal_loopback=true:  TIM3-triggered ADC1(PA4/DAC1) + ADC2(PA5/DAC2) RegSimult DMA
+//       * internal_loopback=false: TIM3-triggered ADC1(PA6/J10.5) + ADC2(PA7/J10.6) RegSimult DMA
 //   - sample_rate_hz >  1,000,000: HSADC0(PC0, 10-bit up to 20 MSPS) DMA burst on CH1
 // Returns true on hardware DMA completion.
 bool CaptureScopeDual(uint32_t sample_rate_hz, uint32_t num_samples,
-                      float* ch1_v, float* ch2_v, uint32_t* actual_rate_hz);
+                      float* ch1_v, float* ch2_v, uint32_t* actual_rate_hz,
+                      bool internal_loopback = true);
 
 AnalogDiag GetAnalogDiag();
 

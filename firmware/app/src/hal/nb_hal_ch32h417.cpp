@@ -128,6 +128,7 @@ void Init() {
   g_scope_cfg.sample_rate_hz = 100000;
   g_scope_cfg.record_length = 256;
   g_scope_cfg.mode = nearlybench_v1_AcquisitionMode_ACQ_MODE_BURST;
+  g_scope_cfg.internal_loopback = true;  // Dev board boots in zero-wire internal DAC->ADC loopback
   g_scope_cfg.has_ch1 = true;
   g_scope_cfg.ch1.enabled = true;
   g_scope_cfg.ch1.vertical_scale_v_per_div = 1.0f;
@@ -242,7 +243,12 @@ void ScopeConfigure(const nearlybench_v1_ScopeConfig& cfg,
   status->actual_sample_rate_hz = g_scope_cfg.sample_rate_hz;
   status->actual_record_length = g_scope_cfg.record_length;
   status->mode = g_scope_cfg.mode;
-  std::strncpy(status->message, "CH32H417 scope configured", sizeof(status->message) - 1);
+  status->internal_loopback = g_scope_cfg.internal_loopback;
+  std::strncpy(status->message,
+               g_scope_cfg.internal_loopback
+                   ? "CH32H417 scope configured (Internal Loopback PA4/PA5)"
+                   : "CH32H417 scope configured (External Probe PA6/PA7)",
+               sizeof(status->message) - 1);
   k_mutex_unlock(&g_h417_lock);
 }
 
@@ -254,17 +260,44 @@ void ScopeCaptureFrame(const nearlybench_v1_CaptureRequest& req,
                                 16u, 512u);
   const uint32_t mask = req.channel_mask ? req.channel_mask : 3u;
   const uint32_t rate = g_scope_cfg.sample_rate_hz ? g_scope_cfg.sample_rate_hz : 100000u;
+  const bool loopback = g_scope_cfg.internal_loopback;
 
   static float ch1_buf[512];
   static float ch2_buf[512];
   uint32_t actual_rate = rate;
-  const bool captured = ch32h417::CaptureScopeDual(rate, n, ch1_buf, ch2_buf, &actual_rate);
+  const bool captured =
+      ch32h417::CaptureScopeDual(rate, n, ch1_buf, ch2_buf, &actual_rate, loopback);
+
+  // Apply live silicon self-calibration & optional AC coupling DC-removal
+  if (captured) {
+    const float g1 = (g_cal.valid && g_cal.ch1_gain_corr > 0.5f) ? g_cal.ch1_gain_corr : 1.0f;
+    const float o1 = g_cal.valid ? g_cal.ch1_offset_v : 0.0f;
+    const float g2 = (g_cal.valid && g_cal.ch2_gain_corr > 0.5f) ? g_cal.ch2_gain_corr : 1.0f;
+    const float o2 = g_cal.valid ? g_cal.ch2_offset_v : 0.0f;
+    for (uint32_t i = 0; i < n; ++i) {
+      ch1_buf[i] = (ch1_buf[i] - o1) * g1;
+      ch2_buf[i] = (ch2_buf[i] - o2) * g2;
+    }
+    if (g_scope_cfg.ch1.coupling == nearlybench_v1_Coupling_COUPLING_AC) {
+      double m1 = 0.0;
+      for (uint32_t i = 0; i < n; ++i) m1 += ch1_buf[i];
+      const float mean1 = static_cast<float>(m1 / static_cast<double>(n));
+      for (uint32_t i = 0; i < n; ++i) ch1_buf[i] -= mean1;
+    }
+    if (g_scope_cfg.ch2.coupling == nearlybench_v1_Coupling_COUPLING_AC) {
+      double m2 = 0.0;
+      for (uint32_t i = 0; i < n; ++i) m2 += ch2_buf[i];
+      const float mean2 = static_cast<float>(m2 / static_cast<double>(n));
+      for (uint32_t i = 0; i < n; ++i) ch2_buf[i] -= mean2;
+    }
+  }
 
   frame->frame_id = ++g_frame_counter;
   frame->timestamp_ms = static_cast<uint32_t>(k_uptime_get_32());
   frame->sample_rate_hz = actual_rate;
   frame->channel_mask = mask;
   frame->triggered = captured;
+  frame->internal_loopback = loopback;
   frame->ch1_volts_per_lsb = 3.3f / 254.0f;
   frame->ch2_volts_per_lsb = 3.3f / 254.0f;
 
@@ -430,11 +463,13 @@ void DmmMeasure(nearlybench_v1_DmmReading* reading) {
   reading->timestamp_ms = static_cast<uint32_t>(k_uptime_get_32());
 
   // Measure live physical voltage on PA3 (J10.2, ADC1_CH3, 0..3.3 V)
+  const float dmm_gain =
+      (g_cal.valid && g_cal.dmm_v_gain_corr > 0.5f) ? g_cal.dmm_v_gain_corr : 1.0f;
   if (g_dmm_cfg.mode == nearlybench_v1_DmmMode_DMM_VOLTS_AC) {
     double sum = 0.0;
     float samples[64];
     for (int i = 0; i < 64; ++i) {
-      samples[i] = ch32h417::ReadAdc1Volts(3, 1);
+      samples[i] = ch32h417::ReadAdc1Volts(3, 1) * dmm_gain;
       sum += samples[i];
       k_busy_wait(100);
     }
@@ -447,7 +482,7 @@ void DmmMeasure(nearlybench_v1_DmmReading* reading) {
     reading->value = static_cast<float>(std::sqrt(var / 64.0));
     std::strncpy(reading->unit, "V", sizeof(reading->unit) - 1);
   } else {
-    const float v_pa3 = ch32h417::ReadAdc1Volts(3, 16);
+    const float v_pa3 = ch32h417::ReadAdc1Volts(3, 16) * dmm_gain;
     reading->value = v_pa3;
     reading->overload = (v_pa3 >= 3.28f);
     std::strncpy(reading->unit,
@@ -532,20 +567,152 @@ void RunSelfTest(nearlybench_v1_SelfTestReport* report) {
   const float err2 = check_dac_loopback(1, 2, 5);
   add_check("dac2_adc5_loopback_ok", err2 <= 0.12f, err2, 0.0f, 0.12f, "V_err", 5);
 
-  // Restore running AWG DMA waveforms on DAC1/DAC2 after DC BIST sweep
+  // 3) Dynamic AC waveform loopback check: 2.5 kHz sine on DAC1 + 5.0 kHz square on DAC2
+  nearlybench_v1_AwgChannelConfig test_awg1 = nearlybench_v1_AwgChannelConfig_init_zero;
+  test_awg1.channel = 0;
+  test_awg1.enabled = true;
+  test_awg1.waveform = nearlybench_v1_WaveformType_WAVEFORM_SINE;
+  test_awg1.frequency_hz = 2500.0f;
+  test_awg1.amplitude_vpp = 2.0f;
+  test_awg1.duty_cycle = 0.5f;
+
+  nearlybench_v1_AwgChannelConfig test_awg2 = nearlybench_v1_AwgChannelConfig_init_zero;
+  test_awg2.channel = 1;
+  test_awg2.enabled = true;
+  test_awg2.waveform = nearlybench_v1_WaveformType_WAVEFORM_SQUARE;
+  test_awg2.frequency_hz = 5000.0f;
+  test_awg2.amplitude_vpp = 1.6f;
+  test_awg2.duty_cycle = 0.5f;
+
+  (void)ch32h417::ConfigureAwgChannel(0, test_awg1, nullptr, 0);
+  (void)ch32h417::ConfigureAwgChannel(1, test_awg2, nullptr, 0);
+  k_busy_wait(500);
+
+  static float bist_ch1[512];
+  static float bist_ch2[512];
+  uint32_t actual_rate = 200000u;
+  const bool ac_ok_cap =
+      ch32h417::CaptureScopeDual(200000u, 512u, bist_ch1, bist_ch2, &actual_rate, true);
+  float ac_freq1 = 0.0f;
+  float ac_vpp1 = 0.0f;
+  if (ac_ok_cap) {
+    float vmin = bist_ch1[0], vmax = bist_ch1[0];
+    double sum = 0.0;
+    for (uint32_t i = 0; i < 512u; ++i) {
+      if (bist_ch1[i] < vmin) vmin = bist_ch1[i];
+      if (bist_ch1[i] > vmax) vmax = bist_ch1[i];
+      sum += bist_ch1[i];
+    }
+    const float vmean = static_cast<float>(sum / 512.0);
+    ac_vpp1 = vmax - vmin;
+    const float hi = vmean + 0.10f * ac_vpp1;
+    const float lo = vmean - 0.10f * ac_vpp1;
+    bool armed = (bist_ch1[0] < lo);
+    int32_t first_idx = -1, last_idx = -1;
+    uint32_t crossings = 0;
+    for (uint32_t i = 1; i < 512u; ++i) {
+      if (!armed && bist_ch1[i] < lo) {
+        armed = true;
+      } else if (armed && bist_ch1[i] >= hi) {
+        armed = false;
+        if (first_idx < 0) first_idx = static_cast<int32_t>(i);
+        last_idx = static_cast<int32_t>(i);
+        ++crossings;
+      }
+    }
+    if (crossings >= 2u && last_idx > first_idx) {
+      ac_freq1 = static_cast<float>(actual_rate) * static_cast<float>(crossings - 1u) /
+                 static_cast<float>(last_idx - first_idx);
+    }
+  }
+  const bool ac_pass = ac_ok_cap && std::fabs(ac_freq1 - 2500.0f) <= 150.0f &&
+                       std::fabs(ac_vpp1 - 2.0f) <= 0.25f;
+  add_check("awg_ac_loopback_ok", ac_pass, ac_freq1, 2500.0f, 150.0f, "Hz", 6);
+
+  // 4) 20 MSPS HSADC0 burst & settled baseline check (verifies DMA + no startup ramp)
+  uint32_t hs_rate = 20000000u;
+  const bool hs_cap =
+      ch32h417::CaptureScopeDual(20000000u, 256u, bist_ch1, bist_ch2, &hs_rate, true);
+  float hs_vpp = 9.9f;
+  if (hs_cap) {
+    float vmin = bist_ch1[0], vmax = bist_ch1[0];
+    for (uint32_t i = 1; i < 256u; ++i) {
+      if (bist_ch1[i] < vmin) vmin = bist_ch1[i];
+      if (bist_ch1[i] > vmax) vmax = bist_ch1[i];
+    }
+    hs_vpp = vmax - vmin;
+  }
+  add_check("hsadc_20msps_ok", hs_cap && hs_rate == 20000000u && hs_vpp <= 0.12f,
+            hs_vpp, 0.01f, 0.12f, "Vpp", 7);
+
+  // Restore running AWG DMA waveforms on DAC1/DAC2 after BIST sweep
   (void)ch32h417::ConfigureAwgChannel(
       0, g_awg[0], g_custom_lut_len[0] ? g_custom_lut[0] : nullptr, g_custom_lut_len[0]);
   (void)ch32h417::ConfigureAwgChannel(
       1, g_awg[1], g_custom_lut_len[1] ? g_custom_lut[1] : nullptr, g_custom_lut_len[1]);
 
-  report->all_passed = (report->pass_bitmask == 0x3Fu);
+  report->all_passed = (report->pass_bitmask == 0xFFu);
   report->duration_ms = k_uptime_get_32() - start;
   k_mutex_unlock(&g_h417_lock);
 }
 
 void RunSelfCalibration(nearlybench_v1_CalibrationData* cal) {
   k_mutex_lock(&g_h417_lock, K_FOREVER);
+
+  // Measure real silicon internal bandgap VREFINT (~1.20 V) and 3-point DAC->ADC
+  // loopback transfer function on CH1 (PA4) and CH2 (PA5) with zero external wires.
+  const float vref = ch32h417::ReadAdc1Volts(17, 32);
+  const float dmm_gain = (vref > 1.05f && vref < 1.35f)
+                             ? std::clamp(1.20f / vref, 0.90f, 1.10f)
+                             : 1.0f;
+
+  auto cal_channel = [](uint8_t dac_ch, uint8_t adc_idx, uint8_t adc_ch,
+                        float* out_offset_v, float* out_gain_corr) {
+    // 3 points around 1.65 V virtual center: -0.825 V (1024), 0.0 V (2048), +0.825 V (3072)
+    static constexpr uint16_t kCodes[3] = {1024u, 2048u, 3072u};
+    float meas_bipolar[3] = {};
+    float exp_bipolar[3] = {};
+    for (int i = 0; i < 3; ++i) {
+      ch32h417::SetDacStaticCode(dac_ch, kCodes[i]);
+      k_busy_wait(250);
+      const float v_raw = (adc_idx == 1) ? ch32h417::ReadAdc1Volts(adc_ch, 32)
+                                         : ch32h417::ReadAdc2Volts(adc_ch, 32);
+      meas_bipolar[i] = v_raw - ch32h417::kMidscaleVolts;
+      exp_bipolar[i] =
+          (static_cast<float>(kCodes[i]) / 4095.0f) * ch32h417::kVddaVolts -
+          ch32h417::kMidscaleVolts;
+    }
+    const float offset = std::clamp(meas_bipolar[1] - exp_bipolar[1], -0.15f, 0.15f);
+    const float span_meas = meas_bipolar[2] - meas_bipolar[0];
+    const float span_exp = exp_bipolar[2] - exp_bipolar[0];
+    const float gain = (span_meas > 1.0f)
+                           ? std::clamp(span_exp / span_meas, 0.90f, 1.10f)
+                           : 1.0f;
+    *out_offset_v = offset;
+    *out_gain_corr = gain;
+  };
+
+  float ch1_off = 0.0f, ch1_gain = 1.0f;
+  float ch2_off = 0.0f, ch2_gain = 1.0f;
+  cal_channel(0, 1, 4, &ch1_off, &ch1_gain);
+  cal_channel(1, 2, 5, &ch2_off, &ch2_gain);
+
+  // Restore running AWG waveforms immediately after DC calibration sweep
+  (void)ch32h417::ConfigureAwgChannel(
+      0, g_awg[0], g_custom_lut_len[0] ? g_custom_lut[0] : nullptr, g_custom_lut_len[0]);
+  (void)ch32h417::ConfigureAwgChannel(
+      1, g_awg[1], g_custom_lut_len[1] ? g_custom_lut[1] : nullptr, g_custom_lut_len[1]);
+
+  storage::FillDefaultCalibration(&g_cal);
+  g_cal.ch1_offset_v = ch1_off;
+  g_cal.ch1_gain_corr = ch1_gain;
+  g_cal.ch2_offset_v = ch2_off;
+  g_cal.ch2_gain_corr = ch2_gain;
+  g_cal.dmm_v_gain_corr = dmm_gain;
   g_cal.timestamp_ms = k_uptime_get_32();
+  g_cal.crc32 = storage::ComputeCalibrationCrc(g_cal);
+  g_cal.valid = true;
+
   *cal = g_cal;
   k_mutex_unlock(&g_h417_lock);
 }

@@ -137,6 +137,7 @@ void Ad9288FlexIoCapture::Configure(const nearlybench_v1_ScopeConfig& cfg,
   status->actual_sample_rate_hz = cfg_.sample_rate_hz;
   status->actual_record_length = cfg_.record_length;
   status->mode = cfg_.mode;
+  status->internal_loopback = cfg_.internal_loopback;
   std::strncpy(status->message,
                hw_ready_ ? "FlexIO0 configured" : "FlexIO0 not ready",
                sizeof(status->message) - 1);
@@ -163,6 +164,7 @@ void Ad9288FlexIoCapture::CaptureFrame(const nearlybench_v1_CaptureRequest& req,
   frame->timestamp_ms = static_cast<uint32_t>(k_uptime_get_32());
   frame->sample_rate_hz = cfg_.sample_rate_hz;
   frame->channel_mask = mask;
+  frame->internal_loopback = cfg_.internal_loopback;
   frame->triggered = true;
 
   const float ch1_div = cfg_.ch1.vertical_scale_v_per_div > 0.01f

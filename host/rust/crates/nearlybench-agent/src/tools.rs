@@ -198,10 +198,18 @@ pub async fn dispatch_tool(
             Ok(serde_json::to_value(client.awg_set_channel(&cfg).await?)?)
         }
         "nb_capture_scope" => {
-            if let Some(rate) = args.get("sample_rate_hz").and_then(|v| v.as_u64()) {
+            if args.get("sample_rate_hz").is_some() || args.get("internal_loopback").is_some() {
+                let rate = args
+                    .get("sample_rate_hz")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(100_000) as u32;
                 let len = args.get("num_samples").and_then(|v| v.as_u64()).unwrap_or(256) as u32;
+                let loopback = args
+                    .get("internal_loopback")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
                 let cfg = v1::ScopeConfig {
-                    sample_rate_hz: rate as u32,
+                    sample_rate_hz: rate,
                     record_length: len,
                     mode: v1::AcquisitionMode::AcqModeBurst as i32,
                     ch1: Some(v1::ScopeChannelConfig {
@@ -215,6 +223,7 @@ pub async fn dispatch_tool(
                         ..Default::default()
                     }),
                     trigger: None,
+                    internal_loopback: loopback,
                 };
                 client.scope_configure(&cfg).await?;
             }

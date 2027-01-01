@@ -66,20 +66,27 @@ pub fn compute_spectrum_dbv(samples: &[f64], sample_rate_hz: u32) -> Vec<[f64; 2
     curve
 }
 
-/// Computes top spectral peaks via Hann-windowed DFT.
+/// Computes top distinct spectral peaks (local maxima) via Hann-windowed DFT.
+/// Picking local maxima avoids returning adjacent Hann main-lobe shoulder bins
+/// as separate "peaks", so fundamental + 2nd/3rd/5th harmonics are cleanly resolved.
 pub fn top_spectral_peaks(samples: &[f64], sample_rate_hz: u32, top_k: usize) -> Vec<SpectralPeak> {
     let spectrum = compute_spectrum_dbv(samples, sample_rate_hz);
-    let mut bins: Vec<SpectralPeak> = spectrum
-        .into_iter()
-        .map(|[freq_hz, magnitude_dbv]| SpectralPeak {
-            freq_hz,
-            magnitude_v: 10f64.powf(magnitude_dbv / 20.0),
-            magnitude_dbv,
-        })
-        .collect();
-    bins.sort_by(|a, b| b.magnitude_v.total_cmp(&a.magnitude_v));
-    bins.truncate(top_k);
-    bins
+    let mut peaks: Vec<SpectralPeak> = Vec::new();
+    for i in 0..spectrum.len() {
+        let [freq_hz, mag_dbv] = spectrum[i];
+        let left_ok = i == 0 || mag_dbv >= spectrum[i - 1][1];
+        let right_ok = i + 1 == spectrum.len() || mag_dbv > spectrum[i + 1][1];
+        if left_ok && right_ok {
+            peaks.push(SpectralPeak {
+                freq_hz,
+                magnitude_v: 10f64.powf(mag_dbv / 20.0),
+                magnitude_dbv: mag_dbv,
+            });
+        }
+    }
+    peaks.sort_by(|a, b| b.magnitude_v.total_cmp(&a.magnitude_v));
+    peaks.truncate(top_k);
+    peaks
 }
 
 /// Evaluates the complex phasor (magnitude, phase_rad) of `samples` at exact `tone_hz`
@@ -165,6 +172,47 @@ mod tests {
         assert!(!peaks.is_empty());
         assert!((peaks[0].freq_hz - 1000.0).abs() < 130.0);
         assert!((peaks[0].magnitude_v - 1.0).abs() < 0.15);
+    }
+
+    #[test]
+    fn distinguishes_square_and_ramp_harmonics() {
+        let fs = 204_800u32;
+        let n = 512usize;
+        let f0 = 2_400.0; // Exact bin k = 6 (df = 400 Hz)
+        let sq: Vec<f64> = (0..n)
+            .map(|i| {
+                let phase = (f0 * (i as f64) / (fs as f64)).fract();
+                if phase < 0.5 { 1.0 } else { -1.0 }
+            })
+            .collect();
+        let sq_peaks = top_spectral_peaks(&sq, fs, 4);
+        assert!((sq_peaks[0].freq_hz - f0).abs() < 450.0, "sq f0={:?}", sq_peaks);
+        assert!(
+            (sq_peaks[1].freq_hz - 3.0 * f0).abs() < 450.0,
+            "square 2nd strongest peak must be 3rd harmonic: {:?}",
+            sq_peaks
+        );
+        let rel_3rd = sq_peaks[1].magnitude_dbv - sq_peaks[0].magnitude_dbv;
+        assert!(
+            (-11.5..=-7.5).contains(&rel_3rd),
+            "square 3rd harmonic should be ~-9.5 dB, got {rel_3rd:.2} dB"
+        );
+
+        let ramp: Vec<f64> = (0..n)
+            .map(|i| 2.0 * (f0 * (i as f64) / (fs as f64)).fract() - 1.0)
+            .collect();
+        let ramp_peaks = top_spectral_peaks(&ramp, fs, 4);
+        assert!((ramp_peaks[0].freq_hz - f0).abs() < 450.0);
+        assert!(
+            (ramp_peaks[1].freq_hz - 2.0 * f0).abs() < 450.0,
+            "ramp 2nd strongest peak must be 2nd even harmonic: {:?}",
+            ramp_peaks
+        );
+        let rel_2nd = ramp_peaks[1].magnitude_dbv - ramp_peaks[0].magnitude_dbv;
+        assert!(
+            (-8.0..=-4.0).contains(&rel_2nd),
+            "ramp 2nd harmonic should be ~-6.0 dB, got {rel_2nd:.2} dB"
+        );
     }
 
     #[test]

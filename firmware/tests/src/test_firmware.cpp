@@ -379,6 +379,74 @@ ZTEST(nb_hal_and_cli, test_awg_arbitrary_lut_and_ac_coupling) {
                "AC-coupled CH2 should strip DC offset");
 }
 
+ZTEST(nb_hal_and_cli, test_internal_loopback_bypasses_dut_filter) {
+  // Load heavily attenuating RC low-pass DUT (fc ~ 1.59 kHz)
+  nearlybench_sim_v1_SimBenchConfig bcfg = nearlybench_sim_v1_SimBenchConfig_init_zero;
+  bcfg.dut = nearlybench_sim_v1_VirtualDutType_DUT_RC_LOWPASS;
+  bcfg.r_ohms = 1000.0f;
+  bcfg.c_farads = 100e-9f;
+  bcfg.noise_mv_rms = 1.0f;
+  bcfg.usb_pd_wattage_w = 45;
+  nearlybench_sim_v1_SimBenchState bst{};
+  zassert_true(nearlybench::hal::SimConfigureBench(bcfg, &bst));
+
+  // Drive AWG1 = 10 kHz 4 Vpp Sine (attenuated by RC DUT), AWG2 = 2 kHz 2 Vpp Triangle
+  nearlybench_v1_AwgStatus awg_st{};
+  nearlybench_v1_AwgChannelConfig a1 = nearlybench_v1_AwgChannelConfig_init_zero;
+  a1.channel = 0;
+  a1.enabled = true;
+  a1.waveform = nearlybench_v1_WaveformType_WAVEFORM_SINE;
+  a1.frequency_hz = 10000.0f;
+  a1.amplitude_vpp = 4.0f;
+  nearlybench::hal::AwgSetChannel(a1, &awg_st);
+
+  nearlybench_v1_AwgChannelConfig a2 = nearlybench_v1_AwgChannelConfig_init_zero;
+  a2.channel = 1;
+  a2.enabled = true;
+  a2.waveform = nearlybench_v1_WaveformType_WAVEFORM_TRIANGLE;
+  a2.frequency_hz = 2000.0f;
+  a2.amplitude_vpp = 2.0f;
+  nearlybench::hal::AwgSetChannel(a2, &awg_st);
+
+  nearlybench_v1_ScopeConfig scfg = nearlybench_v1_ScopeConfig_init_zero;
+  scfg.sample_rate_hz = 200000;
+  scfg.record_length = 256;
+  scfg.has_ch1 = true;
+  scfg.ch1.enabled = true;
+  scfg.ch1.vertical_scale_v_per_div = 1.0f;
+  scfg.has_ch2 = true;
+  scfg.ch2.enabled = true;
+  scfg.ch2.vertical_scale_v_per_div = 1.0f;
+  scfg.internal_loopback = false;
+
+  nearlybench_v1_ScopeStatus sst{};
+  nearlybench::hal::ScopeConfigure(scfg, &sst);
+  zassert_false(sst.internal_loopback);
+
+  nearlybench_v1_CaptureRequest req = nearlybench_v1_CaptureRequest_init_zero;
+  req.channel_mask = 3;
+  req.num_samples = 256;
+  nearlybench_v1_ScopeFrame ext_frame{};
+  nearlybench::hal::ScopeCaptureFrame(req, &ext_frame);
+  zassert_false(ext_frame.internal_loopback);
+  zassert_true(ext_frame.ch2_stats.vpp_v < 1.1f,
+               "External DUT mode must attenuate 10 kHz through 1.59 kHz RC lowpass");
+
+  // Flip Internal Loopback ON -> CH2 must bypass RC filter and receive AWG2 (2 Vpp) directly
+  scfg.internal_loopback = true;
+  nearlybench::hal::ScopeConfigure(scfg, &sst);
+  zassert_true(sst.internal_loopback);
+  nearlybench_v1_ScopeFrame lb_frame{};
+  nearlybench::hal::ScopeCaptureFrame(req, &lb_frame);
+  zassert_true(lb_frame.internal_loopback);
+  zassert_true(lb_frame.ch2_stats.vpp_v > 1.7f && lb_frame.ch2_stats.vpp_v < 2.3f,
+               "Internal loopback must bypass DUT and capture AWG2 2.0 Vpp directly");
+
+  // Restore external mode for subsequent tests
+  scfg.internal_loopback = false;
+  nearlybench::hal::ScopeConfigure(scfg, &sst);
+}
+
 ZTEST(nb_hal_and_cli, test_bist_and_fault_injection_isolation) {
   // Clean state -> all 8 BIST checks pass
   nearlybench_sim_v1_FaultInjection no_faults = nearlybench_sim_v1_FaultInjection_init_zero;

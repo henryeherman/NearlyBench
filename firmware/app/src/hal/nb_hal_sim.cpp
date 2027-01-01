@@ -524,7 +524,10 @@ void ScopeConfigure(const nearlybench_v1_ScopeConfig& cfg,
   status->actual_sample_rate_hz = rate;
   status->actual_record_length = len;
   status->mode = g_sim.scope_cfg.mode;
-  std::strncpy(status->message, "OK", sizeof(status->message) - 1);
+  status->internal_loopback = g_sim.scope_cfg.internal_loopback;
+  std::strncpy(status->message,
+               g_sim.scope_cfg.internal_loopback ? "OK (Internal Loopback)" : "OK",
+               sizeof(status->message) - 1);
   k_mutex_unlock(&g_sim_lock);
 }
 
@@ -545,6 +548,7 @@ void ScopeCaptureFrame(const nearlybench_v1_CaptureRequest& req,
   frame->channel_mask = mask;
   frame->trigger_index = 0;
   frame->triggered = true;
+  frame->internal_loopback = g_sim.scope_cfg.internal_loopback;
 
   // Compute full-scale vertical span (±4 divs around offset -> 256 LSBs)
   const float ch1_div = g_sim.scope_cfg.ch1.vertical_scale_v_per_div > 0.01f
@@ -588,7 +592,10 @@ void ScopeCaptureFrame(const nearlybench_v1_CaptureRequest& req,
     float v1 = awg1;
     float v2 = awg2;
 
-    switch (g_sim.bench.dut) {
+    const auto effective_dut = g_sim.scope_cfg.internal_loopback
+                                   ? nearlybench_sim_v1_VirtualDutType_DUT_LOOPBACK
+                                   : g_sim.bench.dut;
+    switch (effective_dut) {
       case nearlybench_sim_v1_VirtualDutType_DUT_LOOPBACK:
         v1 = awg1;
         v2 = awg2;

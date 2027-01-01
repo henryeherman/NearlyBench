@@ -42,6 +42,7 @@ pub struct NearlyBenchApp {
     // Scope & FFT
     scope_rate_hz: u32,
     scope_samples: u32,
+    scope_loopback: bool,
     ch1_enabled: bool,
     ch2_enabled: bool,
     ch1_ac: bool,
@@ -142,6 +143,7 @@ impl NearlyBenchApp {
 
             scope_rate_hz: 100_000,
             scope_samples: 256,
+            scope_loopback: false,
             ch1_enabled: true,
             ch2_enabled: true,
             ch1_ac: false,
@@ -245,6 +247,7 @@ impl NearlyBenchApp {
                 AppEvent::SyncScopeConfig(cfg) => {
                     self.scope_rate_hz = cfg.sample_rate_hz;
                     self.scope_samples = cfg.record_length;
+                    self.scope_loopback = cfg.internal_loopback;
                     if let Some(ch1) = cfg.ch1 {
                         self.ch1_enabled = ch1.enabled;
                         self.ch1_ac = ch1.coupling == v1::Coupling::Ac as i32;
@@ -258,6 +261,7 @@ impl NearlyBenchApp {
                     if snap.frame.sample_rate_hz > 0 {
                         self.scope_rate_hz = snap.frame.sample_rate_hz;
                     }
+                    self.scope_loopback = snap.frame.internal_loopback;
                     self.last_scope = Some(snap);
                 }
                 AppEvent::AwgState(st) => {
@@ -426,9 +430,58 @@ impl NearlyBenchApp {
                     ..Default::default()
                 }),
                 trigger: None,
+                internal_loopback: self.scope_loopback,
             },
             reply: None,
         });
+    }
+
+    fn start_loopback_demo(&mut self) {
+        self.active_tab = ActiveTab::Scope;
+        self.shared.update(|s| s.active_tab = ActiveTab::Scope);
+        self.scope_rate_hz = 100_000;
+        self.scope_samples = 256;
+        self.scope_loopback = true;
+        self.ch1_enabled = true;
+        self.ch2_enabled = true;
+        self.ch1_ac = false;
+        self.ch2_ac = false;
+        self.show_fft = true;
+        self.running = true;
+
+        self.awg_cfg[0] = v1::AwgChannelConfig {
+            channel: 0,
+            enabled: true,
+            waveform: v1::WaveformType::WaveformSine as i32,
+            frequency_hz: 1000.0,
+            amplitude_vpp: 2.0,
+            offset_v: 0.0,
+            phase_deg: 0.0,
+            duty_cycle: 0.5,
+        };
+        self.awg_cfg[1] = v1::AwgChannelConfig {
+            channel: 1,
+            enabled: true,
+            waveform: v1::WaveformType::WaveformTriangle as i32,
+            frequency_hz: 2000.0,
+            amplitude_vpp: 1.0,
+            offset_v: 0.0,
+            phase_deg: 0.0,
+            duty_cycle: 0.5,
+        };
+        let _ = self.cmd_tx.send(AppCommand::SetAwg {
+            cfg: self.awg_cfg[0],
+            reply: None,
+        });
+        let _ = self.cmd_tx.send(AppCommand::SetAwg {
+            cfg: self.awg_cfg[1],
+            reply: None,
+        });
+        self.send_scope_config();
+        let _ = self.cmd_tx.send(AppCommand::SetRunning(true));
+        self.status_line =
+            "Demo mode: Internal Loopback ON (AWG1 1 kHz Sine + AWG2 2 kHz Triangle @ 100 kSPS)"
+                .to_string();
     }
 
     fn send_psu_setpoints(&self, clear_faults: bool) {
@@ -724,6 +777,32 @@ impl NearlyBenchApp {
             if ui.checkbox(&mut self.show_fft, "Show FFT Spectrum").changed() {
                 let show_fft = self.show_fft;
                 self.shared.update(|s| s.show_fft = show_fft);
+            }
+            ui.separator();
+            let lb_btn = if self.scope_loopback {
+                egui::Button::new(
+                    RichText::new("LOOPBACK: AWG->Scope")
+                        .strong()
+                        .color(Color32::BLACK),
+                )
+                .fill(Color32::from_rgb(255, 193, 7))
+            } else {
+                egui::Button::new(
+                    RichText::new("Input: External Probe").color(Color32::from_gray(220)),
+                )
+            };
+            if ui
+                .add(lb_btn)
+                .on_hover_text(
+                    "Toggle internal AWG1/2 -> Scope CH1/2 loopback.\n\
+                     • CH32H417: PA4/PA5 internal pads vs PA6/PA7 external inputs on J10\n\
+                     • NearlyBench PCB: TMUX1108 internal calibration/loopback mux\n\
+                     • QEMU Simulator: bypasses virtual DUT directly to AWG1/2",
+                )
+                .clicked()
+            {
+                self.scope_loopback = !self.scope_loopback;
+                self.send_scope_config();
             }
         });
 
@@ -1384,6 +1463,22 @@ impl eframe::App for NearlyBenchApp {
                     self.active_tab = ActiveTab::BusPirateBist;
                     self.shared.update(|s| s.active_tab = ActiveTab::BusPirateBist);
                     let _ = self.cmd_tx.send(AppCommand::RunBist { reply: None });
+                }
+                if ui
+                    .button("Self-Cal")
+                    .on_hover_text("Run zero-wire internal VREFINT + DAC->ADC self-calibration")
+                    .clicked()
+                {
+                    let _ = self.cmd_tx.send(AppCommand::RunSelfCal { reply: None });
+                }
+                if ui
+                    .button("Demo")
+                    .on_hover_text(
+                        "One-click zero-wire demo: Internal Loopback ON + 1 kHz Sine & 2 kHz Triangle",
+                    )
+                    .clicked()
+                {
+                    self.start_loopback_demo();
                 }
 
                 if !self.control_bind.is_empty() {
