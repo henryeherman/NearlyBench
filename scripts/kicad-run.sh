@@ -33,4 +33,4 @@ exec docker run --rm ${TTY_FLAGS} \
     ${DOCKER_EXTRA_ARGS} \
     -w /workspace \
     "${IMAGE}" \
-    bash -c 'export PATH="/opt/kicad-venv/bin:${PATH}"; '"$*"
+    bash -c 'export PATH="/opt/kicad-venv/bin:${PATH}"; mkdir -p /tmp/kicad-data/config/kicad/9.0; [ -f /tmp/kicad-data/config/kicad/9.0/sym-lib-table ] || cp /usr/share/kicad/template/sym-lib-table /tmp/kicad-data/config/kicad/9.0/; [ -f /tmp/kicad-data/config/kicad/9.0/fp-lib-table ] || cp /usr/share/kicad/template/fp-lib-table /tmp/kicad-data/config/kicad/9.0/; '"$*"

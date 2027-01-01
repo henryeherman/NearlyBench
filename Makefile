@@ -291,7 +291,7 @@ kicad-verify-libs:
 	$(KICAD_RUN) 'python3 /workspace/scripts/verify-kicad-libs.py'
 
 kicad-erc:
-	$(KICAD_RUN) 'mkdir -p /workspace/hardware/kicad/out && kicad-cli sch erc --exit-code-violations --severity-all --output /workspace/hardware/kicad/out/erc.rpt $(KICAD_SCH) && cat /workspace/hardware/kicad/out/erc.rpt'
+	$(KICAD_RUN) 'set -e; mkdir -p /workspace/hardware/kicad/out; for s in /workspace/hardware/kicad/nearlybench_rev1/*.kicad_sch; do kicad-cli sch export netlist --output /tmp/check.net "$$s" >/dev/null || { echo "FAIL: cannot parse $$s"; exit 1; }; done; kicad-cli sch erc --exit-code-violations --severity-all --output /workspace/hardware/kicad/out/erc.rpt $(KICAD_SCH) && cat /workspace/hardware/kicad/out/erc.rpt'
 
 kicad-drc:
 	$(KICAD_RUN) 'mkdir -p /workspace/hardware/kicad/out && kicad-cli pcb drc --exit-code-violations --output /workspace/hardware/kicad/out/drc.rpt $(KICAD_PCB) && cat /workspace/hardware/kicad/out/drc.rpt'
