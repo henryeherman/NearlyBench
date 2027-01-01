@@ -22,6 +22,41 @@ const COLOR_VPLUS: Color32 = Color32::from_rgb(239, 83, 80);  // Red Banana Jack
 const COLOR_VMINUS: Color32 = Color32::from_rgb(66, 165, 245); // Blue Banana Jack
 const COLOR_VPWR: Color32 = Color32::from_rgb(255, 167, 38);  // Orange Banana Jack
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct EthLinkInfo {
+    link_up: bool,
+    speed_mbps: u32,
+    rx_packets: u32,
+    tx_packets: u32,
+}
+
+/// Parses live Ethernet PHY link state embedded in `FirmwareInfo.status_message`
+/// (e.g. `"H417 480MHz/120MHz BRR=1042 VREF=1.21V ETH=UP:100M(17/16)"`).
+fn parse_eth_status(status_msg: &str) -> Option<EthLinkInfo> {
+    let idx = status_msg.find("ETH=")?;
+    let rest = &status_msg[idx + 4..];
+    let token = rest.split_whitespace().next()?;
+    let (link_up, after_state) = if let Some(s) = token.strip_prefix("UP:") {
+        (true, s)
+    } else {
+        (false, token.strip_prefix("DN:")?)
+    };
+    let (speed_str, after_m) = after_state.split_once('M')?;
+    let speed_mbps = speed_str.parse::<u32>().ok()?;
+    let (rx_packets, tx_packets) = after_m
+        .strip_prefix('(')
+        .and_then(|s| s.strip_suffix(')'))
+        .and_then(|s| s.split_once('/'))
+        .and_then(|(rx, tx)| Some((rx.parse::<u32>().ok()?, tx.parse::<u32>().ok()?)))
+        .unwrap_or((0, 0));
+    Some(EthLinkInfo {
+        link_up,
+        speed_mbps,
+        rx_packets,
+        tx_packets,
+    })
+}
+
 pub struct NearlyBenchApp {
     cmd_tx: Sender<AppCommand>,
     evt_rx: Receiver<AppEvent>,
@@ -1752,6 +1787,35 @@ impl NearlyBenchApp {
                 ui.group(|ui| {
                     ui.heading("Live Board & Link Health");
                     if let Some(fw) = &self.last_fw {
+                        if let Some(eth) = parse_eth_status(&fw.status_message) {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new("Ethernet PHY (J11):").strong());
+                                if eth.link_up {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "● LINK UP ({} Mbps)",
+                                            eth.speed_mbps
+                                        ))
+                                        .strong()
+                                        .color(Color32::LIGHT_GREEN),
+                                    );
+                                } else {
+                                    ui.label(
+                                        RichText::new("○ LINK DOWN (No Cable / Auto-Neg)")
+                                            .strong()
+                                            .color(Color32::from_rgb(255, 193, 7)),
+                                    );
+                                }
+                                ui.label(
+                                    RichText::new(format!(
+                                        "| RX: {} pkts  TX: {} pkts",
+                                        eth.rx_packets, eth.tx_packets
+                                    ))
+                                    .monospace()
+                                    .color(Color32::from_gray(215)),
+                                );
+                            });
+                        }
                         ui.label(
                             RichText::new(&fw.status_message)
                                 .monospace()
@@ -1981,6 +2045,42 @@ impl eframe::App for NearlyBenchApp {
                 };
                 ui.label(conn_badge);
 
+                if let Some(eth) = self
+                    .last_fw
+                    .as_ref()
+                    .and_then(|fw| parse_eth_status(&fw.status_message))
+                {
+                    let (eth_text, eth_tip) = if eth.link_up {
+                        (
+                            RichText::new(format!("● ETH {}M", eth.speed_mbps))
+                                .strong()
+                                .color(Color32::from_rgb(90, 225, 145)),
+                            format!(
+                                "On-board 10/100M Ethernet UP ({} Mbps)\nRX: {} packets | TX: {} packets\nClick to inspect Board & Link Health.",
+                                eth.speed_mbps, eth.rx_packets, eth.tx_packets
+                            ),
+                        )
+                    } else {
+                        (
+                            RichText::new("○ ETH DOWN")
+                                .strong()
+                                .color(Color32::from_rgb(255, 193, 7)),
+                            format!(
+                                "On-board Ethernet Link DOWN (0 Mbps)\nRX: {} packets | TX: {} packets\nPlug RJ45 cable into J11 or inspect Link Health.",
+                                eth.rx_packets, eth.tx_packets
+                            ),
+                        )
+                    };
+                    if ui
+                        .add(egui::Label::new(eth_text).sense(egui::Sense::click()))
+                        .on_hover_text(eth_tip)
+                        .clicked()
+                    {
+                        self.active_tab = ActiveTab::SelfTest;
+                        self.shared.update(|s| s.active_tab = ActiveTab::SelfTest);
+                    }
+                }
+
                 ui.separator();
                 let run_label = if self.running { "⏸ STOP" } else { "▶ RUN" };
                 if ui.button(run_label).clicked() {
@@ -2078,5 +2178,33 @@ impl eframe::App for NearlyBenchApp {
                 ActiveTab::SimBench => self.ui_sim_tab(ui),
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_ch32h417_eth_link_status() {
+        assert_eq!(
+            parse_eth_status("H417 480MHz/120MHz BRR=1042 VREF=1.21V ETH=UP:100M(17/16)"),
+            Some(EthLinkInfo {
+                link_up: true,
+                speed_mbps: 100,
+                rx_packets: 17,
+                tx_packets: 16,
+            })
+        );
+        assert_eq!(
+            parse_eth_status("H417 480MHz/120MHz BRR=1042 VREF=1.21V ETH=DN:0M(0/0)"),
+            Some(EthLinkInfo {
+                link_up: false,
+                speed_mbps: 0,
+                rx_packets: 0,
+                tx_packets: 0,
+            })
+        );
+        assert_eq!(parse_eth_status("QEMU simulator ready"), None);
     }
 }

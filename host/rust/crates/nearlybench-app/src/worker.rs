@@ -1063,6 +1063,12 @@ pub async fn run_worker_async(
                     emit(AppEvent::DmmReading(d));
                 }
             }
+            if poll_tick.is_multiple_of(16) {
+                if let Ok(fw) = c.fw_get_info().await {
+                    shared.update(|s| s.fw_info = Some(fw.clone()));
+                    emit(AppEvent::FwInfo(fw));
+                }
+            }
         }
 
         tokio::time::sleep(Duration::from_millis(80)).await;
