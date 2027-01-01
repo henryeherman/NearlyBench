@@ -81,6 +81,8 @@ pub struct NearlyBenchApp {
     bp_log: Vec<String>,
     last_bist: Option<v1::SelfTestReport>,
     last_cal: Option<v1::CalibrationData>,
+    self_test_selected_idx: usize,
+    self_test_teach_mode: bool,
 
     // CMSIS-DAP v2 Target Programmer / Debugger
     dap_enabled: bool,
@@ -199,6 +201,8 @@ impl NearlyBenchApp {
             bp_log: vec!["Type '?' or click a preset below to run Bus Pirate commands.".into()],
             last_bist: None,
             last_cal: None,
+            self_test_selected_idx: 0,
+            self_test_teach_mode: true,
 
             dap_enabled: false,
             dap_clock_hz: 1_000_000,
@@ -299,6 +303,12 @@ impl NearlyBenchApp {
                     self.last_dmm = Some(r);
                 }
                 AppEvent::BistReport(rep) => {
+                    // Auto-focus the first failing check (if any) so students immediately see how to debug it
+                    if let Some(fail_idx) = rep.checks.iter().position(|c| !c.passed) {
+                        self.self_test_selected_idx = fail_idx;
+                    } else if self.self_test_selected_idx >= rep.checks.len() {
+                        self.self_test_selected_idx = 0;
+                    }
                     self.status_line = if rep.all_passed {
                         format!(
                             "BIST PASSED ({} checks, {} ms)",
@@ -1203,23 +1213,114 @@ impl NearlyBenchApp {
         });
     }
 
-    fn friendly_check_name(raw: &str) -> (&'static str, &'static str) {
+    fn self_test_lesson(raw: &str) -> (&'static str, &'static str, &'static str, &'static str, &'static str) {
+        // Returns: (title, signal_path, how_it_works, why_it_matters, if_it_fails)
         match raw {
-            "v5f_480mhz_boot" => ("MCU Core Clock (480 MHz)", "QingKe V5F PLL / HCLK verification"),
-            "gpio_leds_ready" => ("Board Status LEDs", "On-board indicator GPIOs initialized"),
-            "cal_crc_ok" => ("Calibration Integrity (CRC-32)", "Stored/active calibration table CRC"),
-            "vrefint_1v2_ok" => ("Internal Bandgap VREFINT", "On-chip 1.20 V silicon reference"),
-            "dac1_adc4_loopback_ok" => ("AWG1 -> Scope CH1 DC Linearity", "3-point internal loopback (PA4)"),
-            "dac2_adc5_loopback_ok" => ("AWG2 -> Scope CH2 DC Linearity", "3-point internal loopback (PA5)"),
-            "awg_ac_loopback_ok" => ("Dynamic AC Waveform Loopback", "2.5 kHz sine DMA -> 200 kSPS dual ADC"),
-            "hsadc_20msps_ok" => ("20 MSPS HSADC Burst & Baseline", "High-speed DMA burst + settled floor"),
-            "scope_offset_ok" => ("Scope Zero Offset", "AFE shorted-input offset trim"),
-            "ref_2v5_ok" => ("2.500 V Reference (REF3025)", "Precision voltage reference check"),
-            "psu_plus_ok" => ("V+ Programmable Rail", "Positive supply regulation check"),
-            "psu_minus_ok" => ("V- Programmable Rail", "Negative supply regulation check"),
-            "dio_loopback_ok" => ("DIO Protection / Loopback", "Digital I/O & PTC polyfuse continuity"),
-            "awg_loopback_ok" => ("AWG -> Scope Loopback", "Internal calibration mux path check"),
-            _ => ("Hardware Check", "Built-in subsystem diagnostic"),
+            "v5f_480mhz_boot" => (
+                "MCU Core Clock (480 MHz)",
+                "25 MHz XTAL -> USBHS PLL (480 MHz) -> QingKe V5F Core / 120 MHz HCLK",
+                "Reads the RCC clock tree & PLL lock registers to verify the V5F core and peripheral timers are running at exact nominal frequency.",
+                "Every oscilloscope sample rate, FFT frequency bin, AWG tone frequency, and UART baud rate is divided directly from this master clock.",
+                "Check crystal oscillator / PLL lock, or reset the board (WCH-LinkE debug attach can temporarily drop clock to 400 MHz until reset).",
+            ),
+            "gpio_leds_ready" => (
+                "Board Status LEDs & GPIO Bus",
+                "GPIO Port C (PC2 Green, PC3 Blue) via Zephyr GPIO driver",
+                "Verifies the GPIO peripheral clocks and pin-mux controller initialized cleanly and can toggle on-board status indicators.",
+                "Confirms the low-level digital I/O subsystem and devicetree pin bindings are healthy before driving external headers.",
+                "Verify board devicetree overlay and GPIO peripheral clock enable bits.",
+            ),
+            "cal_crc_ok" => (
+                "Calibration Integrity (CRC-32)",
+                "CalibrationData struct -> IEEE 802.3 CRC-32 checksum",
+                "Recomputes the 32-bit CRC over all gain/offset calibration floats and verifies the table is marked valid.",
+                "A single flipped bit in flash calibration could silently scale every voltage measurement by a garbage factor; CRC-32 guarantees safe fallback.",
+                "Click 'Run Self-Calibration' to generate and checksum a fresh calibration table.",
+            ),
+            "vrefint_1v2_ok" => (
+                "Internal Bandgap Reference (VREFINT)",
+                "On-chip 1.20 V Bandgap -> ADC1_CH17 (16-sample average)",
+                "Samples the MCU's temperature-stabilized silicon bandgap (~1.20 V) against VDDA to verify ADC reference health and actual supply voltage.",
+                "An ADC only measures voltages as a ratio of VDDA. Measuring a known internal bandgap lets us detect sagging USB power and calibrate the DMM.",
+                "Check 3.3 V LDO / VDDA rail voltage and VREFP decoupling capacitor; sagging USB power shifts VREFINT readings.",
+            ),
+            "dac1_adc4_loopback_ok" => (
+                "AWG1 -> Scope CH1 DC Linearity",
+                "DAC1 (12-bit, PA4) -> internal silicon pad -> ADC1_CH4",
+                "Drives 3 static DC codes (25%, 50%, 75% of 3.3 V) on DAC1 and reads each point back on ADC1, checking worst-case absolute error.",
+                "Verifies DAC output buffer drive, midscale virtual ground (1.65 V), and ADC1 linearity across the full dynamic range with zero external wires.",
+                "Check that nothing external is shorting or heavily loading PA4 (J10 pin 3), and re-run Self-Calibration.",
+            ),
+            "dac2_adc5_loopback_ok" => (
+                "AWG2 -> Scope CH2 DC Linearity",
+                "DAC2 (12-bit, PA5) -> internal silicon pad -> ADC2_CH5",
+                "Drives 3 static DC codes (25%, 50%, 75% of 3.3 V) on DAC2 and reads each point back on ADC2, verifying independent CH2 accuracy.",
+                "Confirms the second channel matches CH1 — critical for accurate two-channel phase and gain-ratio Bode plots.",
+                "Check that nothing external is shorting or heavily loading PA5 (J10 pin 4), and re-run Self-Calibration.",
+            ),
+            "awg_ac_loopback_ok" => (
+                "Dynamic AC Waveform Loopback",
+                "TIM4 + DMA2 -> DAC1 (2.5 kHz Sine) -> TIM3 + DMA1 -> ADC1/ADC2 (200 kSPS)",
+                "Synthesizes a real 2.5 kHz sine wave via timer-paced DMA and simultaneously captures 512 samples at 200 kSPS, checking frequency & amplitude.",
+                "Static DC tests can pass even if DMA, timers, or shared SRAM buffers are broken. This end-to-end AC test proves real-time waveform timing.",
+                "Verify TIM3/TIM4/TIM7 triggers, DMAMUX routing, and that DMA buffers sit in shared AXI SRAM (not CPU-local DTCM).",
+            ),
+            "hsadc_20msps_ok" => (
+                "20 MSPS HSADC Burst & Settled Floor",
+                "USBHSPLL (480 MHz / 24) -> 10-bit HSADC0 (PC0) -> Burst DMA",
+                "Captures a 256-sample burst at 20 MSPS after discarding initial pipeline settling cycles, verifying DMA completion and clean peak-to-peak floor.",
+                "High-speed ADCs suffer startup reference transients if sampled too early. Checking settled Vpp guarantees clean sample-0 capture on fast edges.",
+                "Verify PC0 has no large floating noise source attached and USBHSPLL 480 MHz clock is locked.",
+            ),
+            "scope_offset_ok" => (
+                "Scope Zero Offset",
+                "GND_ISO -> TMUX1108 Calibration Mux -> AFE -> AD9288",
+                "Shorts the oscilloscope AFE input to isolated ground internally and verifies residual DC offset is within millivolts of 0.000 V.",
+                "Op-amp input offset voltage gets multiplied by AFE gain; verifying and trimming zero offset keeps DC measurements accurate.",
+                "Run Self-Calibration to re-trim zero offset, or inspect AFE op-amp bias and analog mux leakage.",
+            ),
+            "ref_2v5_ok" => (
+                "Precision 2.500 V Reference (REF3025)",
+                "REF3025 (2.500 V) -> TMUX1108 -> Scope AFE / DMM ADC",
+                "Routes the precision 0.2% 2.500 V board reference into the measurement front-end and checks measured voltage against 2.500 V.",
+                "Acts as the traceable on-board voltage standard that anchors every Scope, AWG, and DMM gain correction factor.",
+                "Check REF3025 output pin voltage with a handheld multimeter and verify analog rail decoupling.",
+            ),
+            "psu_plus_ok" => (
+                "V+ Programmable Power Rail",
+                "V+ DAC Setpoint -> Buck/LDO -> INA219 Sense -> BIST Mux",
+                "Commands V+ to a known test voltage and reads back voltage & current telemetry to verify closed-loop regulation and no short circuit.",
+                "Catches blown pass transistors, tripped 300 mA foldback breakers, or breadboard shorts before powering a student's circuit.",
+                "Disconnect external breadboard loads from V+ (Red jack) and click 'Clear Faults' in Power & DMM.",
+            ),
+            "psu_minus_ok" => (
+                "V- Programmable Power Rail",
+                "V- Inverting Stage -> INA219 Sense -> BIST Mux",
+                "Commands V- to a known negative test voltage and verifies regulation and current-limit breaker health.",
+                "Split-supply op-amp labs rely on clean symmetric ±V rails; a shorted V- rail will clip or latch analog circuits.",
+                "Disconnect external breadboard loads from V- (Blue jack) and clear electronic breaker faults.",
+            ),
+            "dio_loopback_ok" => (
+                "DIO Protection & PTC Polyfuse Check",
+                "DIO0 -> 1 kOhm Loopback -> DIO1 (through 0603 PTC Polyfuses)",
+                "Drives logic high/low patterns on DIO0 and verifies DIO1 reads them back through the series protection polyfuses and level shifters.",
+                "Detects an open or damaged PTC polyfuse (e.g., after an accidental 12 V touch on a logic pin) before debugging SPI/I2C/SWD.",
+                "Inspect the DIO protection PTCs / level shifter (SN74LVC4T245) or clear the simulated DIO fault in QEMU Virtual Bench.",
+            ),
+            "awg_loopback_ok" => (
+                "AWG -> Scope Loopback Path",
+                "AWG1/AWG2 -> TMUX1108 Loopback Mux -> Scope CH1/CH2",
+                "Internally routes the AWG outputs directly into the oscilloscope inputs and verifies amplitude and frequency end-to-end.",
+                "Proves both signal generation and acquisition work together — isolating instrument problems from breadboard wiring bugs.",
+                "Check TMUX1108 control GPIOs, AWG output stage (LMH6643), and AFE mux selection.",
+            ),
+            _ => (
+                "Hardware Subsystem Check",
+                "Internal BIST Diagnostic Path",
+                "Measures the subsystem against factory nominal limits and checks if the error falls inside tolerance.",
+                "Automated built-in self-tests build confidence that measurements reflect your circuit, not a broken lab tool.",
+                "Inspect the measured vs. expected value above and check board connections.",
+            ),
         }
     }
 
@@ -1319,114 +1420,252 @@ impl NearlyBenchApp {
             {
                 self.start_loopback_demo();
             }
+            ui.separator();
+            ui.checkbox(
+                &mut self.self_test_teach_mode,
+                "Explain Each Step (Teaching Mode)",
+            );
         });
 
         ui.add_space(6.0);
 
+        // Default preview check keys before BIST has been run
+        const PREVIEW_KEYS: &[&str] = &[
+            "v5f_480mhz_boot",
+            "gpio_leds_ready",
+            "cal_crc_ok",
+            "vrefint_1v2_ok",
+            "dac1_adc4_loopback_ok",
+            "dac2_adc5_loopback_ok",
+            "awg_ac_loopback_ok",
+            "hsadc_20msps_ok",
+        ];
+
         ui.columns(2, |cols| {
-            // Left column: Prusa-style per-subsystem checklist with inline accuracy margin bars
-            cols[0].group(|ui| {
-                ui.heading("Hardware Subsystem Self-Test Checklist");
-                if let Some(rep) = &self.last_bist {
-                    let passed_cnt = rep.checks.iter().filter(|c| c.passed).count();
-                    let frac = if rep.checks.is_empty() {
-                        0.0
-                    } else {
-                        passed_cnt as f32 / rep.checks.len() as f32
-                    };
-                    ui.add(
-                        egui::ProgressBar::new(frac)
-                            .text(format!("{passed_cnt} / {} checks passed", rep.checks.len()))
-                            .fill(if rep.all_passed {
-                                Color32::from_rgb(56, 168, 92)
-                            } else {
-                                Color32::from_rgb(200, 65, 65)
-                            }),
-                    );
-                    ui.add_space(6.0);
-
-                    egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
-                        egui::Grid::new("selftest_grid")
-                            .striped(true)
-                            .spacing([10.0, 6.0])
-                            .show(ui, |ui| {
-                                ui.strong("Status");
-                                ui.strong("Subsystem Check");
-                                ui.strong("Measured");
-                                ui.strong("Target ± Tol");
-                                ui.strong("Margin");
-                                ui.end_row();
-
-                                for c in &rep.checks {
-                                    let (label, desc) = Self::friendly_check_name(&c.name);
-                                    if c.passed {
-                                        ui.label(
-                                            RichText::new("PASS")
-                                                .strong()
-                                                .color(Color32::LIGHT_GREEN),
-                                        );
-                                    } else {
-                                        ui.label(
-                                            RichText::new("FAIL").strong().color(Color32::RED),
-                                        );
-                                    }
-                                    ui.label(label).on_hover_text(format!("{} ({})", desc, c.name));
-                                    ui.label(
-                                        RichText::new(format!("{:.4} {}", c.measured, c.unit))
-                                            .monospace(),
-                                    );
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "{:.3} ± {:.3}",
-                                            c.expected, c.tolerance
-                                        ))
-                                        .monospace(),
-                                    );
-
-                                    // Visual accuracy margin bar (1.0 = exact target, 0.0 = at/past limit)
-                                    let err = (c.measured - c.expected).abs();
-                                    let margin = if c.tolerance > 1e-6 {
-                                        (1.0 - (err / c.tolerance)).clamp(0.0, 1.0)
-                                    } else if c.passed {
-                                        1.0
-                                    } else {
-                                        0.0
-                                    };
-                                    let bar_color = if !c.passed {
-                                        Color32::from_rgb(210, 60, 60)
-                                    } else if margin > 0.5 {
-                                        Color32::from_rgb(66, 184, 102)
-                                    } else {
-                                        Color32::from_rgb(230, 175, 45)
-                                    };
-                                    ui.add(
-                                        egui::ProgressBar::new(margin)
-                                            .desired_width(72.0)
-                                            .fill(bar_color),
-                                    );
-                                    ui.end_row();
-                                }
-                            });
+            // Left column: Prusa-style interactive checklist + Step-by-Step Educational Inspector
+            cols[0].vertical(|ui| {
+                ui.group(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.heading("Hardware Subsystem Self-Test Checklist");
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                RichText::new("Click any step to learn how & why")
+                                    .small()
+                                    .color(Color32::from_gray(165)),
+                            );
+                        });
                     });
-                } else {
-                    ui.label(
-                        "Click 'Run Full Wizard' or 'Run Self-Test (BIST)' above to verify all on-board subsystems:",
-                    );
-                    ui.add_space(4.0);
-                    for item in [
-                        "• Core clock & PLL frequency lock",
-                        "• Calibration table IEEE CRC-32 integrity",
-                        "• Internal silicon bandgap reference (VREFINT 1.20 V / REF3025)",
-                        "• AWG1 -> Scope CH1 & AWG2 -> Scope CH2 3-point DC linearity",
-                        "• Dynamic AC waveform loopback (2.5 kHz sine -> 200 kSPS dual ADC)",
-                        "• 20 MSPS HSADC high-speed DMA burst & settled noise floor",
-                    ] {
-                        ui.label(RichText::new(item).color(Color32::from_gray(205)));
+
+                    if let Some(rep) = self.last_bist.clone() {
+                        let total = rep.checks.len();
+                        if total > 0 && self.self_test_selected_idx >= total {
+                            self.self_test_selected_idx = 0;
+                        }
+                        let passed_cnt = rep.checks.iter().filter(|c| c.passed).count();
+                        let frac = if total == 0 {
+                            0.0
+                        } else {
+                            passed_cnt as f32 / total as f32
+                        };
+                        ui.add(
+                            egui::ProgressBar::new(frac)
+                                .text(format!("{passed_cnt} / {total} checks passed"))
+                                .fill(if rep.all_passed {
+                                    Color32::from_rgb(56, 168, 92)
+                                } else {
+                                    Color32::from_rgb(200, 65, 65)
+                                }),
+                        );
+                        ui.add_space(6.0);
+
+                        egui::ScrollArea::vertical().max_height(250.0).show(ui, |ui| {
+                            egui::Grid::new("selftest_grid")
+                                .striped(true)
+                                .spacing([10.0, 5.0])
+                                .show(ui, |ui| {
+                                    ui.strong("#");
+                                    ui.strong("Status");
+                                    ui.strong("Subsystem Check");
+                                    ui.strong("Measured");
+                                    ui.strong("Target ± Tol");
+                                    ui.strong("Margin");
+                                    ui.end_row();
+
+                                    for (idx, c) in rep.checks.iter().enumerate() {
+                                        let (label, _, _, _, _) = Self::self_test_lesson(&c.name);
+                                        let selected = idx == self.self_test_selected_idx;
+                                        ui.label(
+                                            RichText::new(format!("{}", idx + 1))
+                                                .monospace()
+                                                .color(Color32::GRAY),
+                                        );
+                                        if c.passed {
+                                            ui.label(
+                                                RichText::new("PASS")
+                                                    .strong()
+                                                    .color(Color32::LIGHT_GREEN),
+                                            );
+                                        } else {
+                                            ui.label(
+                                                RichText::new("FAIL").strong().color(Color32::RED),
+                                            );
+                                        }
+                                        if ui.selectable_label(selected, label).clicked() {
+                                            self.self_test_selected_idx = idx;
+                                        }
+                                        ui.label(
+                                            RichText::new(format!("{:.4} {}", c.measured, c.unit))
+                                                .monospace(),
+                                        );
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "{:.3} ± {:.3}",
+                                                c.expected, c.tolerance
+                                            ))
+                                            .monospace(),
+                                        );
+
+                                        let err = (c.measured - c.expected).abs();
+                                        let margin = if c.tolerance > 1e-6 {
+                                            (1.0 - (err / c.tolerance)).clamp(0.0, 1.0)
+                                        } else if c.passed {
+                                            1.0
+                                        } else {
+                                            0.0
+                                        };
+                                        let bar_color = if !c.passed {
+                                            Color32::from_rgb(210, 60, 60)
+                                        } else if margin > 0.5 {
+                                            Color32::from_rgb(66, 184, 102)
+                                        } else {
+                                            Color32::from_rgb(230, 175, 45)
+                                        };
+                                        ui.add(
+                                            egui::ProgressBar::new(margin)
+                                                .desired_width(64.0)
+                                                .fill(bar_color),
+                                        );
+                                        ui.end_row();
+                                    }
+                                });
+                        });
+                    } else {
+                        if self.self_test_selected_idx >= PREVIEW_KEYS.len() {
+                            self.self_test_selected_idx = 0;
+                        }
+                        ui.label(
+                            "Click 'Run Full Wizard' above to test live silicon, or click any step below to explore what it verifies:",
+                        );
+                        ui.add_space(4.0);
+                        egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                            for (idx, key) in PREVIEW_KEYS.iter().enumerate() {
+                                let (title, _, _, _, _) = Self::self_test_lesson(key);
+                                let selected = idx == self.self_test_selected_idx;
+                                if ui
+                                    .selectable_label(selected, format!("Step {}: {title}", idx + 1))
+                                    .clicked()
+                                {
+                                    self.self_test_selected_idx = idx;
+                                }
+                            }
+                        });
                     }
+                });
+
+                // Interactive Step-by-Step Educational Lesson Panel
+                if self.self_test_teach_mode {
+                    ui.add_space(8.0);
+                    let total_steps = self
+                        .last_bist
+                        .as_ref()
+                        .map(|r| r.checks.len())
+                        .unwrap_or(PREVIEW_KEYS.len())
+                        .max(1);
+                    let idx = self.self_test_selected_idx.min(total_steps - 1);
+                    let active_key: String = self
+                        .last_bist
+                        .as_ref()
+                        .and_then(|r| r.checks.get(idx).map(|c| c.name.clone()))
+                        .unwrap_or_else(|| PREVIEW_KEYS[idx.min(PREVIEW_KEYS.len() - 1)].to_string());
+                    let active_check = self
+                        .last_bist
+                        .as_ref()
+                        .and_then(|r| r.checks.get(idx))
+                        .cloned();
+                    let (title, path, how, why, fail_tip) = Self::self_test_lesson(&active_key);
+
+                    egui::Frame::group(ui.style())
+                        .fill(Color32::from_rgb(24, 34, 48))
+                        .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgb(75, 130, 195)))
+                        .inner_margin(egui::Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Step {}/{total_steps}: {title}",
+                                        idx + 1
+                                    ))
+                                    .size(15.0)
+                                    .strong()
+                                    .color(Color32::from_rgb(130, 200, 255)),
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui.small_button("Next >").clicked() {
+                                            self.self_test_selected_idx = (idx + 1) % total_steps;
+                                        }
+                                        if ui.small_button("< Prev").clicked() {
+                                            self.self_test_selected_idx =
+                                                (idx + total_steps - 1) % total_steps;
+                                        }
+                                    },
+                                );
+                            });
+
+                            ui.add_space(4.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new("Signal Path:").strong());
+                                ui.label(
+                                    RichText::new(path)
+                                        .monospace()
+                                        .color(Color32::from_rgb(255, 213, 79)),
+                                );
+                            });
+                            if let Some(c) = active_check {
+                                let status_txt = if c.passed {
+                                    RichText::new(format!(
+                                        "PASS — Measured {:.4} {} (spec {:.3} ± {:.3})",
+                                        c.measured, c.unit, c.expected, c.tolerance
+                                    ))
+                                    .color(Color32::LIGHT_GREEN)
+                                } else {
+                                    RichText::new(format!(
+                                        "FAIL — Measured {:.4} {} (spec {:.3} ± {:.3})",
+                                        c.measured, c.unit, c.expected, c.tolerance
+                                    ))
+                                    .color(Color32::RED)
+                                };
+                                ui.label(status_txt.strong());
+                            }
+                            ui.add_space(4.0);
+                            ui.label(RichText::new("How We Test It:").strong());
+                            ui.label(RichText::new(how).color(Color32::from_gray(230)));
+                            ui.add_space(3.0);
+                            ui.label(RichText::new("Why Engineers Test This:").strong());
+                            ui.label(RichText::new(why).color(Color32::from_gray(230)));
+                            ui.add_space(3.0);
+                            ui.label(
+                                RichText::new("If This Fails (How to Debug):")
+                                    .strong()
+                                    .color(Color32::from_rgb(255, 195, 110)),
+                            );
+                            ui.label(RichText::new(fail_tip).color(Color32::from_gray(220)));
+                        });
                 }
             });
 
-            // Right column: Calibration coefficients table + Live Hardware Diagnostics
+            // Right column: Calibration coefficients table + Why We Calibrate + Live Hardware Diagnostics
             cols[1].vertical(|ui| {
                 ui.group(|ui| {
                     ui.heading("Calibration Coefficients (CRC-32 Protected)");
@@ -1479,6 +1718,33 @@ impl NearlyBenchApp {
                             });
                     } else {
                         ui.label("No calibration data received yet. Click 'Run Self-Calibration'.");
+                    }
+
+                    if self.self_test_teach_mode {
+                        ui.add_space(6.0);
+                        egui::Frame::group(ui.style())
+                            .fill(Color32::from_rgb(28, 38, 30))
+                            .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgb(70, 145, 95)))
+                            .inner_margin(egui::Margin::same(8))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new("Why We Self-Calibrate (Zero-Wire 3-Point Fit)")
+                                        .strong()
+                                        .color(Color32::from_rgb(145, 230, 165)),
+                                );
+                                ui.label(
+                                    RichText::new(
+                                        "Every real DAC, ADC, and voltage regulator has small manufacturing \
+                                         tolerances (~0.5%–2%). Self-Calibration sweeps 3 known DAC codes \
+                                         (25%, 50%, 75% of full scale) through internal loopback to compute \
+                                         V_true = (V_meas - offset) * gain, measures the on-chip 1.20 V \
+                                         bandgap (VREFINT) to scale the DMM, and protects the table with an \
+                                         IEEE CRC-32 so corrupted flash calibration is never silently used.",
+                                    )
+                                    .small()
+                                    .color(Color32::from_gray(225)),
+                                );
+                            });
                     }
                 });
 
