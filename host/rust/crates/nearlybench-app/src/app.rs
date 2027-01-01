@@ -118,6 +118,7 @@ pub struct NearlyBenchApp {
     last_cal: Option<v1::CalibrationData>,
     self_test_selected_idx: usize,
     self_test_teach_mode: bool,
+    cal_step_idx: usize,
 
     // CMSIS-DAP v2 Target Programmer / Debugger
     dap_enabled: bool,
@@ -238,6 +239,7 @@ impl NearlyBenchApp {
             last_cal: None,
             self_test_selected_idx: 0,
             self_test_teach_mode: true,
+            cal_step_idx: 0,
 
             dap_enabled: false,
             dap_clock_hz: 1_000_000,
@@ -1700,11 +1702,20 @@ impl NearlyBenchApp {
                 }
             });
 
-            // Right column: Calibration coefficients table + Why We Calibrate + Live Hardware Diagnostics
+            // Right column: Calibration coefficients table + Interactive Calibration Stepper + Link Health
             cols[1].vertical(|ui| {
                 ui.group(|ui| {
-                    ui.heading("Calibration Coefficients (CRC-32 Protected)");
-                    if let Some(cal) = &self.last_cal {
+                    ui.horizontal(|ui| {
+                        ui.heading("Calibration Coefficients (CRC-32 Protected)");
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                RichText::new("Click a step below to walk through")
+                                    .small()
+                                    .color(Color32::from_gray(165)),
+                            );
+                        });
+                    });
+                    if let Some(cal) = self.last_cal {
                         let badge = if cal.valid {
                             RichText::new(format!("VALID  |  CRC-32: {:#010x}", cal.crc32))
                                 .strong()
@@ -1714,7 +1725,13 @@ impl NearlyBenchApp {
                                 .strong()
                                 .color(Color32::YELLOW)
                         };
-                        ui.label(badge);
+                        if ui
+                            .selectable_label(self.cal_step_idx == 3, badge)
+                            .on_hover_text("Click to inspect Step 4: IEEE CRC-32 Seal")
+                            .clicked()
+                        {
+                            self.cal_step_idx = 3;
+                        }
                         ui.add_space(4.0);
 
                         egui::Grid::new("cal_coeff_grid")
@@ -1726,19 +1743,26 @@ impl NearlyBenchApp {
                                 ui.strong("Zero Offset");
                                 ui.end_row();
 
-                                let rows = [
-                                    ("Scope CH1", cal.ch1_gain_corr, Some(cal.ch1_offset_v)),
-                                    ("Scope CH2", cal.ch2_gain_corr, Some(cal.ch2_offset_v)),
-                                    ("AWG1 Out", cal.awg1_gain_corr, Some(cal.awg1_offset_v)),
-                                    ("AWG2 Out", cal.awg2_gain_corr, Some(cal.awg2_offset_v)),
-                                    ("DMM Volts", cal.dmm_v_gain_corr, None),
-                                    ("DMM Ohms Ref", cal.dmm_ohm_ref_corr, None),
-                                    ("PSU V+ Rail", cal.v_plus_gain_corr, None),
-                                    ("PSU V- Rail", cal.v_minus_gain_corr, None),
-                                    ("PSU V_PWR", cal.v_pwr_gain_corr, None),
+                                let rows: [(&str, f32, Option<f32>, Option<usize>); 9] = [
+                                    ("Scope CH1", cal.ch1_gain_corr, Some(cal.ch1_offset_v), Some(1)),
+                                    ("Scope CH2", cal.ch2_gain_corr, Some(cal.ch2_offset_v), Some(2)),
+                                    ("AWG1 Out", cal.awg1_gain_corr, Some(cal.awg1_offset_v), Some(1)),
+                                    ("AWG2 Out", cal.awg2_gain_corr, Some(cal.awg2_offset_v), Some(2)),
+                                    ("DMM Volts", cal.dmm_v_gain_corr, None, Some(0)),
+                                    ("DMM Ohms Ref", cal.dmm_ohm_ref_corr, None, None),
+                                    ("PSU V+ Rail", cal.v_plus_gain_corr, None, None),
+                                    ("PSU V- Rail", cal.v_minus_gain_corr, None, None),
+                                    ("PSU V_PWR", cal.v_pwr_gain_corr, None, None),
                                 ];
-                                for (name, gain, off) in rows {
-                                    ui.label(name);
+                                for (name, gain, off, step_link) in rows {
+                                    if let Some(target_step) = step_link {
+                                        let is_sel = self.cal_step_idx == target_step;
+                                        if ui.selectable_label(is_sel, name).clicked() {
+                                            self.cal_step_idx = target_step;
+                                        }
+                                    } else {
+                                        ui.label(name);
+                                    }
                                     ui.label(RichText::new(format!("{gain:.5}x")).monospace());
                                     if let Some(o) = off {
                                         ui.label(
@@ -1757,27 +1781,144 @@ impl NearlyBenchApp {
 
                     if self.self_test_teach_mode {
                         ui.add_space(6.0);
+                        const CAL_STEPS: usize = 4;
+                        let step = self.cal_step_idx.min(CAL_STEPS - 1);
+                        let (step_title, step_path, step_how, step_why, step_live) = match step {
+                            0 => (
+                                "Measure On-Chip Bandgap (VREFINT)",
+                                "1.200 V Silicon Bandgap -> ADC1_CH17 (32-sample avg)",
+                                "Reads the temperature-stabilized internal 1.200 V bandgap against VDDA and computes dmm_v_gain_corr = 1.200 / VREF_meas.",
+                                "ADCs measure voltages relative to VDDA (3.3 V). If USB power sags to 3.24 V, every reading drifts unless scaled against VREFINT.",
+                                self.last_cal
+                                    .map(|c| {
+                                        format!(
+                                            "Live result: DMM Gain = {:.5}x (est. VREFINT ≈ {:.4} V)",
+                                            c.dmm_v_gain_corr,
+                                            if c.dmm_v_gain_corr > 0.1 {
+                                                1.20 / c.dmm_v_gain_corr
+                                            } else {
+                                                0.0
+                                            }
+                                        )
+                                    })
+                                    .unwrap_or_else(|| "Not run yet — click 'Run Self-Calibration'".to_string()),
+                            ),
+                            1 => (
+                                "Scope CH1 Zero-Wire 3-Point Linear Fit",
+                                "DAC1 (PA4) codes 1024 / 2048 / 3072 -> ADC1_CH4 (32-sample avg)",
+                                "Steps DAC1 across -0.825 V, 0.000 V, and +0.825 V around 1.65 V midscale, solving V_true = (V_meas - offset) * gain.",
+                                "Removes both DC zero offset (op-amp/buffer bias) and slope error so Scope CH1 reads accurate millivolts across the full range.",
+                                self.last_cal
+                                    .map(|c| {
+                                        format!(
+                                            "Live result: CH1 Gain = {:.5}x, Offset = {:+.2} mV",
+                                            c.ch1_gain_corr,
+                                            c.ch1_offset_v * 1000.0
+                                        )
+                                    })
+                                    .unwrap_or_else(|| "Not run yet — click 'Run Self-Calibration'".to_string()),
+                            ),
+                            2 => (
+                                "Scope CH2 Zero-Wire 3-Point Linear Fit",
+                                "DAC2 (PA5) codes 1024 / 2048 / 3072 -> ADC2_CH5 (32-sample avg)",
+                                "Independently sweeps DAC2 -> ADC2 across the same 3 points and computes CH2's own gain & offset, then restores running AWG DMA.",
+                                "Two-channel measurements like Bode plots compute 20*log10(CH2/CH1); matching CH2 to CH1 prevents fake dB gain tilt.",
+                                self.last_cal
+                                    .map(|c| {
+                                        format!(
+                                            "Live result: CH2 Gain = {:.5}x, Offset = {:+.2} mV",
+                                            c.ch2_gain_corr,
+                                            c.ch2_offset_v * 1000.0
+                                        )
+                                    })
+                                    .unwrap_or_else(|| "Not run yet — click 'Run Self-Calibration'".to_string()),
+                            ),
+                            _ => (
+                                "Seal with IEEE CRC-32 & Apply Live",
+                                "CalibrationData (13 floats) -> IEEE 802.3 CRC-32 -> Active Scope/DMM",
+                                "Computes a 32-bit CRC checksum over all calibration floats, sets valid=true, and immediately applies corrections to every capture.",
+                                "If power fails mid-write or flash flips a bit, CRC verification catches it and safely falls back to unity (1.0x, 0 mV) instead of corrupt data.",
+                                self.last_cal
+                                    .map(|c| {
+                                        format!(
+                                            "Live result: valid={} | CRC-32 = {:#010x}",
+                                            c.valid, c.crc32
+                                        )
+                                    })
+                                    .unwrap_or_else(|| "Not run yet — click 'Run Self-Calibration'".to_string()),
+                            ),
+                        };
+
                         egui::Frame::group(ui.style())
-                            .fill(Color32::from_rgb(28, 38, 30))
-                            .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgb(70, 145, 95)))
-                            .inner_margin(egui::Margin::same(8))
+                            .fill(Color32::from_rgb(24, 40, 30))
+                            .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgb(70, 155, 100)))
+                            .inner_margin(egui::Margin::same(10))
                             .show(ui, |ui| {
-                                ui.label(
-                                    RichText::new("Why We Self-Calibrate (Zero-Wire 3-Point Fit)")
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "Cal Step {}/{CAL_STEPS}: {step_title}",
+                                            step + 1
+                                        ))
+                                        .size(14.5)
                                         .strong()
-                                        .color(Color32::from_rgb(145, 230, 165)),
-                                );
+                                        .color(Color32::from_rgb(145, 235, 170)),
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if ui.small_button("Next >").clicked() {
+                                                self.cal_step_idx = (step + 1) % CAL_STEPS;
+                                            }
+                                            if ui.small_button("< Prev").clicked() {
+                                                self.cal_step_idx =
+                                                    (step + CAL_STEPS - 1) % CAL_STEPS;
+                                            }
+                                        },
+                                    );
+                                });
+                                ui.add_space(3.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    for i in 0..CAL_STEPS {
+                                        let lbl = match i {
+                                            0 => "1. VREFINT",
+                                            1 => "2. CH1 Fit",
+                                            2 => "3. CH2 Fit",
+                                            _ => "4. CRC-32",
+                                        };
+                                        if ui.selectable_label(step == i, lbl).clicked() {
+                                            self.cal_step_idx = i;
+                                        }
+                                    }
+                                });
+                                ui.add_space(3.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(RichText::new("Path:").strong());
+                                    ui.label(
+                                        RichText::new(step_path)
+                                            .monospace()
+                                            .small()
+                                            .color(Color32::from_rgb(255, 213, 79)),
+                                    );
+                                });
                                 ui.label(
-                                    RichText::new(
-                                        "Every real DAC, ADC, and voltage regulator has small manufacturing \
-                                         tolerances (~0.5%–2%). Self-Calibration sweeps 3 known DAC codes \
-                                         (25%, 50%, 75% of full scale) through internal loopback to compute \
-                                         V_true = (V_meas - offset) * gain, measures the on-chip 1.20 V \
-                                         bandgap (VREFINT) to scale the DMM, and protects the table with an \
-                                         IEEE CRC-32 so corrupted flash calibration is never silently used.",
-                                    )
-                                    .small()
-                                    .color(Color32::from_gray(225)),
+                                    RichText::new(step_live)
+                                        .strong()
+                                        .color(Color32::LIGHT_GREEN),
+                                );
+                                ui.add_space(3.0);
+                                ui.label(RichText::new("How:").strong());
+                                ui.label(
+                                    RichText::new(step_how)
+                                        .small()
+                                        .color(Color32::from_gray(230)),
+                                );
+                                ui.add_space(2.0);
+                                ui.label(RichText::new("Why:").strong());
+                                ui.label(
+                                    RichText::new(step_why)
+                                        .small()
+                                        .color(Color32::from_gray(225)),
                                 );
                             });
                     }
