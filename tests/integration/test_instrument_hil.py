@@ -561,6 +561,103 @@ class NearlyBenchIntegrationTests(unittest.TestCase):
         })
         self.rpc.call("app.set_running", {"running": True})
 
+    def test_14_math_calculus_crest_rc_current_and_glitch_checks(self):
+        """Use Scope Math (deriv/integ/sub/abs_diff/lpf) and WaveformStats as physics-based HIL assertions."""
+        self.rpc.call("app.set_running", {"running": False})
+        self.rpc.call("app.configure_scope", {
+            "sample_rate_hz": 100_000, "record_length": 256, "internal_loopback": True,
+            "trigger_mode": "auto", "trigger_edge": "rising",
+            "trigger_source": 0, "trigger_level_v": 0.0,
+        })
+
+        # 1. Analytical derivative of 1 kHz 4 Vpp sine: d/dt(2*sin(2*pi*1kHz*t)) -> 8*pi*2 = 50.27 V/ms?
+        #    Wait: peak is 2*2*pi*1 = 4*pi = 12.566 V/ms, so Vpp = 2 * 4*pi = 25.13 V/ms!
+        self.rpc.call("app.set_awg", {
+            "channel": 0, "enabled": True, "waveform": "sine",
+            "frequency_hz": 1000.0, "amplitude_vpp": 4.0, "offset_v": 0.0,
+        })
+        self.rpc.call("app.configure_math", {
+            "enabled": True, "op": "derivative_ch1", "scale": 1.0, "offset": 0.0,
+        })
+        d_sine = self.rpc.call("app.capture_scope", {"include_samples": False})
+        self.assertEqual(d_sine["math_stats"]["unit"], "V/ms")
+        self.assertAlmostEqual(d_sine["math_stats"]["vpp"], 25.13, delta=3.5)
+
+        # 2. Waveform crest-factor signatures + Square -> Triangle integral duality (integ_ch1)
+        #    Use 128 kSPS / 256 samples = exact 2.000 ms (2 full cycles of 1 kHz) so window mean = 0!
+        self.rpc.call("app.configure_scope", {
+            "sample_rate_hz": 128_000, "record_length": 256, "internal_loopback": True,
+            "trigger_mode": "auto", "trigger_edge": "rising",
+            "trigger_source": 0, "trigger_level_v": 0.0,
+        })
+        self.rpc.call("app.set_awg", {
+            "channel": 0, "enabled": True, "waveform": "square",
+            "frequency_hz": 1000.0, "amplitude_vpp": 4.0, "offset_v": 0.0,
+        })
+        self.rpc.call("app.configure_math", {
+            "enabled": True, "op": "integral_ch1", "scale": 1.0, "offset": 0.0, "show_in_fft": True,
+        })
+        sq_int = self.rpc.call("app.capture_scope", {"include_samples": False})
+        # Square wave CF ~= 1.00, duty ~= 50%
+        self.assertAlmostEqual(sq_int["ch1_ext_stats"]["crest_factor"], 1.0, delta=0.12)
+        self.assertAlmostEqual(sq_int["ch1_ext_stats"]["duty_cycle_pct"], 50.0, delta=6.0)
+        # Integral of 50% square wave is a triangle wave (CF ~= sqrt(3) = 1.732, unit V*ms)
+        self.assertEqual(sq_int["math_stats"]["unit"], "V·ms")
+        self.assertAlmostEqual(sq_int["math_stats"]["crest_factor"], 1.732, delta=0.22)
+
+        # Triangle wave direct crest-factor check (~1.732)
+        self.rpc.call("app.set_awg", {
+            "channel": 0, "enabled": True, "waveform": "triangle",
+            "frequency_hz": 1000.0, "amplitude_vpp": 4.0, "offset_v": 0.0,
+        })
+        tri = self.rpc.call("app.capture_scope", {"include_samples": False})
+        self.assertAlmostEqual(tri["ch1_ext_stats"]["crest_factor"], 1.732, delta=0.20)
+
+        # 3. Inter-channel DC offset match (|CH1 - CH2|) + zero-glitch DC derivative + LPF noise check
+        self.rpc.call("app.set_awg", {
+            "channel": 0, "enabled": True, "waveform": "dc",
+            "frequency_hz": 1000.0, "amplitude_vpp": 0.0, "offset_v": 0.5,
+        })
+        self.rpc.call("app.set_awg", {
+            "channel": 1, "enabled": True, "waveform": "dc",
+            "frequency_hz": 1000.0, "amplitude_vpp": 0.0, "offset_v": 0.5,
+        })
+        self.rpc.call("app.configure_math", {"enabled": True, "op": "abs_diff", "scale": 1.0, "offset": 0.0})
+        dc_diff = self.rpc.call("app.capture_scope", {"include_samples": False})
+        self.assertLess(dc_diff["math_stats"]["max"], 0.15)
+
+        self.rpc.call("app.configure_math", {"enabled": True, "op": "derivative_ch1", "scale": 1.0, "offset": 0.0})
+        dc_deriv = self.rpc.call("app.capture_scope", {"include_samples": False})
+        self.assertLess(dc_deriv["math_stats"]["vpp"], 5.0)
+
+        self.rpc.call("app.configure_math", {"enabled": True, "op": "low_pass_ch1", "scale": 1.0, "offset": 0.0})
+        dc_lpf = self.rpc.call("app.capture_scope", {"include_samples": False})
+        self.assertLessEqual(dc_lpf["math_stats"]["ac_rms"], dc_lpf["ch1_ext_stats"]["ac_rms"] + 1e-3)
+
+        # 4. Live RC Low-Pass DUT physics: I_C = (CH1 - CH2) / R (R = 1000 Ohm -> scale=1.0 mA/V)
+        #    At f = fc = 1591.5 Hz, |Z| = sqrt(2)*R = 1414.2 Ohm; for 4 Vpp sine (1.414 Vrms),
+        #    expected I_rms = 1.414 V / 1414.2 Ohm = 1.00 mA!
+        self.rpc.call("app.sim_configure_dut", {
+            "dut": "rc_lowpass", "r_ohms": 1000.0, "c_farads": 100e-9, "usb_pd_wattage_w": 45,
+        })
+        self.rpc.call("app.set_awg", {
+            "channel": 0, "enabled": True, "waveform": "sine",
+            "frequency_hz": 1591.5, "amplitude_vpp": 4.0, "offset_v": 0.0,
+        })
+        self.rpc.call("app.configure_scope", {
+            "sample_rate_hz": 100_000, "record_length": 256, "internal_loopback": False,
+        })
+        self.rpc.call("app.configure_math", {
+            "enabled": True, "op": "subtract", "scale": 1.0, "offset": 0.0, "custom_unit": "mA",
+        })
+        rc_i = self.rpc.call("app.capture_scope", {"include_samples": False})
+        self.assertEqual(rc_i["math_stats"]["unit"], "mA")
+        self.assertAlmostEqual(rc_i["math_stats"]["rms"], 1.0, delta=0.22)
+
+        # Restore defaults
+        self.rpc.call("app.configure_math", {"enabled": False})
+        self.rpc.call("app.set_running", {"running": True})
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

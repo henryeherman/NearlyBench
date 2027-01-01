@@ -1079,6 +1079,7 @@ impl NearlyBenchApp {
                             .clicked()
                         {
                             self.math_cfg.enabled = true;
+                            self.math_cfg.custom_unit = None;
                             self.send_math_config(false);
                         }
                     }

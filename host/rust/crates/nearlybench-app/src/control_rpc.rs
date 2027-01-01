@@ -444,9 +444,12 @@ async fn dispatch_jsonrpc(ctx: &ControlCtx, method: &str, params: &Value) -> Res
         "app.configure_math" => {
             let snap = ctx.shared.snapshot();
             let mut cfg: MathConfig = snap.math;
+            let mut op_changed = false;
             if let Some(op_str) = params.get("op").and_then(|v| v.as_str()) {
-                cfg.op = MathOperation::from_str_name(op_str)
+                let new_op = MathOperation::from_str_name(op_str)
                     .ok_or_else(|| anyhow!("unknown math op '{op_str}'"))?;
+                op_changed = new_op != cfg.op;
+                cfg.op = new_op;
                 if params.get("enabled").is_none() {
                     cfg.enabled = true;
                 }
@@ -468,6 +471,8 @@ async fn dispatch_jsonrpc(ctx: &ControlCtx, method: &str, params: &Value) -> Res
                     .as_str()
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty());
+            } else if op_changed {
+                cfg.custom_unit = None;
             }
             let reset_stats = params
                 .get("reset_stats")

@@ -5,7 +5,7 @@ IMAGE ?= nearlybench-dev:latest
 DOCKER_RUN := ./scripts/docker-run.sh
 ARGS ?= --help
 
-.PHONY: help setup docker-build west-init fw-qemu fw-qemu-virtbus fw-qemu-riscv fw-frdm fw-ch32h417 probe-ch32h417 reset-ch32h417 flash-ch32h417 nb-ch32h417 app-ch32h417 verify-ch32h417-hw nb-eth app-eth nb-ipv6 app-ipv6 verify-ch32h417-eth fw-native fw-test spice-test spice-plots rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up sim-up-virtbus sim-up-riscv app mcp-app teach-demo nb mcp verify-e2e verify-virtbus verify-riscv test-integration test coverage eol-check clean distclean all shell
+.PHONY: help setup docker-build west-init fw-qemu fw-qemu-virtbus fw-qemu-riscv fw-frdm fw-ch32h417 probe-ch32h417 reset-ch32h417 flash-ch32h417 nb-ch32h417 app-ch32h417 verify-ch32h417-hw nb-eth app-eth nb-ipv6 app-ipv6 verify-ch32h417-eth verify-si-hsadc fw-native fw-test spice-test spice-plots rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up sim-up-virtbus sim-up-riscv app mcp-app teach-demo nb mcp verify-e2e verify-virtbus verify-riscv test-integration test coverage eol-check clean distclean all shell
 
 help:
 	@echo "NearlyBench Docker-backed build, simulation, test & hardware targets (see docs/MAKE_TARGETS.md):"
@@ -161,6 +161,9 @@ app-ipv6:
 
 verify-ch32h417-eth:
 	BOARD_IP=$(BOARD_IP) BOARD_RPC_PORT=$(BOARD_RPC_PORT) ./scripts/verify-ch32h417-eth.sh
+
+verify-si-hsadc:
+	SI_TARGET=$(SI_TARGET) SI_BURSTS=$(SI_BURSTS) SI_STRICT=$(SI_STRICT) ./scripts/verify-si-hsadc.sh
 
 fw-native:
 	$(DOCKER_RUN) 'cd /workspace/firmware && \

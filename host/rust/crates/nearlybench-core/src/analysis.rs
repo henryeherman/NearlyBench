@@ -371,7 +371,9 @@ pub fn compute_math_waveform(
             }
         }
         MathOperation::IntegralCh1 => {
-            // Remove DC mean before trapezoidal integration so steady AC waves do not drift linearly.
+            // Remove DC mean before trapezoidal integration so steady AC waves do not drift linearly,
+            // then subtract the output mean (arbitrary constant of integration C) so the integral
+            // stays zero-centered regardless of initial trigger phase.
             let mean = ch1[..n].iter().sum::<f64>() / (n as f64);
             let mut acc = 0.0;
             raw.push(0.0);
@@ -380,6 +382,10 @@ pub fn compute_math_waveform(
                 let b = ch1[i] - mean;
                 acc += 0.5 * (a + b) * dt_ms;
                 raw.push(acc);
+            }
+            let out_mean = raw.iter().sum::<f64>() / (n as f64);
+            for v in &mut raw {
+                *v -= out_mean;
             }
         }
         MathOperation::LowPassCh1 => {

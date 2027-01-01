@@ -187,7 +187,7 @@ tr_single = nb('scope', '--rate', '200000', '--samples', '256', '--loopback',
 assert tr_single['triggered'] is True and tr_single['num_samples'] == 256, tr_single
 print('  Hardware Trigger Modes: Rising/Falling/CH2/Auto-Fallback/Normal-Wait/Single PASSED!')
 
-# 5f. Oscilloscope Math Mode & Extended Waveform Statistics on Real Silicon
+# 5f. Oscilloscope Math Mode, Calculus Cross-Checks & Glitch/Noise Tests on Real Silicon
 nb('awg', '--ch', '0', '--wave', 'sine', '--freq', '2500', '--vpp', '2.0')
 nb('awg', '--ch', '1', '--wave', 'sine', '--freq', '2500', '--vpp', '2.0')
 m_mul = nb('scope', '--rate', '200000', '--samples', '512', '--loopback',
@@ -197,12 +197,38 @@ assert 1.5 <= m_mul['math_stats']['vpp'] <= 2.6, m_mul['math_stats']
 assert abs(m_mul['math_fft_peaks'][0]['freq_hz'] - 5000.0) <= 500.0, m_mul['math_fft_peaks']
 assert 1.25 <= m_mul['ch1_ext_stats']['crest_factor'] <= 1.60, m_mul['ch1_ext_stats']
 assert 43.0 <= m_mul['ch1_ext_stats']['duty_cycle_pct'] <= 57.0, m_mul['ch1_ext_stats']
+
+# Derivative timing accuracy check: d/dt(1.0*sin(2*pi*2.5kHz*t)) -> Vpp = 2*2*pi*2.5 = 31.42 V/ms
+m_deriv = nb('scope', '--rate', '200000', '--samples', '512', '--loopback', '--math', 'deriv_ch1')
+assert 24.0 <= m_deriv['math_stats']['vpp'] <= 39.0, m_deriv['math_stats']
+
+# Square crest factor (~1.00) + Square -> Triangle integral duality (CF ~= sqrt(3) = 1.732)
+# 400 samples @ 200 kSPS = exact 2.000 ms (5 full cycles of 2500 Hz -> zero window-mean tilt!)
+nb('awg', '--ch', '0', '--wave', 'square', '--freq', '2500', '--vpp', '2.0')
+m_int = nb('scope', '--rate', '200000', '--samples', '400', '--loopback',
+           '--math', 'integ_ch1', '--fft', '--stats')
+assert 0.90 <= m_int['ch1_ext_stats']['crest_factor'] <= 1.15, m_int['ch1_ext_stats']
+assert 1.48 <= m_int['math_stats']['crest_factor'] <= 1.98, m_int['math_stats']
+int_f1, int_f3 = peak_near(m_int['math_fft_peaks'], 2500.0), peak_near(m_int['math_fft_peaks'], 7500.0)
+assert int_f1 and int_f3 and -25.0 <= (int_f3['magnitude_dbv'] - int_f1['magnitude_dbv']) <= -14.0, m_int['math_fft_peaks']
+
+# Inter-channel DC match (|CH1 - CH2|) + zero-glitch DC derivative + LPF noise check
+nb('awg', '--ch', '0', '--wave', 'dc', '--vpp', '0.0', '--offset', '0.5')
 nb('awg', '--ch', '1', '--wave', 'dc', '--vpp', '0.0', '--offset', '0.5')
+m_abs = nb('scope', '--rate', '100000', '--samples', '256', '--loopback', '--math', 'abs_diff')
+assert m_abs['math_stats']['max'] < 0.08, m_abs['math_stats']
+m_dglitch = nb('scope', '--rate', '100000', '--samples', '256', '--loopback', '--math', 'deriv_ch1')
+assert m_dglitch['math_stats']['vpp'] < 2.0, m_dglitch['math_stats']
+m_lpf = nb('scope', '--rate', '100000', '--samples', '256', '--loopback', '--math', 'lpf_ch1', '--stats')
+assert m_lpf['math_stats']['ac_rms'] <= m_lpf['ch1_ext_stats']['ac_rms'] + 0.002, m_lpf
+
+# Differential DC offset shift check (CH1 sine - CH2 DC)
+nb('awg', '--ch', '0', '--wave', 'sine', '--freq', '2500', '--vpp', '2.0')
 m_sub = nb('scope', '--rate', '200000', '--samples', '256', '--loopback', '--math', 'sub')
 assert -0.65 <= m_sub['math_stats']['mean'] <= -0.35 and 1.75 <= m_sub['math_stats']['vpp'] <= 2.25, m_sub['math_stats']
-print(f'  Math Mode & Stats: CH1*CH2 2xFFT={m_mul[\"math_fft_peaks\"][0][\"freq_hz\"]:.0f}Hz '
-      f'Vpp={m_mul[\"math_stats\"][\"vpp\"]:.2f}W CF={m_mul[\"ch1_ext_stats\"][\"crest_factor\"]:.2f}, '
-      f'CH1-DC mean={m_sub[\"math_stats\"][\"mean\"]:+.2f}V PASSED!')
+print(f'  Math Mode & Physics Tests: CH1*CH2 2xFFT={m_mul[\"math_fft_peaks\"][0][\"freq_hz\"]:.0f}Hz '
+      f'dV/dt={m_deriv[\"math_stats\"][\"vpp\"]:.1f}V/ms int(sq)CF={m_int[\"math_stats\"][\"crest_factor\"]:.2f} '
+      f'|DC1-DC2|max={m_abs[\"math_stats\"][\"max\"]:.3f}V PASSED!')
 
 # Restore default 1 kHz Sine / 2 kHz Triangle boot tones & 100 kSPS internal loopback
 nb('awg', '--ch', '0', '--wave', 'sine', '--freq', '1000', '--vpp', '2.0')
