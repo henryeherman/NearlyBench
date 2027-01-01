@@ -55,23 +55,44 @@ p2 = nb('ping')
 print(f'  Ping uptime delta: {p2[\"uptime_ms\"] - p1[\"uptime_ms\"]} ms')
 assert p2['uptime_ms'] >= p1['uptime_ms'], (p1, p2)
 
-print('=== [3/6] FirmwareService & 480 MHz / 120 MHz Silicon Clock Verification ===')
+print('=== [3/6] FirmwareService & 480 MHz / 120 MHz Silicon Clock + VREFINT ===')
 fw = nb('fw', 'info')
 print('  FirmwareInfo:', fw['status_message'])
 assert '480MHz/120MHz' in fw['status_message'], fw
 assert 'BRR=1042' in fw['status_message'], fw
+assert 'VREF=1.' in fw['status_message'], fw
 
-print('=== [4/6] Built-In Self-Test (BIST) on Real Silicon ===')
+print('=== [4/6] Built-In Self-Test (BIST) — Real VREFINT & DAC1/2->ADC1/2 Linearity ===')
 bist = nb('bist')
 print(f'  BIST all_passed={bist[\"all_passed\"]} checks={len(bist[\"checks\"])}')
+for c in bist['checks']:
+    print(f'    - {c[\"name\"]}: passed={c[\"passed\"]} meas={c[\"measured\"]:.4f}{c[\"unit\"]} exp={c[\"expected\"]}')
 assert bist['all_passed'] is True, bist
+assert len(bist['checks']) >= 6, bist
 
-print('=== [5/6] Oscilloscope Capture & AWG Configuration ===')
-awg = nb('awg', '--ch', '0', '--wave', 'sine', '--freq', '2000', '--vpp', '1.5')
-assert awg['ok'] is True, awg
-scope = nb('scope')
-print(f'  Scope frame_id={scope[\"frame_id\"]} ch1_vpp={scope[\"ch1_stats\"][\"vpp_v\"]:.3f}V ch2_vpp={scope[\"ch2_stats\"][\"vpp_v\"]:.3f}V')
-assert scope['frame_id'] >= 1, scope
+print('=== [5/6] Real Hardware DAC1/2 -> ADC1/2 Dual-Channel Waveform Loopback & 20 MSPS HSADC ===')
+awg1 = nb('awg', '--ch', '0', '--wave', 'sine', '--freq', '2500', '--vpp', '2.4')
+awg2 = nb('awg', '--ch', '1', '--wave', 'square', '--freq', '5000', '--vpp', '1.8')
+print('  AWG1:', awg1['message'])
+print('  AWG2:', awg2['message'])
+assert awg1['ok'] and awg2['ok'], (awg1, awg2)
+scope = nb('scope', '--rate', '200000', '--samples', '512', '--fft')
+ch1 = scope['ch1_stats']
+ch2 = scope['ch2_stats']
+print(f'  Scope 200kSPS: CH1={ch1[\"freq_hz\"]:.1f}Hz {ch1[\"vpp_v\"]:.3f}Vpp ({ch1[\"vrms_v\"]:.3f}Vrms), '
+      f'CH2={ch2[\"freq_hz\"]:.1f}Hz {ch2[\"vpp_v\"]:.3f}Vpp ({ch2[\"vrms_v\"]:.3f}Vrms)')
+assert 2350.0 <= ch1['freq_hz'] <= 2650.0, ch1
+assert 2.15 <= ch1['vpp_v'] <= 2.65, ch1
+assert 4750.0 <= ch2['freq_hz'] <= 5250.0, ch2
+assert 1.60 <= ch2['vpp_v'] <= 2.00, ch2
+
+hs = nb('scope', '--rate', '20000000', '--samples', '256')
+print(f'  HSADC Burst: rate={hs[\"sample_rate_hz\"]}Hz frame_id={hs[\"frame_id\"]} ch1_vmean={hs[\"ch1_stats\"][\"vmean_v\"]:.3f}V')
+assert hs['sample_rate_hz'] == 20000000, hs
+
+# Restore default 1 kHz / 2 kHz boot tones
+nb('awg', '--ch', '0', '--wave', 'sine', '--freq', '1000', '--vpp', '2.0')
+nb('awg', '--ch', '1', '--wave', 'triangle', '--freq', '2000', '--vpp', '1.0')
 
 print('=== [6/6] DMM, PSU Telemetry, Calibration CRC & CMSIS-DAP Status ===')
 dmm = nb('dmm', '--mode', 'volts_dc')
