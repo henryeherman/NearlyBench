@@ -73,7 +73,12 @@ Run the entire verification matrix with **`make all && make test`** (all targets
 | **`make fw-qemu-riscv`** | RISC-V `qemu_riscv32` → `firmware/build-qemu-riscv/zephyr/zephyr.elf` | Run with `make sim-up-riscv` |
 | **`make fw-frdm`** | NXP `frdm_mcxn947/mcxn947/cpu0` (`MCXN947` USB-HS + CMSIS-DAP) | Verify MCX N947 hardware build |
 | **`make fw-ch32h417`** | MuseLab `nanoch32h417` (`V3F` + `V5F` merged `firmware/build-ch32h417/nanoch32h417_dual.bin`) | Dual-core WCH CH32H417QEU6 (480 MHz) build |
-| **`make flash-ch32h417`** | [scripts/flash-ch32h417.sh](scripts/flash-ch32h417.sh) | Flash `nanoch32h417_dual.bin` via on-board WCH-LinkE OpenOCD (`1a86:8010`) |
+| **`make probe-ch32h417`** | Docker `wlink status` (`1a86:8010`) | Probe connected `nanoCH32H417` chip ID, UID & flash status |
+| **`make flash-ch32h417`** | [scripts/flash-ch32h417.sh](scripts/flash-ch32h417.sh) | Flash `nanoch32h417_dual.bin` via Docker `wlink` (`--build` to rebuild first; `USE_OPENOCD=1` fallback) |
+| **`make reset-ch32h417`** | Docker `wlink reset` | Hardware reset connected `nanoCH32H417` |
+| **`make nb-ch32h417 ARGS='info'`** | [scripts/nb-ch32h417.sh](scripts/nb-ch32h417.sh) | Run any `nb` CLI command over auto-detected WCH-LinkE serial port (`info`, `ping`, `bist`, `scope`, `fw info`, `awg`, `dmm`, `psu`, `cal`, `dap`) |
+| **`make app-ch32h417`** | `nb-app --rpc serial://...` | Launch desktop GUI connected directly to physical `nanoCH32H417` |
+| **`make verify-ch32h417-hw`** | [scripts/verify-ch32h417-hw.sh](scripts/verify-ch32h417-hw.sh) | 6-stage real-silicon HIL acceptance test on connected `nanoCH32H417` (WCH-LinkE probe, 480 MHz/120 MHz clock check, BIST, Scope/AWG, DMM/PSU/Cal/DAP) |
 
 ## Documentation
 

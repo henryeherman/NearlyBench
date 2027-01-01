@@ -175,7 +175,11 @@ void DispatchBytes(const uint8_t* chunk, size_t n) {
       uint8_t b = static_cast<uint8_t>(ch);
       DispatchBytes(&b, 1);
     } else {
+#if defined(CONFIG_ARCH_POSIX)
       k_msleep(1);
+#else
+      k_yield();
+#endif
     }
   }
 #endif

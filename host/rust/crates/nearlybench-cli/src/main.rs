@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 #[derive(Parser)]
 #[command(name = "nb", about = "NearlyBench Instrument & Live App CLI (QEMU & Hardware)")]
 struct Cli {
-    /// Direct Pigweed RPC target: TCP `host:port` (QEMU UART1 / nb-sim) or `usb` / `usb://SERIAL` (MCX N947 HW)
+    /// Direct Pigweed RPC target: TCP `host:port` (QEMU/nb-sim), `usb`/`usb://SERIAL` (WebUSB HW), or `serial:///dev/ttyACM1[@115200]` (nanoCH32H417)
     #[arg(long, default_value = "127.0.0.1:4441")]
     rpc: String,
 

@@ -144,5 +144,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     qemu-system-misc \
     && rm -rf /var/lib/apt/lists/*
 
+# Rust WCH-LinkE flasher/probe CLI (supports WCH CH32H417 dual-core flashing via 1a86:8010)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libudev-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && cargo install --locked --git https://github.com/ch32-rs/wlink \
+    && chmod -R a+rX /opt/rust \
+    && chmod -R a+rwX /opt/cargo-cache
+
 WORKDIR /workspace
 CMD ["/bin/bash"]

@@ -228,3 +228,18 @@ Adding built-in self-test (BIST) and self-calibration adds roughly \$1.50 to \$2
   * **Internal 2 MB Dual-Bank Partitioning:** `boot_partition` (`64 KB`, Bank 0), `slot0_partition` (`960 KB`, Bank 0), `slot1_partition` (`960 KB`, Bank 1 — enabling zero-stall Read-While-Write streaming), `storage_partition` (`64 KB`, Bank 1 — CRC-32 NVS calibration untouched by swaps).
   * **Zero-Extra-Endpoint RPC OTA (`FirmwareService`):** Streams signed MCUboot images over existing `IF0` WebUSB Bulk (`pw_rpc`) directly from `host/web/`, `nb-app`, or `nb fw update` in < 0.5 s, with automatic MCUboot rollback unless the new image confirms boot health (`ConfirmImage`).
   * **8 MB `W25Q64JVSSIQ` QSPI (`FLEXSPI0_A`, pin-identical to `FRDM-MCXN947`) USB MSC Staging Mode:** Calling `EnterMassStorageMode()` (or holding the rear button at boot) re-enumerates `USB1` as a standalone `NEARLYBENCH` USB flash drive; dropping a signed `.bin`/`.uf2` stages it in QSPI, verifies CRC/header, copies to `slot1_partition`, and reboots into MCUboot A/B swap. QSPI also stores deep offline captures and backup calibration.
+
+## **11\. Future Platform Evolution: WCH CH32H417 (USB 3.0 + Built-In 10/100M Ethernet)**
+
+Alongside the isolated MCX N947 baseline, NearlyBench actively supports and prototypes on the **WCH CH32H417QEU6** (dual-core RISC-V: `480 MHz` QingKe V5F + `120 MHz` QingKe V3F, 960 KB Flash, ~1 MB SRAM, 5 Gbps `USBSS` USB 3.0, 480 Mbps `USBHS`, integrated USB-C PD, 10-bit `20 MSPS` `HSADC`, 32-bit `UHSIF`, and **integrated 10/100M Ethernet MAC + PHY**). Physical bring-up is already live on the **MuseLab `nanoCH32H417`** dev board (`make fw-ch32h417`, `make flash-ch32h417`, `make verify-ch32h417-hw`).
+
+* **USB 3.0 SuperSpeed (5 Gbps `USBSS`):** Eliminates the USB 2.0 ~35–42 MB/s streaming bottleneck, enabling full **40 MSPS continuous dual-channel streaming** directly to host RAM (non-isolated when using USB 3.0).
+* **Cost-Optimized 10/100M Ethernet (Option 1 — Locked In):** Uses the CH32H417's **built-in 10/100M Ethernet MAC + PHY** (Auto-MDIX, HW TCP/UDP/IP checksum offload, IEEE-1588 PTP, and factory-programmed unique MAC address) paired with a single RJ45 MagJack (e.g., HanRun `HR911105A` or PoE-tap variant, **~\$1.20–\$1.50 BOM**, 4 differential pins `MDIT_P/N`, `MDIR_P/N`, zero external PHY IC).
+  * **Free 1.5 kV Galvanic Isolation over LAN:** Standard RJ45 magnetics provide **1500 Vrms galvanic isolation** on the data link, recovering full floating-bench isolation on the CH32H417 architecture whenever powered from an isolated 24V adapter or future PoE+ (`802.3at`, 25.5W) daughterboard.
+  * **Zero-Rework Network Protocol Parity:** Reuses the exact TCP socket map already supported by `nearlybench-core`, `nb`, `nb-app`, `nb-agent`, PulseView, and `host/web`:
+    * TCP `:4441` — Pigweed `pw_rpc` / `pw_hdlc` (direct CLI, desktop app, AI MCP agent)
+    * TCP `:4442` — SUMP Logic Analyzer (PulseView / sigrok)
+    * TCP `:4443` — Bus Pirate VT100 CLI
+    * HTTP/WebSocket `:8080` — Browser WebGL2 UI (`host/web`) + AI REST API (zero-driver school Chromebooks/tablets)
+    * mDNS (`nearlybench-XXXX.local`) — Zero-config classroom LAN discovery (plus optional future SCPI/LXI `:5025`)
+  * **Dual-Core Offload & Dev-Board Testability:** Zephyr's Ethernet/TCP stack can run on the V3F core (or V5F with ETH DMA) without perturbing real-time V5F scope/AWG timing, and can be verified immediately on the existing `nanoCH32H417` header `J11` (`MDIT_P/N`, `MDIR_P/N`) with a low-cost RJ45 MagJack breakout.

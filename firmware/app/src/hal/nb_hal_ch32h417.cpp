@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 #include "storage/cal_storage.h"
@@ -152,6 +153,50 @@ void Init() {
   }
 #endif
 
+  // Sync USART1 BRR to actual silicon HCLK (480 MHz USBHS PLL -> 120 MHz HCLK,
+  // or 400 MHz main PLL fallback -> 100 MHz HCLK) so 115200 baud is always exact.
+  const volatile uint32_t* rcc = reinterpret_cast<const volatile uint32_t*>(0x40021000u);
+  const uint32_t rcc_ctlr = rcc[0];
+  const uint32_t rcc_cfgr0 = rcc[1];
+  const uint32_t rcc_pllcfgr = rcc[2];
+  const uint32_t rcc_pllcfgr2 = rcc[13];
+
+  uint32_t sysclk_hz = 25000000u;
+  const uint32_t sws = (rcc_cfgr0 >> 2) & 0x3u;
+  if (sws == 2u) {
+    const uint32_t syspll_sel = (rcc_pllcfgr >> 28) & 0x7u;
+    if (syspll_sel == 4u) {
+      sysclk_hz = 480000000u;
+    } else if (syspll_sel == 0u) {
+      static constexpr uint8_t kPllMul[32] = {
+          4,  6,  7,  8,  17, 9,  19, 10, 21, 11, 23, 12, 25, 13, 14, 15,
+          16, 17, 18, 19, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 59};
+      const uint32_t mul_idx = rcc_pllcfgr & 0x1Fu;
+      const uint32_t pre = ((rcc_pllcfgr >> 8) & 0x3Fu) + 1u;
+      const uint32_t src_hz = 25000000u / pre;
+      if (mul_idx == 4u || mul_idx == 6u || mul_idx == 8u || mul_idx == 10u || mul_idx == 12u) {
+        sysclk_hz = (src_hz * kPllMul[mul_idx]) >> 1;
+      } else {
+        sysclk_hz = src_hz * kPllMul[mul_idx];
+      }
+    }
+  }
+  const uint32_t fpre = (rcc_cfgr0 >> 16) & 0x3u;
+  const uint32_t hclk_hz = (fpre == 2u || fpre == 3u) ? (sysclk_hz / 4u)
+                         : (fpre == 1u)               ? (sysclk_hz / 2u)
+                                                      : sysclk_hz;
+  volatile uint32_t* usart1_brr = reinterpret_cast<volatile uint32_t*>(0x40013808u);
+  *usart1_brr = (hclk_hz + 57600u) / 115200u;
+
+  std::snprintf(g_fw.status_message, sizeof(g_fw.status_message),
+                "H417 %uMHz/%uMHz CTLR=%08x PLL=%08x PLL2=%08x BRR=%u",
+                static_cast<unsigned>(sysclk_hz / 1000000u),
+                static_cast<unsigned>(hclk_hz / 1000000u),
+                static_cast<unsigned>(rcc_ctlr),
+                static_cast<unsigned>(rcc_pllcfgr),
+                static_cast<unsigned>(rcc_pllcfgr2),
+                static_cast<unsigned>(*usart1_brr));
+
   k_mutex_unlock(&g_h417_lock);
 }
 
@@ -160,7 +205,7 @@ void GetDeviceInfo(nearlybench_v1_DeviceInfo* out) {
   std::strncpy(out->firmware_version, "0.1.0-ch32h417",
                sizeof(out->firmware_version) - 1);
   std::strncpy(out->board_name, CONFIG_BOARD, sizeof(out->board_name) - 1);
-  std::strncpy(out->mcu_name, "WCH CH32H417QEU6 (V5F 480MHz + V3F)",
+  std::strncpy(out->mcu_name, "WCH CH32H417QEU6 (V5F 480MHz)",
                sizeof(out->mcu_name) - 1);
   std::strncpy(out->serial_number, "NB-H417-DEV01",
                sizeof(out->serial_number) - 1);

@@ -5,7 +5,7 @@ IMAGE ?= nearlybench-dev:latest
 DOCKER_RUN := ./scripts/docker-run.sh
 ARGS ?= --help
 
-.PHONY: help setup docker-build west-init fw-qemu fw-qemu-virtbus fw-qemu-riscv fw-frdm fw-ch32h417 flash-ch32h417 fw-native fw-test spice-test spice-plots rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up sim-up-virtbus sim-up-riscv app mcp-app teach-demo nb mcp verify-e2e verify-virtbus verify-riscv test-integration test coverage eol-check clean distclean all shell
+.PHONY: help setup docker-build west-init fw-qemu fw-qemu-virtbus fw-qemu-riscv fw-frdm fw-ch32h417 probe-ch32h417 reset-ch32h417 flash-ch32h417 nb-ch32h417 app-ch32h417 verify-ch32h417-hw fw-native fw-test spice-test spice-plots rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up sim-up-virtbus sim-up-riscv app mcp-app teach-demo nb mcp verify-e2e verify-virtbus verify-riscv test-integration test coverage eol-check clean distclean all shell
 
 help:
 	@echo "NearlyBench Docker-backed build & simulation targets:"
@@ -17,7 +17,12 @@ help:
 	@echo "  make fw-qemu-riscv - Build RISC-V 32 firmware for QEMU (qemu_riscv32)"
 	@echo "  make fw-frdm       - Cross-compile firmware for NXP FRDM-MCXN947 (verify HW build)"
 	@echo "  make fw-ch32h417   - Cross-compile dual-core RISC-V firmware for MuseLab nanoCH32H417 (V3F + V5F merged .bin)"
-	@echo "  make flash-ch32h417 - Flash merged nanoch32h417_dual.bin via on-board WCH-LinkE OpenOCD"
+	@echo "  make probe-ch32h417 - Probe connected nanoCH32H417 via on-board WCH-LinkE (wlink status)"
+	@echo "  make reset-ch32h417 - Reset connected nanoCH32H417 via on-board WCH-LinkE (wlink reset)"
+	@echo "  make flash-ch32h417 - Flash merged nanoch32h417_dual.bin via on-board WCH-LinkE (wlink)"
+	@echo "  make nb-ch32h417 ARGS='info' - Run CLI pw_rpc directly against physical nanoCH32H417 (auto-detects WCH-LinkE serial)"
+	@echo "  make app-ch32h417  - Launch desktop GUI (nb-app) connected to physical nanoCH32H417 (auto-detects WCH-LinkE serial)"
+	@echo "  make verify-ch32h417-hw - Run 6-stage automated real-silicon HIL acceptance suite on connected nanoCH32H417"
 	@echo "  make fw-native     - Build firmware for Zephyr native_sim"
 	@echo "  make fw-test       - Build & run firmware Zephyr ztest unit tests on native_sim (ASan+UBSan)"
 	@echo "  make spice-test    - Run PySpice + ngspice analog circuit verification (AFE, AWG, DMM, PSU)"
@@ -85,8 +90,28 @@ fw-ch32h417:
 		mkdir -p build-ch32h417 && \
 		python3 -c "from pathlib import Path; w=Path(\"build-ch32h417-v3f/zephyr/zephyr.bin\").read_bytes(); a=Path(\"build-ch32h417-v5f/zephyr/zephyr.bin\").read_bytes(); m=bytearray([0xff])*0x10000; m[:len(w)]=w; Path(\"build-ch32h417/nanoch32h417_dual.bin\").write_bytes(m+a); print(f\"Merged nanoch32h417_dual.bin: V3F={len(w)}B + V5F={len(a)}B -> {len(m)+len(a)}B\")"'
 
+SERIAL_DEV ?=
+SERIAL_BAUD ?= 115200
+
+probe-ch32h417:
+	DOCKER_EXTRA_ARGS="--device /dev/bus/usb" $(DOCKER_RUN) 'wlink status'
+
+reset-ch32h417:
+	DOCKER_EXTRA_ARGS="--device /dev/bus/usb" $(DOCKER_RUN) 'wlink reset'
+
 flash-ch32h417:
 	./scripts/flash-ch32h417.sh
+
+nb-ch32h417:
+	SERIAL_DEV=$(SERIAL_DEV) SERIAL_BAUD=$(SERIAL_BAUD) ./scripts/nb-ch32h417.sh $(ARGS)
+
+app-ch32h417:
+	@DEV=$$(SERIAL_DEV=$(SERIAL_DEV) ./scripts/find-ch32h417-port.sh); \
+	GID=$$(stat -c '%g' "$$DEV"); \
+	DOCKER_EXTRA_ARGS="--network host --device $$DEV --group-add $$GID -e DISPLAY=$${DISPLAY:-:0} -v /tmp/.X11-unix:/tmp/.X11-unix" $(DOCKER_RUN) "/workspace/host/rust/target/debug/nb-app --rpc serial://$$DEV@$(SERIAL_BAUD) --control-http 127.0.0.1:$(APP_RPC_PORT)"
+
+verify-ch32h417-hw:
+	SERIAL_DEV=$(SERIAL_DEV) SERIAL_BAUD=$(SERIAL_BAUD) ./scripts/verify-ch32h417-hw.sh
 
 fw-native:
 	$(DOCKER_RUN) 'cd /workspace/firmware && \
