@@ -2,10 +2,12 @@
 # Copyright 2026 NearlyBench Contributors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Generates crisp, schematic-capture-ready high-DPI engineering diagrams in docs/diagrams/:
-#   1. 01_power_tree_diagram.png                — Power-only diagram (Rev1 Isolated + nanoCH32H417)
-#   2. 02_comm_bus_and_signals_diagram.png      — Communication bus & pinmux diagram with power domains
-#   3. 03_software_and_trigger_architecture.png — Software hub, trigger pipeline & bring-up roadmap
+# Generates crisp, KiCad-schematic-capture-ready high-DPI diagrams in docs/diagrams/
+# for the Plan of Record (POR) WCH CH32H417QEU6 architecture (with NXP MCX N947
+# documented as the Alternative 1.5 kV USB-Isolated Design):
+#   1. 01_power_tree_diagram.png                — Power-only diagram (CH32H417 POR + nanoCH32H417)
+#   2. 02_comm_bus_and_signals_diagram.png      — Communication bus & pinmux diagram by power domain
+#   3. 03_software_and_trigger_architecture.png — Software hub, trigger pipeline & POR roadmap
 
 from pathlib import Path
 import matplotlib
@@ -39,8 +41,8 @@ def make_canvas(w, h, title, subtitle):
     ax.set_xlim(0, 100)
     ax.set_ylim(0, 100)
     ax.axis("off")
-    ax.text(1.8, 97.2, title, fontsize=14.5, fontweight="bold", color=TITLE_COLOR, va="top")
-    ax.text(1.8, 93.0, subtitle, fontsize=9.0, color=SUBTITLE_COLOR, va="top")
+    ax.text(1.8, 97.2, title, fontsize=14.2, fontweight="bold", color=TITLE_COLOR, va="top")
+    ax.text(1.8, 93.0, subtitle, fontsize=8.9, color=SUBTITLE_COLOR, va="top")
     return fig, ax
 
 
@@ -55,11 +57,11 @@ def group_box(ax, x, y, w, h, label, theme="slate", dashed=False):
     ax.add_patch(patch)
     ax.text(
         x + 1.1, y + h - 1.2, label,
-        fontsize=8.8, fontweight="bold", color=txt, va="top", ha="left", zorder=3
+        fontsize=8.7, fontweight="bold", color=txt, va="top", ha="left", zorder=3
     )
 
 
-def block(ax, x, y, w, h, title, body="", theme="blue", title_size=8.2, body_size=7.0):
+def block(ax, x, y, w, h, title, body="", theme="blue", title_size=8.1, body_size=6.9):
     fill, edge, txt = PALETTE[theme]
     patch = FancyBboxPatch(
         (x, y), w, h,
@@ -110,7 +112,7 @@ def arrow(ax, x1, y1, x2, y2, label="", color="#334155", bidir=False, dashed=Fal
         mx = (x1 + x2) / 2 + label_offset[0]
         my = (y1 + y2) / 2 + label_offset[1]
         ax.text(
-            mx, my, label, fontsize=6.8, fontweight="bold", color=color,
+            mx, my, label, fontsize=6.7, fontweight="bold", color=color,
             ha="center", va="center",
             bbox=dict(boxstyle="round,pad=0.16", facecolor=BG, edgecolor="none", alpha=0.92),
             zorder=6
@@ -118,84 +120,81 @@ def arrow(ax, x1, y1, x2, y2, label="", color="#334155", bidir=False, dashed=Fal
 
 
 # ---------------------------------------------------------------------------
-# Diagram 1: POWER-ONLY DIAGRAM (KiCad Power Tree & Isolation Reference)
+# Diagram 1: POWER-ONLY DIAGRAM — CH32H417 POR + nanoCH32H417 Dev Board
 # ---------------------------------------------------------------------------
 def draw_power_tree():
     fig, ax = make_canvas(
         14.5, 9.0,
-        "1. Power-Only Diagram — Rev1 Isolated Power Tree & Live nanoCH32H417 Power Map",
-        "Dedicated power distribution reference for KiCad schematic capture: voltage rails, current budgets, 1.5 kV moat, 5V-USB reduced-power OR-ing, and A-to-A safety."
+        "1. Power-Only Diagram — WCH CH32H417 POR Power Tree & Live nanoCH32H417 Map",
+        "Plan of Record (POR): Simpler, lower-BOM (~$25-32) direct USB-C PD power tree + 1.5 kV Ethernet isolation option (NXP MCX N947 = Alternative Design)."
     )
 
-    # === TOP SECTION (y = 31..89): Target Rev1 1.5 kV Isolated PCB Power Tree ===
-    group_box(ax, 1.5, 31.5, 16.5, 57.5, "HOST PWR (GND_HOST)", "slate")
-    block(ax, 2.7, 72.0, 14.1, 12.5, "USB-C VBUS Input",
-          "5V - 20V (up to 65W)\nTVS + LC EMI Filter\nNon-Cond. Cutout", "blue")
-    block(ax, 2.7, 54.0, 14.1, 12.0, "HUSB238 PD Sink",
-          "Requests 20V / 15V /\n12V / 9V / 5V PDO\n5V Fallback Safe", "amber")
-    block(ax, 2.7, 35.0, 14.1, 13.0, "MP2315GJ Pre-Reg",
-          "4.5V-28V -> 5V_HOST\nAlways-On Aux Feed\nfor 5V-Only Laptops", "teal")
+    # === TOP SECTION (y = 31.5..89): CH32H417 POR Rev1 PCB Power Tree ===
+    group_box(ax, 1.5, 31.5, 20.5, 57.5, "INPUT & ON-CHIP USB-C PD", "blue")
+    block(ax, 2.8, 70.5, 17.9, 14.0, "Rear USB-C Port (5-20V)",
+          "5V - 20V PD (up to 65W)\nTVS + Reverse-Block FET\n+ Input LC EMI Filter", "blue")
+    block(ax, 2.8, 52.0, 17.9, 14.0, "CH32H417 On-Chip PD PHY",
+          "PB3 (CC1) / PB4 (CC2)\nNo external HUSB238 IC!\nRequests 20V/15V/12V/5V", "amber")
+    block(ax, 2.8, 33.5, 17.9, 14.0, "VBUS Sense & Power Gate",
+          "ADC VBUS Divider + Load SW\n<11V = 5V Reduced Mode\n>=12V = Full Power Enabled", "teal")
 
-    group_box(ax, 20.5, 31.5, 18.5, 57.5, "1.5 kV MOAT (2.5-3.0 mm)", "red", dashed=True)
-    block(ax, 21.8, 63.0, 15.9, 21.0, "URB2424YMD-30WR3",
-          "30W Isolated DC-DC Brick\n9-36V -> +24V_ISO @ 1.25A\n~26W Net (~89% Eff)\n1\"x1\" Shielded DIP\nSilicone Pad -> Al Roof", "orange")
-    block(ax, 21.8, 43.0, 15.9, 15.5, "B0505S-2WR3 (2W)",
-          "1.5 kV Isolated Aux\n5V_HOST -> +5V_AUX_ISO\nPowers Logic/Scope/DMM\nin 5V-USB Reduced Mode", "teal")
-    block(ax, 21.8, 33.5, 15.9, 6.8, "2.2 nF Y1/Y2 Safety Cap",
-          "High-Freq EMI Return Across Moat", "red")
+    group_box(ax, 24.5, 31.5, 21.0, 57.5, "CORE & ANALOG RAILS", "green")
+    block(ax, 25.8, 71.0, 18.4, 13.5, "VBUS_HV Rail (12-20V)",
+          "Active when USB-PD >= 12V\nNo 30W isolated brick needed!\nSaves ~$15 BOM & PCB height", "orange")
+    block(ax, 25.8, 52.5, 18.4, 14.0, "+5V_SYS Buck (MP2315GJ)",
+          "4.5V - 28V -> +5.0V @ 1.5A\nAlways alive even on 5V USB!\nFeeds LDOs & VREF_OUT", "teal")
+    block(ax, 25.8, 33.5, 18.4, 14.5, "+3.3V_SYS & +1.2VA LDOs",
+          "Low-Noise 3.3V -> CH32H417\nVDDIO, VDDA, ETH PHY, QSPI\nInternal 1.2VA -> 5G USBSS", "blue")
 
-    group_box(ax, 41.5, 31.5, 57.0, 57.5, "ISOLATED POWER DOMAIN (GND_ISO — Floating ±1500 Vrms)", "green")
+    group_box(ax, 48.0, 31.5, 50.5, 57.5, "INSTRUMENT OUTPUTS, ANALOG RAILS & ISOLATION STRATEGY", "slate")
 
-    # Left sub-column inside ISO: Rail distribution buses
-    block(ax, 43.0, 66.0, 15.5, 18.0, "+24V_ISO Bus",
-          "Sense: PG_24V_ISO\n(PIO1_6 High = Full Pwr;\nLow = 5V Reduced Mode:\nLocks V+/V-/VPWR/AWG)", "orange")
-    block(ax, 43.0, 46.5, 15.5, 15.0, "+5V_ISO OR-Rail",
-          "Ideal-Diode OR:\n+24V->5V Main Buck\nOR +5V_AUX (2W B0505S)\nAlways Alive on 5V USB!", "teal")
-    block(ax, 43.0, 33.5, 15.5, 9.5, "+3.3V_ISO LDO",
-          "Low-Noise LDO -> MCU,\nQSPI, AD9288, Isolators", "blue")
+    # Top row inside Instrument Outputs (fed by VBUS_HV)
+    block(ax, 49.5, 74.0, 23.0, 11.2, "V_PWR Buck (Banana, up to 45W!)",
+          "0.8V - 18V @ 2.5A (Dynamic PD Cap)\nDirectly from 20V PD (no 26W brick cap!)", "orange")
+    block(ax, 74.2, 74.0, 22.8, 11.2, "V+ Linear Reg (Banana)",
+          "0V to +10V @ 300 mA | R_sense=2.7R\n330 mA Foldback -> Thermal Pad to Al Case", "red")
 
-    # Right sub-column inside ISO: Load regulators & rails
-    block(ax, 62.0, 74.5, 16.8, 10.8, "V_PWR Buck (Banana)",
-          "0.8V - 18V @ up to 2.5A\nCap: min(PD, 26W - rails)\n(~24-25W Continuous)", "orange")
-    block(ax, 80.5, 74.5, 16.5, 10.8, "V+ Linear (Banana)",
-          "0V to +10V @ 300 mA\nR_sense=2.7R | 330mA Lim\nThermal Pad -> Al Case", "red")
-    block(ax, 62.0, 57.5, 16.8, 11.5, "-12V_ISO -> V- Linear",
-          "Inv. Buck-Boost -> -12V\nV-: 0V to -10V @ 300 mA\n330 mA HW Foldback", "blue")
-    block(ax, 80.5, 57.5, 16.5, 11.5, "±6V_ISO Analog Rails",
-          "Low-Noise ±6V LDOs\nOPA2350 Scope AFE &\n±5V 50R AWG Output", "green")
-    block(ax, 62.0, 44.5, 16.8, 10.2, "VREF_OUT (DIO 0-7)",
-          "Selectable 1.8 / 3.3 / 5.0V\nPowers SN74LVC4T245 &\nTarget CMSIS-DAP Pull-Up", "purple")
-    block(ax, 80.5, 44.5, 16.5, 10.2, "REF3025 (2.500V)",
-          "±0.2% Precision Ref\nDMM Ohms / BIST Mux /\nDAC & ADC Calibration", "amber")
-    block(ax, 62.0, 33.2, 35.0, 8.8, "Digital Loads on +3.3V_ISO",
-          "MCXN947VNL (150 MHz) | W25Q64 8MB QSPI | AD9288 40MSPS\n3x INA219 Monitors | MCP4251 Digipot | ADuM3165 (ISO Side)", "blue", body_size=6.8)
+    # Middle row inside Instrument Outputs (fed by VBUS_HV)
+    block(ax, 49.5, 57.5, 23.0, 11.5, "-12V Inv. Buck -> V- Linear",
+          "VBUS_HV -> -12V Inv. Buck-Boost\nV-: 0V to -10V @ 300 mA (330 mA Lim)", "blue")
+    block(ax, 74.2, 57.5, 22.8, 11.5, "±6V Low-Noise Analog Rails",
+          "OPA2350 Scope AFE (±15V Clamp Safe)\n& ±5V Hi-Z / 50R AWG1/2 Output Stage", "green")
 
-    # Rev1 Power Arrows (clean orthogonal bus trunk in the y=71.8 corridor — zero box crossings!)
-    arrow(ax, 9.7, 72.0, 9.7, 66.0, "", "#D97706")
-    arrow(ax, 9.7, 54.0, 9.7, 48.0, "", "#0D9488")
-    arrow(ax, 16.8, 78.0, 21.8, 74.0, "12-20V", "#EA580C", label_offset=(0, 2.2))
-    arrow(ax, 16.8, 41.5, 21.8, 50.0, "5V_HOST", "#0D9488", label_offset=(0, -2.5))
-    arrow(ax, 37.7, 74.0, 43.0, 74.0, "+24V", "#EA580C", label_offset=(0, 2.0))
-    arrow(ax, 37.7, 51.0, 43.0, 53.0, "+5V_AUX", "#0D9488", label_offset=(0, -2.2))
+    # Lower row inside Instrument Outputs (fed by +5V_SYS / +3.3V_SYS)
+    block(ax, 49.5, 44.0, 23.0, 10.5, "VREF_OUT + Switchable Pull-Ups",
+          "1.8V / 3.3V / 5.0V -> SN74LVC4T245\n+ P-FET Gated 4.7k Pull-Ups (BIST & BP)", "purple")
+    block(ax, 74.2, 44.0, 22.8, 10.5, "REF3025 (2.500V ±0.2%)",
+          "Precision BIST & Self-Cal Reference\n+ 10.00 kOhm Ref + On-Chip VREFINT", "amber")
 
-    arrow(ax, 50.7, 66.0, 50.7, 61.5, "5V Buck", "#0D9488", label_offset=(4.2, 0))
-    arrow(ax, 50.7, 46.5, 50.7, 43.0, "", "#2563EB")
+    # Bottom bar inside Instrument Outputs: Isolation Strategy
+    block(ax, 49.5, 33.0, 47.5, 8.6, "Galvanic Isolation Strategy (POR vs. Alternative Design)",
+          "POR: 1.5 kV Isolated 10/100M ETH (HR911105A, ~USD 1.20) + Isolated USB-C Wall Brick = Floating Mode!\n"
+          "Alt Design (Legacy): NXP MCX N947 + ADuM3165 + URB2424YMD-30WR3 (~USD 55 BOM) for on-board 1.5 kV USB.", "teal", body_size=6.35)
 
-    # Orthogonal +24V_ISO distribution trunk along y = 71.8 between top & middle rows
-    ax.plot([58.5, 88.7], [71.8, 71.8], color="#EA580C", linewidth=1.8, zorder=4)
-    ax.plot([70.4, 70.4], [71.8, 74.5], color="#EA580C", linewidth=1.6, zorder=4)
-    arrow(ax, 70.4, 72.4, 70.4, 74.5, "", "#EA580C")
-    arrow(ax, 88.7, 71.8, 88.7, 74.5, "", "#DC2626")
-    arrow(ax, 70.4, 71.8, 70.4, 69.0, "", "#2563EB")
-    arrow(ax, 88.7, 71.8, 88.7, 69.0, "", "#16A34A")
+    # Orthogonal power routing (zero text overlap!)
+    arrow(ax, 11.7, 70.5, 11.7, 66.0, "CC1/2", "#D97706", label_offset=(3.5, 0))
+    arrow(ax, 11.7, 52.0, 11.7, 47.5, "PDO", "#0D9488", label_offset=(3.0, 0))
+    arrow(ax, 20.7, 77.5, 25.8, 77.5, "12-20V", "#EA580C", label_offset=(0, 2.0))
+    arrow(ax, 20.7, 73.0, 25.8, 60.0, "5-20V", "#0D9488", label_offset=(-0.8, 3.0))
+    arrow(ax, 35.0, 52.5, 35.0, 48.0, "5V", "#2563EB", label_offset=(2.2, 0))
 
-    arrow(ax, 58.5, 52.0, 62.0, 50.0, "", "#9333EA")
-    arrow(ax, 58.5, 37.6, 62.0, 37.6, "", "#2563EB")
-    arrow(ax, 88.7, 42.0, 88.7, 44.5, "", "#D97706")
+    # VBUS_HV horizontal trunk along y = 71.5 between top & middle rows
+    ax.plot([44.2, 85.6], [71.5, 71.5], color="#EA580C", linewidth=1.8, zorder=4)
+    arrow(ax, 61.0, 71.5, 61.0, 74.0, "", "#EA580C")
+    arrow(ax, 85.6, 71.5, 85.6, 74.0, "", "#DC2626")
+    arrow(ax, 61.0, 71.5, 61.0, 69.0, "", "#2563EB")
+    arrow(ax, 85.6, 71.5, 85.6, 69.0, "", "#16A34A")
 
-    # === BOTTOM SECTION (y = 3..28): Current Live Bench Hardware nanoCH32H417 Power Tree ===
-    # Order left->right so ZERO arrows cross any block: Sources (J4, USB1, J3) -> Shared 5V -> U2 LDO -> MCU
-    group_box(ax, 1.5, 3.0, 97.0, 25.0, "CURRENT LIVE BENCH HARDWARE — MuseLab nanoCH32H417 v1.0 Power Tree (Non-Isolated Dev Board)", "amber")
+    arrow(ax, 44.2, 56.0, 49.5, 49.5, "+5V", "#9333EA", label_offset=(-0.5, 2.0))
+    # Clean orthogonal +3.3V tap in the corridor at y = 42.8 -> up into REF3025
+    ax.plot([44.2, 85.6], [42.8, 42.8], color="#D97706", linewidth=1.4, linestyle="--", zorder=4)
+    arrow(ax, 85.6, 42.8, 85.6, 44.0, "", "#D97706")
+    ax.text(46.8, 42.8, "+3.3V", fontsize=6.6, fontweight="bold", color="#D97706",
+            ha="center", va="center",
+            bbox=dict(boxstyle="round,pad=0.14", facecolor=BG, edgecolor="none"), zorder=6)
+
+    # === BOTTOM SECTION (y = 3..28): Current Live Bench nanoCH32H417 Dev Board Power Tree ===
+    group_box(ax, 1.5, 3.0, 97.0, 25.0, "CURRENT LIVE BENCH DEV BOARD — MuseLab nanoCH32H417 v1.0 Power Map (Prototype Validation)", "amber")
 
     block(ax, 3.0, 14.5, 22.0, 9.5, "J4: WCH-LinkE USB-C",
           "5V -> F1 -> U5 (CH217K) -> SB7\n(+ U4 ME6211 -> WL_3V3)", "blue", body_size=6.8)
@@ -205,7 +204,7 @@ def draw_power_tree():
           "NO blocking diode on USB1 Pin 1!\n\nSAFETY RULE for A-to-A USB3:\nUnplug J4 (or tape Pin 1 / open\nSB7) and keep J1 jumper open.", "red", body_size=6.9)
     block(ax, 58.0, 5.5, 18.0, 18.0, "U2: ME6211C33M5G",
           "5V -> 3.3V LDO (3V3)\nPowers VDDIO, VDD33,\nVDDA, VREF & ETH PHY\n(+ Internal 1.2VA USBSS)", "green", body_size=6.9)
-    block(ax, 80.5, 5.5, 16.5, 18.0, "CH32H417QEU6 Loads",
+    block(ax, 80.5, 5.5, 16.5, 18.0, "CH32H417QEU6 Silicon",
           "V5F @ 480 MHz\nV3F @ 120 MHz\nDAC1/2, ADC1/2, HSADC\n100M ETH + 5G USBSS", "teal", body_size=6.9)
 
     arrow(ax, 25.0, 19.2, 31.5, 18.5, "SB7", "#2563EB", label_offset=(0, 2.0))
@@ -218,91 +217,90 @@ def draw_power_tree():
 
 
 # ---------------------------------------------------------------------------
-# Diagram 2: COMMUNICATION BUS & SIGNAL ROUTING (with Power Domains)
+# Diagram 2: COMMUNICATION BUS & SIGNAL ROUTING — CH32H417 POR (by Power Domain)
 # ---------------------------------------------------------------------------
 def draw_comm_bus():
     fig, ax = make_canvas(
         14.5, 9.0,
-        "2. Communication Bus & Signal Routing Diagram (Grouped by Power Domain)",
-        "KiCad schematic capture reference: exact buses, speeds, protocols, and audited MCXN947VNL HLQFP-100 pinmux + live nanoCH32H417 silicon bus map."
+        "2. Communication Bus & Signal Routing Diagram — WCH CH32H417 POR (by Power Domain)",
+        "KiCad schematic capture reference: exact buses, speeds, protocols, and power domains for the CH32H417QEU6 Plan of Record (+ MCX N947 Alt summary)."
     )
 
-    # === TOP SECTION (y = 32..89): Target Rev1 PCB Buses by Power Domain ===
-    group_box(ax, 1.5, 32.0, 13.5, 57.0, "Domain: GND_HOST", "slate")
-    block(ax, 2.5, 65.5, 11.5, 18.5, "Rear USB-C",
-          "D+ / D-\nUSB 2.0 HS\n480 Mbps\n90R Diff Pair", "blue", title_size=8.0)
-    block(ax, 2.5, 37.5, 11.5, 20.5, "HUSB238 PD",
-          "I2C Slave\nAddr: 0x08\nCC1 / CC2\nPDO Status", "amber", title_size=8.0)
+    # === TOP SECTION (y = 31.5..89): CH32H417 POR Communication & Signal Buses ===
+    # Col 1: External Host Interfaces (USB3 + Isolated Ethernet)
+    group_box(ax, 1.5, 31.5, 22.0, 57.5, "HOST INTERFACES", "blue")
+    block(ax, 2.7, 68.0, 19.6, 16.5, "USB-C: 5 Gbps USB 3.0 + PD",
+          "SSTX± (Pins 124/123 + 0.1uF)\nSSRX± (Pins 127/126) | 90R Diff\nCC1/CC2: PB3/PB4 (On-Chip PD)\nEP1: pw_rpc | EP2: 40MB/s Stream", "amber", title_size=7.9, body_size=6.7)
+    block(ax, 2.7, 48.0, 19.6, 16.5, "RJ45: HR911105A (1.5 kV ISO)",
+          "Integrated 1.5 kV Magnetics\nMDIT± / MDIR± (Pins 12-15)\nLink/Act LEDs: PF0/PF2 (AF10)\nIPv6 fe80:: + IPv4 :4441 + mDNS", "green", title_size=7.9, body_size=6.7)
+    block(ax, 2.7, 33.5, 19.6, 11.5, "SWD / UART1 Debug Header",
+          "SWCLK/SWDIO: PB8/PB9 (USBSS-\nOnly keeps SWD alive!)\nUSART1 IRQ: PA9/PA10 (115200)", "slate", title_size=7.9, body_size=6.6)
 
-    group_box(ax, 16.8, 32.0, 14.2, 57.0, "1.5 kV Isolators", "red", dashed=True)
-    block(ax, 17.8, 65.5, 12.2, 18.5, "ADuM3165",
-          "480 Mbps USB\n+ 24 MHz XTAL\nHost <-> ISO", "red", title_size=8.0)
-    block(ax, 17.8, 37.5, 12.2, 20.5, "ISO1640 I2C",
-          "Bidirectional\n400 kHz I2C\nHost <-> ISO", "red", title_size=8.0)
+    # Col 2: CH32H417QEU6 Core + Digital Peripherals (3.3V / 1.2VA Domain)
+    group_box(ax, 26.5, 31.5, 35.5, 57.5, "Domain: 3.3V_SYS / 1.2VA (CH32H417QEU6 QFN-128 — POR)", "green")
+    block(ax, 27.8, 55.5, 32.9, 29.0, "WCH CH32H417QEU6 — Dual RISC-V (480 MHz / 120 MHz)",
+          "• Cores: V5F @ 480 MHz (App, 255 KB DTCM) + V3F @ 120 MHz (Boot)\n"
+          "• Shared AXI SRAM (DMA): DAC/ADC (0x20150000), ETH (0x20160000),\n"
+          "  USBSS Burst Buffers (0x20168000, 96 KB)\n"
+          "• USBSS (5 Gbps) + Internal 10/100M ETH MAC/PHY + On-Chip USB-PD\n"
+          "• Analog: DAC1/2 (PA4/PA5), Dual ADC1/2 (PA6/PA7), HSADC0 (PC0),\n"
+          "  DMM ADC (PA3), VREFINT (Ch17)\n"
+          "• Digital: I2C (3x INA219), SPI (MCP4251), QSPI/SDIO (W25Q64 / SD),\n"
+          "  8-ch DIO + SWDIO_DIR + OE# + Pull-Up Gate (PU/PD BIST Capable!)", "green", title_size=7.9, body_size=6.35)
+    block(ax, 27.8, 34.0, 15.6, 17.5, "Storage: QSPI / MicroSD",
+          "W25Q64 (8 MB QSPI) or SD\n(PB10/11, PE8-11 SDIO)\nUSB MSC Drag-Drop OTA,\nDeep Captures & Cal Backup", "teal", body_size=6.6)
+    block(ax, 45.1, 34.0, 15.6, 17.5, "PSU Control (I2C & SPI)",
+          "I2C -> 3x INA219 Monitors\n(0x40 V+, 0x41 V-, 0x44 VPWR)\nSPI -> MCP4251 Dual Digipot\n+ Hardware Foldback Sense", "orange", body_size=6.6)
 
-    group_box(ax, 33.2, 32.0, 31.8, 57.0, "Domain: 3.3V_ISO / GND_ISO (Digital Core)", "blue")
-    block(ax, 34.4, 54.0, 29.4, 30.0, "NXP MCXN947VNL (HLQFP-100, 62 Pins)",
-          "• USB1_DP/DM: 480M Composite (IF0 WebUSB, 2x CDC, IF5 DAP)\n"
-          "• FLEXIO0_D0..7 (P0_16..23) + D8..15 (P2_0..7): 16b ADC\n"
-          "• FLEXSPI0_A (P3_0, P3_6..11): 8 MB QSPI Flash\n"
-          "• LPI2C2 (P4_0/4_1): HUSB238 + 3x INA219 (0x40/41/44)\n"
-          "• LPSPI4 (P1_8..11): MCP4251 Dual PSU Digipot\n"
-          "• DAC0/1 (P4_2/4_3): AWG | DAC2 (P4_6) + LPCMP0: Trig\n"
-          "• LPADC0 (P4_19/4_23): DMM | GPIO3 (P3_12..17,20,21): DIO\n"
-          "• SWDIO_DIR (P1_5) | PG_24V_ISO (P1_6) | ISP (P0_6)", "blue", title_size=8.0, body_size=6.35)
-    block(ax, 34.4, 34.5, 14.0, 15.5, "W25Q64JVSSIQ",
-          "8 MB QSPI Flash\nFLEXSPI0_A (50MHz)\nUSB MSC Staging &\nCal/Capture Store", "teal")
-    block(ax, 49.8, 34.5, 14.0, 15.5, "I2C & SPI Periphs",
-          "LPI2C2 -> 3x INA219\n(0x40, 0x41, 0x44)\nLPSPI4 -> MCP4251\nPSU Setpoint SPI", "orange")
+    # Col 3: Analog Front-Ends (±6V / VBUS_HV) & DIO Level Shifter (VREF_OUT)
+    group_box(ax, 65.0, 56.0, 33.5, 33.0, "Domain: ±6V_ANA / VBUS_HV (Front BNC & Banana)", "teal")
+    block(ax, 66.3, 73.5, 30.9, 11.5, "2-Ch Scope AFE (CH1/CH2 BNC, ±15V Safe)",
+          "1M||15pF -> OPA2350 -> Post-Buf Mux -> ADC1/2 (12b) & HSADC (20M)\n(Optional Rev2: 40 MSPS AD9288 via CH32H417 32-bit UHSIF)", "green", title_size=7.8, body_size=6.6)
+    block(ax, 66.3, 58.0, 30.9, 13.5, "Dual AWG, ±30V DMM & BIST Loopback Mux",
+          "DAC1/2 (PA4/PA5) -> 250kHz Sallen-Key LPF -> ±5V 50R BNC\nPA3 -> ±30V DMM (220R PTC + BAT54S) | TMUX1108 + REF3025", "teal", title_size=7.8, body_size=6.6)
 
-    # Right column split into ±6V_ISO Analog and VREF_OUT DIO domains
-    group_box(ax, 67.5, 55.5, 31.0, 33.5, "Domain: ±6V_ISO / +24V_ISO (Analog)", "green")
-    block(ax, 68.7, 73.5, 28.6, 11.5, "Scope AFE -> AD9288 (40 MSPS)",
-          "BNC CH1/2 (±15V) -> OPA2350 -> Post-Buf Mux\n16-bit Parallel Bus -> FLEXIO0_D0..15", "green", title_size=8.0, body_size=6.8)
-    block(ax, 68.7, 57.5, 28.6, 13.8, "AWG, DMM & BIST Loopback Mux",
-          "DAC0/1 -> 250kHz LPF -> ±5V 50R BNC\nLPADC0 -> ±30V DMM | TMUX1108 + REF3025\n+ 10.00 kOhm Ref + FlexPWM0_B0 (P3_1)", "teal", title_size=8.0, body_size=6.7)
+    group_box(ax, 65.0, 31.5, 33.5, 22.5, "Domain: VREF_OUT (1.8 / 3.3 / 5.0V — Rear 2x6)", "purple")
+    block(ax, 66.3, 33.5, 30.9, 16.5, "SN74LVC4T245 + Switchable B-Side Pull-Ups",
+          "• A-Side BIST: OE#=HI -> MCU Internal PU/PD + Walking-1 Check\n"
+          "• B-Side BIST & Bus Pirate 'P': 100k Pull-Down + Gated 4.7k Pull-Up\n"
+          "• DIO0=SWCLK | DIO1=SWDIO | DIO2=nRST | DIO3/4=UART | SUMP/BP", "purple", title_size=7.8, body_size=6.55)
 
-    group_box(ax, 67.5, 32.0, 31.0, 21.5, "Domain: VREF_OUT (1.8 / 3.3 / 5.0V)", "purple")
-    block(ax, 68.7, 34.0, 28.6, 15.5, "SN74LVC4T245 -> Rear 2x6 (DIO 0-7)",
-          "Dir Ctrl: P1_5 (SWDIO_DIR) for 4-10 MHz SWD\nDIO0=SWCLK | DIO1=SWDIO | DIO2=nRESET\nDIO3/4=UART | SUMP | BusPirate | CMSIS-DAP", "purple", title_size=7.9, body_size=6.7)
+    # Arrows
+    arrow(ax, 22.3, 76.2, 27.8, 76.2, "5G+PD", "#D97706", bidir=True, label_offset=(0, 2.0))
+    arrow(ax, 22.3, 56.2, 27.8, 63.0, "100M ETH", "#16A34A", bidir=True, label_offset=(-0.4, 2.6))
+    arrow(ax, 22.3, 39.2, 27.8, 59.0, "SWD/U1", "#475569", bidir=True, label_offset=(-0.5, -2.5))
 
-    # Bus Arrows
-    arrow(ax, 14.0, 74.5, 17.8, 74.5, "D±", "#2563EB", bidir=True)
-    arrow(ax, 30.0, 74.5, 34.4, 74.5, "USB1", "#2563EB", bidir=True)
-    arrow(ax, 14.0, 48.0, 17.8, 48.0, "I2C", "#D97706", bidir=True)
-    arrow(ax, 30.0, 48.0, 34.4, 62.0, "LPI2C2", "#D97706", bidir=True, label_offset=(0, 3.0))
+    arrow(ax, 35.6, 55.5, 35.6, 51.5, "QSPI/SD", "#0D9488", bidir=True, label_offset=(-4.0, 0))
+    arrow(ax, 52.9, 55.5, 52.9, 51.5, "I2C/SPI", "#EA580C", bidir=True, label_offset=(3.8, 0))
 
-    arrow(ax, 41.4, 54.0, 41.4, 50.0, "QSPI", "#0D9488", bidir=True, label_offset=(-3.0, 0))
-    arrow(ax, 56.8, 54.0, 56.8, 50.0, "I2C/SPI", "#EA580C", bidir=True, label_offset=(3.6, 0))
+    arrow(ax, 66.3, 79.0, 60.7, 79.0, "ADC/HSADC", "#16A34A", label_offset=(0, 2.2))
+    arrow(ax, 60.7, 65.0, 66.3, 65.0, "DAC/DMM", "#0D9488", bidir=True, label_offset=(0, 2.2))
+    arrow(ax, 60.7, 57.5, 66.3, 43.0, "8b DIO\n+OE/PU", "#9333EA", bidir=True, label_offset=(-0.5, 1.5))
 
-    arrow(ax, 68.7, 79.0, 63.8, 79.0, "16b 40M", "#16A34A", label_offset=(0, 2.2))
-    arrow(ax, 63.8, 64.5, 68.7, 64.5, "DAC/ADC", "#0D9488", bidir=True, label_offset=(0, 2.2))
-    arrow(ax, 63.8, 56.5, 68.7, 43.0, "GPIO3\n+DIR", "#9333EA", bidir=True, label_offset=(-0.6, 1.5))
+    # === BOTTOM SECTION (y = 3..28): Alternative Design Summary (NXP MCX N947) ===
+    group_box(ax, 1.5, 3.0, 97.0, 25.0, "ALTERNATIVE DESIGN (LEGACY / OPTIONAL 1.5 kV USB-ISOLATED VARIANT) — NXP MCXN947VNL (HLQFP-100)", "slate", dashed=True)
 
-    # === BOTTOM SECTION (y = 3..29): Current Live Silicon nanoCH32H417 Bus Map ===
-    group_box(ax, 1.5, 3.0, 97.0, 26.0, "CURRENT LIVE SILICON BUS MAP — MuseLab nanoCH32H417 (CH32H417QEU6, Domain: 3.3V / 1.2VA)", "green")
-
-    block(ax, 3.0, 5.5, 22.0, 18.0, "Debug & Serial RPC (LIVE)",
-          "WCH-LinkE (J4) -> PB8/PB9 SWD\n(via SB5/SB6) + PA9/PA10 USART1\n115200 IRQ pw_rpc (/dev/ttyACM1)", "blue")
-    block(ax, 27.0, 5.5, 22.0, 18.0, "10/100M ETH LAN (LIVE)",
-          "Internal PHY -> MDIT± / MDIR±\nJ11 HR911105A (1.5 kV Isolated)\nLEDs: PF0/PF2 (AF10)\nIPv6 fe80:: + IPv4 :4441 + mDNS", "green")
-    block(ax, 51.0, 5.5, 22.0, 18.0, "Real Analog Engine (LIVE)",
-          "DAC1/2: PA4/PA5 (TIM4/7 DMA2)\nScope Loopback: ADC1/2 PA4/PA5\nScope External: PA6/PA7 (J10.5/6)\nHSADC0: PC0 (20 MSPS) | PA3 DMM", "teal")
-    block(ax, 75.0, 5.5, 22.0, 18.0, "USB 3.0 + PD (Phase 3 ~Jan 2)",
-          "USB1: SSTX±(124/123 via C39/40)\nSSRX±(127/126) -> 5 Gbps USBSS\nUSBSS-Only keeps PB8/PB9 SWD!\nJ3 PD: PB3(CC1) / PB4(CC2)", "amber")
+    block(ax, 3.0, 5.5, 22.0, 17.5, "Why Demoted to Alternative",
+          "• Higher BOM (~USD 55 vs ~28)\n• Requires ADuM3165 + 24M XTAL\n• Requires HUSB238 + ISO1640\n• Requires 30W Brick + AD9288", "slate", body_size=6.7)
+    block(ax, 27.0, 5.5, 22.5, 17.5, "When To Pick MCX N947 Alt",
+          "• Need on-board 1.5 kV USB\n  isolation without Ethernet LAN\n• Need 40 MSPS dual AD9288\n  via FlexIO0 + SmartDMA", "blue", body_size=6.7)
+    block(ax, 51.5, 5.5, 22.0, 17.5, "Preserved Software Support",
+          "• make fw-frdm still compiles!\n• 62/62 HLQFP-100 pins audited\n  in docs/PINOUT_MCXN947.md\n• Identical pw_rpc & GUI", "teal", body_size=6.7)
+    block(ax, 75.5, 5.5, 21.5, 17.5, "CH32H417 POR Advantage",
+          "• 480 MHz V5F + 5 Gbps USB3\n• Built-in 100M ETH (1.5 kV!)\n• Built-in USB-PD + DAC + HSADC\n• Proven on live silicon today!", "green", body_size=6.7)
 
     fig.savefig(OUT_DIR / "02_comm_bus_and_signals_diagram.png", dpi=200, bbox_inches="tight", facecolor=BG)
     plt.close(fig)
 
 
 # ---------------------------------------------------------------------------
-# Diagram 3: Software Control Hub, Trigger Pipeline & Hardware Roadmap
+# Diagram 3: Software Control Hub, Trigger Pipeline & CH32H417 POR Roadmap
 # ---------------------------------------------------------------------------
 def draw_software_and_roadmap():
     fig, ax = make_canvas(
         14.5, 8.2,
-        "3. Software Control Hub, Trigger Pipeline & Hardware Bring-Up Roadmap",
-        "Zero-contention nb-app control hub (:8090), shared oscilloscope trigger engine (QEMU + CH32H417), and phased hardware execution plan."
+        "3. Software Control Hub, Trigger Pipeline & CH32H417 POR Bring-Up Roadmap",
+        "Zero-contention nb-app control hub (:8090), shared oscilloscope trigger engine (QEMU + CH32H417), and CH32H417 Plan-of-Record roadmap."
     )
 
     # Row 1: Software Stack
@@ -313,9 +311,9 @@ def draw_software_and_roadmap():
         (27.0, 20.5, "nb-app Hub (:8090)",
          "JSON-RPC 2.0 + REST + SSE\nself_test_guide.rs (AI Steps)\nSingle Tokio Pigweed Worker", "purple"),
         (51.0, 21.5, "4 Pluggable Transports",
-         "• Zero-Config IPv6 Auto (:4441)\n• Direct USB Bulk (nusb 1209:4E42)\n• Paced Serial | QEMU VirtBus", "teal"),
+         "• Zero-Config IPv6 Auto (:4441)\n• Direct USB3 Bulk (nusb 1209:4E42)\n• Paced Serial | QEMU VirtBus", "teal"),
         (76.0, 21.0, "Zephyr 4.5.99 Firmware",
-         "Pigweed pw_rpc Services (9)\nShared Trigger Engine + BIST\nHAL: Sim | VirtBus | H417 | N947", "orange"),
+         "Pigweed pw_rpc Services (9)\nShared Trigger Engine + BIST\nPOR: CH32H417 | Sim | Alt: N947", "orange"),
     ]
     for i, (sx, sw, title, body, th) in enumerate(sw_stages):
         block(ax, sx, 66.0, sw, 17.5, title, body, th)
@@ -337,14 +335,14 @@ def draw_software_and_roadmap():
         if i < len(tr_stages) - 1:
             arrow(ax, tx + 17.2, 46.2, tr_stages[i + 1][0], 46.2, "", "#0D9488")
 
-    # Row 3: Roadmap
-    group_box(ax, 1.5, 5.0, 97.0, 26.0, "C. Phased Hardware Bring-Up & Production Roadmap (Dec 31, 2026)", "slate")
+    # Row 3: Roadmap (CH32H417 POR!)
+    group_box(ax, 1.5, 5.0, 97.0, 26.0, "C. CH32H417 Plan-of-Record Bring-Up & Production Roadmap (Dec 31, 2026)", "slate")
     phases = [
         (3.0,  "Phase 1: DONE", "CH32H417 Analog\nDAC1/2, ADC1/2, HSADC\nSelf-Cal + 8-Check BIST\nTrigger Modes (6/6 HW)", "green"),
         (22.2, "Phase 2: DONE", "10/100M Ethernet (J11)\nDual-Stack IPv6 fe80::\n+ IPv4 + mDNS + Auto\nPrusa Self-Test & AI GUI", "green"),
         (41.4, "Phase 3: ~Jan 2", "USB 3.0 SuperSpeed\n(Cable in Holiday Ship)\n5 Gbps USBSS Bulk (USB1)\nUSB-C PD (J3) + 40MB/s", "amber"),
-        (60.6, "Phase 4: Jan '27", "KiCad PCB Capture\nMCU Arch Freeze\nSubsystem Breakouts\n4-Layer PCB + Al Case", "blue"),
-        (79.8, "Phase 5: Spring", "Qty 25 PCBA Run\nFRDM/Rev1 Bring-Up\nJLCPCB Assembly\nAutomated EOL Suite", "purple"),
+        (60.6, "Phase 4: Jan '27", "CH32H417 KiCad PCB\nSubsystem Breakouts\nAFE/AWG/PSU/DIO Rev1\n4-Layer PCB + Al Case", "blue"),
+        (79.8, "Phase 5: Spring", "Qty 25 PCBA Run\n~$25-32 At-Cost BOM\nJLCPCB Assembly\nAutomated EOL Suite", "purple"),
     ]
     for i, (px, title, body, th) in enumerate(phases):
         block(ax, px, 8.0, 17.2, 18.5, title, body, th)
@@ -357,7 +355,6 @@ def draw_software_and_roadmap():
 
 
 if __name__ == "__main__":
-    # Remove old filenames if present
     for old in OUT_DIR.glob("*.png"):
         old.unlink()
     draw_power_tree()

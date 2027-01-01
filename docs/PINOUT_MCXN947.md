@@ -1,4 +1,6 @@
-# MCX N947VNL (HLQFP-100) Pinout Audit & Pre-PCB-Freeze Checklist
+# [Alternative Design] MCX N947VNL (HLQFP-100) Pinout Audit & Pre-PCB-Freeze Checklist
+
+> **Architecture Status (Dec 31, 2026):** **Demoted to Alternative Design (Optional 1.5 kV On-Board USB-Isolated Variant).** The **Plan of Record (POR)** is now the simpler, lower-cost **WCH CH32H417QEU6** architecture (see [`docs/HARDWARE_DIAGRAMS.md`](HARDWARE_DIAGRAMS.md)). This 62-pin `MCXN947VNL` audit and the `make fw-frdm` firmware build remain fully preserved in the repository as the Alternative Design.
 
 > **Package MPN Audit Catch:** On NXP MCX N947, **`MCXN947VNL`** is the **HLQFP-100** (14 mm × 14 mm, 78 PIO pins) package targeted for the custom PCB, whereas **`MCXN947VDF`** is the **VFBGA-184** (124 PIO pins) package mounted on the `FRDM-MCXN947` evaluation board. All signal assignments below were programmatically cross-checked against NXP's official Zephyr HAL pinctrl header (`firmware/modules/hal/nxp/dts/nxp/mcx/MCXN947VNL-pinctrl.h`, **62 PIO signals + 4 dedicated USB/XTAL pins verified, 0 missing macros, 0 duplicate pins**) and must receive a final pass in **MCUXpresso Config Tools** before KiCad schematic freeze.
 

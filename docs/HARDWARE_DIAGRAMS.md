@@ -1,121 +1,110 @@
-# NearlyBench — Hardware Power Tree, Communication Bus & System Diagrams
+# NearlyBench — Hardware Power Tree, Communication Bus & System Diagrams (CH32H417 POR)
 
-Visual engineering diagrams structured specifically for **KiCad schematic capture** and **live hardware inspection**:
-1. **Power-Only Diagram** (isolation boundary, voltage/current budgets, 30W brick + 5V-USB reduced-power OR-ing, thermal paths, and `nanoCH32H417` USB-A↔A VBUS safety).
-2. **Communication Bus & Signal Routing Diagram (with Power Domains)** (every audited MCU pin, bus protocol, clock rate, and voltage domain across `GND_HOST`, `1.5 kV Moat`, `3.3V_ISO`, `±6V_ISO`, and `VREF_OUT`, plus the live `nanoCH32H417` pin map).
-3. **End-to-End Software, Trigger Engine & Hardware Roadmap Diagram**.
+Visual engineering diagrams structured specifically for **KiCad schematic capture** and **live hardware inspection** under the **Plan of Record (POR): WCH CH32H417QEU6** (simpler, lower-BOM ~$25–$32 at Qty 25, 480 MHz dual RISC-V, 5 Gbps USB 3.0 + 1.5 kV isolated 10/100M Ethernet + on-chip USB-PD + DAC/ADC/20 MSPS HSADC). The earlier **NXP MCX N947** 1.5 kV USB-isolated architecture is preserved as the **Alternative Design**.
+
+1. **Power-Only Diagram** (`CH32H417` POR direct USB-C PD power tree, 5V-USB reduced-power mode, `VREF_OUT` switchable pull-ups, 1.5 kV Ethernet isolation strategy, and live `nanoCH32H417` USB-A↔A VBUS safety).
+2. **Communication Bus & Signal Routing Diagram (Grouped by Power Domain)** (`CH32H417QEU6` QFN-128 exact buses, speeds, protocols, shared AXI SRAM DMA map, `SN74LVC4T245` + switchable `4.7 kΩ` / `100 kΩ` B-side pull-up/pull-down BIST, plus the `MCX N947` Alternative Design summary).
+3. **End-to-End Software Control Hub, Oscilloscope Trigger Engine & CH32H417 POR Roadmap**.
 
 All diagrams include both **editable Mermaid blocks** and **high-DPI PNGs** in [`docs/diagrams/`](diagrams/) regenerated via [`scripts/generate-diagrams.py`](../scripts/generate-diagrams.py).
 
 ---
 
-## 1. Power-Only Diagram (KiCad Power Tree & Isolation Domains)
+## 1. Power-Only Diagram (CH32H417 POR Power Tree & Live `nanoCH32H417` Map)
 
-![Power Tree and Isolation Domains](diagrams/01_power_tree_diagram.png)
+![Power Tree Diagram — CH32H417 POR](diagrams/01_power_tree_diagram.png)
 
-### 1A. Target Rev1 PCB — 1.5 kV Galvanically Isolated Power Tree (`MCX N947`)
+### 1A. Plan of Record (POR) Rev1 PCB — WCH `CH32H417QEU6` Direct USB-C PD Power Tree
 
 ```mermaid
 flowchart LR
-    subgraph HOST_PWR["HOST POWER DOMAIN (GND_HOST)"]
-        VBUS["USB-C VBUS\n5V - 20V (up to 65W)\nTVS + LC EMI Filter"]
-        PD["HUSB238 PD Sink\nNegotiates 5V/9V/12V/15V/20V"]
-        PRE5["MP2315GJ Buck\n4.5-28V -> 5V_HOST"]
-        VBUS --> PD
-        VBUS --> PRE5
+    subgraph INPUT["INPUT & ON-CHIP USB-C PD"]
+        USBC["Rear USB-C Port\n5V - 20V PD (up to 65W)\nTVS + Reverse-Block FET + LC EMI"]
+        PDPHY["CH32H417 On-Chip PD PHY\nPB3 (CC1) / PB4 (CC2)\nNo External HUSB238 IC!"]
+        GATE["VBUS Sense & Power Gate\n<11V = 5V Reduced Mode\n>=12V = Full Power Enabled"]
+        USBC --> PDPHY --> GATE
     end
 
-    subgraph MOAT_PWR["1.5 kV ISOLATION MOAT (2.5 - 3.0 mm Straight-Line Keepout)"]
-        BRICK["Mornsun URB2424YMD-30WR3\n9-36V -> +24V_ISO @ 1.25A\n30W (~26W Net @ 89%)\nThermal Pad -> Al Roof"]
-        AUX["B0505S-2WR3 (2W)\n5V_HOST -> +5V_AUX_ISO\n(Universal 5V Laptop Mode)"]
-        YCAP["2.2 nF Class Y1/Y2\nEMI Return Cap"]
+    subgraph CORE["CORE & ANALOG RAILS"]
+        HV["VBUS_HV Rail (12-20V)\nActive when USB-PD >= 12V\nNo $15 Isolated Brick Needed!"]
+        B5["+5V_SYS Buck (MP2315GJ)\n4.5-28V -> +5.0V @ 1.5A\nAlways Alive on 5V-Only Laptops"]
+        L33["+3.3V_SYS & +1.2VA LDOs\nCH32H417 VDDIO/VDDA/ETH/QSPI\nInternal 1.2VA -> 5G USBSS"]
     end
 
-    subgraph ISO_PWR["ISOLATED POWER DOMAIN (GND_ISO — Floating ±1500V)"]
-        RAIL24["+24V_ISO Rail\nSense: PG_24V_ISO (PIO1_6)\nAbsent -> 5V Reduced Mode"]
-        VPWR["V_PWR Buck Reg\n0.8V - 18V @ 2.5A\nCap: min(PD, 26W - rails)\n(~24-25W Continuous)"]
-        VPLUS["V+ Linear Reg\n0V to +10V @ 300 mA\nR_sense=2.7R | 330mA Foldback\nThermal Pad -> Al Case"]
-        INV["Inverting Buck-Boost\n+24V_ISO -> -12V_ISO"]
-        VMINUS["V- Linear Reg\n0V to -10V @ 300 mA\n330mA Foldback"]
-        ANALOG6["±6V_ISO Low-Noise Rails\n(OPA2350 Scope AFE &\n±5V AWG Output Stage)"]
-        BUCK5["+24V -> +5V_MAIN_ISO\nIdeal-Diode OR w/ +5V_AUX"]
-        LDO33["+3.3V_ISO LDO\nMCXN947 VDD/VDDA\nW25Q64 QSPI | AD9288"]
-        REF25["REF3025 (2.500V ±0.2%)\nBIST & ADC/DAC Ref"]
-        VREF_DIO["Selectable VREF_OUT\n1.8V / 3.3V / 5.0V\n(DIO0-7 / CMSIS-DAP)"]
+    subgraph OUT["INSTRUMENT OUTPUTS & RAILS"]
+        VPWR["V_PWR Buck (Banana, up to 45W!)\n0.8V - 18V @ 2.5A (Dynamic PD Cap)"]
+        VPLUS["V+ Linear Reg (Banana)\n0V to +10V @ 300 mA | 330mA Foldback\nThermal Pad -> Al Enclosure"]
+        VMINUS["-12V Inv. Buck -> V- Linear\n0V to -10V @ 300 mA | 330mA Foldback"]
+        ANA6["±6V Low-Noise Analog Rails\nOPA2350 Scope AFE (±15V Safe)\n±5V Hi-Z / 50R AWG1/2"]
+        VREF["VREF_OUT (1.8 / 3.3 / 5.0V)\nSN74LVC4T245 + P-FET Gated\n4.7 kOhm Pull-Ups (BIST & Bus Pirate)"]
+        REF25["REF3025 (2.500V ±0.2%)\nBIST & Self-Cal + 10.00 kOhm Ref"]
     end
 
-    VBUS -->|"12V-20V PD"| BRICK --> RAIL24
-    PRE5 -->|"Always-On 5V"| AUX --> BUCK5
-    RAIL24 --> VPWR
-    RAIL24 --> VPLUS
-    RAIL24 --> INV --> VMINUS
-    RAIL24 --> ANALOG6
-    RAIL24 --> BUCK5 --> LDO33 --> REF25
-    BUCK5 --> VREF_DIO
+    USBC -->|"12-20V PD"| HV
+    USBC -->|"5-20V Always On"| B5 --> L33
+    HV --> VPWR
+    HV --> VPLUS
+    HV --> VMINUS
+    HV --> ANA6
+    B5 --> VREF
+    L33 --> REF25
 ```
 
-### 1B. Current Live Bench Hardware — `nanoCH32H417` Power Tree & A-to-A Safety Rule
+> **Galvanic Isolation Strategy (POR vs. Alternative Design):**
+> - **POR (`CH32H417`):** Built-in **1.5 kVrms isolated 10/100M Ethernet** (`HR911105A` MagJack, ~$1.20 BOM) paired with an isolated USB-C wall-wart PD adapter provides full floating lab isolation whenever needed — while dropping ~$20+ of BOM (`URB2424YMD-30WR3`, `B0505S-2WR3`, `ADuM3165`, `ISO1640`, `HUSB238`).
+> - **Alternative Design (`NXP MCX N947`):** Preserved in [`docs/PINOUT_MCXN947.md`](PINOUT_MCXN947.md) and `make fw-frdm` for an optional on-board 1.5 kV USB-isolated variant (~$54.65 BOM).
+
+### 1B. Current Live Bench Dev Board — `nanoCH32H417` Power Map & A-to-A Safety Rule
 
 ```mermaid
 flowchart LR
-    J4["J4: WCH-LinkE USB-C\n5V Input"] --> F1["F1 Fuse\nWL_5V"] --> U5["U5: CH217K Load Switch\n+ SB7 Solder Bridge"] --> RAIL5["Board 5V Rail\n(NO Diode to USB1!)"]
-    U4["U4: ME6211 3.3V\n(WL_3V3 for CH32V305)"]
-    F1 --> U4
-    USB1["USB1: USB 3.0 Type-A\nPin 1 VBUS\n⚠ UNPLUG J4 or TAPE PIN 1!"] -. "Direct Tie!" .-> RAIL5
-    J3["J3: USB-C PD\nVBUS_CC"] -. "J1 Jumper\n(Keep OPEN)" .-> RAIL5
-    RAIL5 --> U2["U2: ME6211 3.3V LDO\n3V3 / VDDIO / VDDA / VREF"]
+    J4["J4: WCH-LinkE USB-C\n5V -> F1 -> U5 (CH217K) -> SB7"] -->|"SB7"| RAIL5["Board 5V Rail (SHARED!)\nNO diode from USB1 Pin 1!\nUnplug J4 or tape Pin 1 for USB3"]
+    USB1["USB1 (Type-A 5G Pin 1)\n& J3 PD (J1 Keep OPEN)"] -. "Direct 5V Tie!" .-> RAIL5
+    RAIL5 -->|"5V"| U2["U2: ME6211 3.3V LDO\n3V3 / VDDIO / VDDA / ETH"] -->|"3.3V"| MCU["CH32H417QEU6 Silicon\n480 MHz V5F + 120 MHz V3F"]
 ```
 
 ---
 
-## 2. Communication Bus & Signal Routing Diagram (with Power Domains)
+## 2. Communication Bus & Signal Routing Diagram — `CH32H417` POR (Grouped by Power Domain)
 
-Designed for direct **KiCad schematic sheet partitioning** — every bus shows exact protocol, speed, pin assignment (`MCXN947VNL` HLQFP-100 62-pin zero-conflict audit), and power domain crossing.
+Designed for direct **KiCad schematic sheet partitioning** — every bus lists exact protocol, speed, pin assignment, and power domain crossing.
 
-![Communication Bus and Signal Routing Diagram](diagrams/02_comm_bus_and_signals_diagram.png)
+![Communication Bus & Signal Routing Diagram — CH32H417 POR](diagrams/02_comm_bus_and_signals_diagram.png)
 
 ```mermaid
 flowchart LR
-    subgraph DOM_HOST["Power Domain: GND_HOST / 5V_HOST"]
-        USBC_BUS["USB-C Port\nD+/D- (480 Mbps HS)"]
-        HUSB_BUS["HUSB238 PD Controller\nI2C Slave (0x08)"]
+    subgraph HOST_IF["HOST INTERFACES"]
+        USB3["USB-C: 5 Gbps USB 3.0 + PD\nSSTX± (Pins 124/123 + 0.1uF)\nSSRX± (Pins 127/126) | 90R Diff\nCC1/CC2: PB3/PB4 (On-Chip PD)\nEP1: pw_rpc | EP2: 40MB/s Stream"]
+        ETH["RJ45: HR911105A (1.5 kV ISO)\nMDIT± / MDIR± (Pins 12-15)\nLEDs: PF0/PF2 (AF10)\nIPv6 fe80:: + IPv4 :4441 + mDNS"]
+        DBG["SWD / UART1 Debug Header\nSWCLK/SWDIO: PB8/PB9 (Preserved!)\nUSART1 IRQ: PA9/PA10 (115200)"]
     end
 
-    subgraph DOM_MOAT["1.5 kV Signal Isolators"]
-        ADUM["ADuM3165 (480 Mbps)\n+ 24 MHz External XTAL"]
-        ISO1640["ISO1640 Isolated I2C\n(400 kHz)"]
+    subgraph CORE_3V3["Domain: 3.3V_SYS / 1.2VA (CH32H417QEU6 QFN-128 — POR)"]
+        MCU["WCH CH32H417QEU6 (480 MHz V5F + 120 MHz V3F)\n• Shared AXI SRAM DMA: DAC/ADC (0x20150000),\n  ETH (0x20160000), USBSS (0x20168000, 96 KB)\n• On-Chip 5G USBSS + 100M ETH PHY + USB-PD\n• DAC1/2 (PA4/PA5) | ADC1/2 (PA6/PA7) | HSADC0 (PC0)\n• DMM (PA3) | VREFINT | I2C | SPI | QSPI/SDIO\n• 8-ch DIO + OE# + SWDIO_DIR + Pull-Up Gate"]
+        STORE["W25Q64 (8 MB QSPI) / MicroSD\nUSB MSC Drag-Drop OTA,\nDeep Captures & Cal Backup"]
+        PSUCTL["I2C -> 3x INA219 (0x40/41/44)\nSPI -> MCP4251 Dual Digipot\n+ Hardware Foldback Sense"]
     end
 
-    subgraph DOM_3V3["Power Domain: 3.3V_ISO / GND_ISO"]
-        MCU["NXP MCXN947VNL (HLQFP-100, 150 MHz)\nAudited 62/62 Pins — Zero Conflicts\n• USB1_DP/DM (Dedicated HS PHY)\n• FLEXIO0_D0..7 (PIO0_16..23) + D8..15 (PIO2_0..7)\n• FLEXSPI0_A (PIO3_0, 3_6..11)\n• LPI2C2 (PIO4_0/4_1) | LPSPI4 (PIO1_8..11)\n• DAC0/1/2 (PIO4_2/4_3/4_6) | LPCMP0 (PIO1_3/1_4)\n• LPADC0 (PIO4_19/4_23) | GPIO3 (DIO0-7)\n• SWDIO_DIR (PIO1_5) | PG_24V_ISO (PIO1_6)"]
-        QSPI["W25Q64JVSSIQ (8 MB)\nFLEXSPI0_A Quad-SPI\n(USB MSC Staging + Cal)"]
-        INA["3x INA219 Monitors\nLPI2C2 (0x40, 0x41, 0x44)\nV+, V-, V_PWR Sense"]
-        DIGIPOT["MCP4251 Dual Digipot\nLPSPI4 (PIO1_8..11)\nPSU Setpoint Control"]
+    subgraph ANA["Domain: ±6V_ANA / VBUS_HV (Front BNC & Banana)"]
+        SCOPE["2-Ch Scope AFE (CH1/CH2 BNC, ±15V Safe)\n1M||15pF -> OPA2350 -> Post-Buf Mux\n-> ADC1/2 (12b) & HSADC (20 MSPS)\n(Opt. Rev2: AD9288 40M via 32-bit UHSIF)"]
+        AWGDMM["Dual AWG, ±30V DMM & BIST Loopback\nDAC1/2 -> 250kHz LPF -> ±5V 50R BNC\nPA3 -> ±30V DMM (220R PTC + BAT54S)\nTMUX1108 + REF3025 + 10.00 kOhm Ref"]
     end
 
-    subgraph DOM_ANALOG["Power Domain: ±6V_ISO & +24V_ISO"]
-        AD9288["AD9288 Dual 8-bit ADC\n40 MSPS Parallel Bus (16-bit)\nCH1/CH2 OPA2350 AFE (±15V Safe)"]
-        AWG_STG["Dual AWG Output Stage\n250 kHz Sallen-Key LPF\n±5V Hi-Z / 50R (1W Safe)"]
-        DMM_STG["DMM Front-End (±30V Safe)\n220R PTC + Diode + BAT54S\n+ TMUX1108 BIST/Loopback Mux"]
+    subgraph DIO_DOM["Domain: VREF_OUT (1.8 / 3.3 / 5.0V — Rear 2x6)"]
+        LVL["SN74LVC4T245 + Switchable B-Side Pull-Ups\n• A-Side BIST: OE#=HI -> MCU Internal PU/PD + Walking-1\n• B-Side BIST & Bus Pirate 'P': 100k PD + Gated 4.7k PU\n• DIO0=SWCLK | DIO1=SWDIO | DIO2=nRST | DIO3/4=UART"]
     end
 
-    subgraph DOM_VREF["Power Domain: Selectable VREF_OUT (1.8 / 3.3 / 5.0V)"]
-        LVL["SN74LVC4T245 Level Shifters\nDir Ctrl: PIO1_5 (SWDIO_DIR)"]
-        HDR["Rear 2x6 Header (DIO 0-7)\nDIO0=SWCLK | DIO1=SWDIO\nDIO2=nRST | DIO3/4=Target UART\nSUMP Logic | Bus Pirate | CMSIS-DAP"]
-    end
-
-    USBC_BUS <-->|"USB 2.0 HS 480M"| ADUM <-->|"USB1"| MCU
-    HUSB_BUS <-->|"I2C"| ISO1640 <-->|"LPI2C2 400kHz"| MCU
-    MCU <-->|"LPI2C2"| INA
-    MCU <-->|"LPSPI4"| DIGIPOT
-    MCU <-->|"FLEXSPI0_A"| QSPI
-    AD9288 -->|"FLEXIO0_D0..15 (40MHz)"| MCU
-    MCU -->|"DAC0/1 + FlexPWM"| AWG_STG
-    DMM_STG <-->|"LPADC0 + GPIO Mux"| MCU
-    MCU <-->|"GPIO3 + SWDIO_DIR"| LVL <-->|"1.8-5V IO"| HDR
+    USB3 <-->|"5G USBSS + PD"| MCU
+    ETH <-->|"100M MDI±"| MCU
+    DBG <-->|"SWD/UART1"| MCU
+    MCU <-->|"QSPI/SDIO"| STORE
+    MCU <-->|"I2C/SPI"| PSUCTL
+    SCOPE -->|"ADC1/2 + HSADC"| MCU
+    MCU <-->|"DAC1/2 + DMM + Mux"| AWGDMM
+    MCU <-->|"8b DIO + OE/DIR/PU"| LVL
 ```
 
-### 2B. Current Live Silicon Bus Map — `nanoCH32H417` (`WCH CH32H417QEU6`)
+### Live `nanoCH32H417` Silicon Bus Map (Active Bench Prototype)
 
 | Bus / Interface | Power Domain | Exact Pins (`U1` QFN-128) | Speed / Protocol | Status |
 | --- | --- | --- | --- | --- |
@@ -127,31 +116,17 @@ flowchart LR
 
 ---
 
-## 3. Software Control Hub, Trigger Pipeline & Hardware Roadmap
+## 3. Software Control Hub, Trigger Pipeline & CH32H417 POR Roadmap
 
-![Software, Trigger Pipeline, and Hardware Roadmap](diagrams/03_software_and_trigger_architecture.png)
+![Software, Trigger Pipeline, and CH32H417 POR Roadmap](diagrams/03_software_and_trigger_architecture.png)
 
 ```mermaid
 flowchart LR
-    subgraph Clients["Clients (Zero Bus Contention)"]
-        GUI["nb-app GUI (8 Tabs)\nLive FFT, Triggers, Self-Test"]
-        WEB["host/web WebGL2 + WebUSB"]
-        AI["AI Tutor / MCP + nb CLI"]
-    end
+    P1["Phase 1: DONE\nCH32H417 Analog\nDAC1/2, ADC1/2, 20M HSADC\nSelf-Cal + 8-Check BIST\nTrigger Modes (6/6 HW)"]
+    P2["Phase 2: DONE\n10/100M Ethernet (J11)\nDual-Stack IPv6 fe80::\n+ IPv4 + mDNS + Auto\nPrusa Self-Test & AI GUI"]
+    P3["Phase 3: ~Jan 2\nUSB 3.0 SuperSpeed\n(Cable in Holiday Ship)\n5 Gbps USBSS Bulk (USB1)\nUSB-C PD (J3) + 40MB/s"]
+    P4["Phase 4: Jan 2027\nCH32H417 KiCad PCB\nSubsystem Breakouts\nAFE/AWG/PSU/DIO Rev1\n4-Layer PCB + Al Case"]
+    P5["Phase 5: Spring 2027\nQty 25 PCBA Run\n~$25-32 At-Cost BOM\nJLCPCB Assembly\nAutomated EOL Suite"]
 
-    subgraph Hub["nb-app Control Hub (:8090)"]
-        RPC["JSON-RPC 2.0 + SSE\nself_test_guide.rs"]
-        TR["Transports: IPv6 Auto | USB Bulk | Serial | QEMU VirtBus"]
-    end
-
-    subgraph Pipeline["Firmware Trigger & HAL (Zephyr 4.5.99)"]
-        DMA["3x Oversized DMA\n(AXI SRAM 0x20151000)"]
-        TRIG["scope_trigger.cpp\nSchmitt ±30mV | Holdoff\nAUTO / NORMAL / SINGLE"]
-        HAL["HAL: Sim | VirtBus | MCXN947 | CH32H417"]
-    end
-
-    GUI --> TR
-    WEB --> RPC --> TR
-    AI --> RPC
-    TR -->|"pw_rpc / pw_hdlc"| DMA --> TRIG --> HAL
+    P1 --> P2 --> P3 --> P4 --> P5
 ```

@@ -8,25 +8,23 @@
 flowchart LR
     A["Desktop GUI (nb-app)\nWebGL2 UI | CLI (nb) | AI MCP"] -->|"JSON-RPC :8090 / SSE"| B["nearlybench-core\nIPv6 Auto | USB Bulk | Serial | QEMU"]
     B -->|"Pigweed pw_rpc / pw_hdlc"| C["Zephyr 4.5.99 Firmware\nServices + Trigger Engine"]
-    C --> D["nb_hal.h\nQEMU Sim | VirtBus PlantSim\nMCX N947 | CH32H417 Silicon"]
+    C --> D["nb_hal.h\nPOR: CH32H417 Silicon\nQEMU Sim | VirtBus | Alt: MCX N947"]
 ```
 
 ## 1. Firmware Hardware Abstraction Layer (HAL)
 
-To run identical RPC services, SUMP logic analyzer, Bus Pirate CLI, BIST/self-cal, CMSIS-DAP, and power-budgeting logic across **ARM QEMU (`mps2/an521/cpu0`, both built-in plant and Option A `virtbus`)**, **RISC-V 32 QEMU (`qemu_riscv32`)**, **`native_sim`**, **`frdm_mcxn947`**, **`nanoch32h417`**, and custom **NearlyBench PCBs**, all hardware access goes through `firmware/app/src/hal/nb_hal.h`.
+To run identical RPC services, oscilloscope trigger engine, SUMP logic analyzer, Bus Pirate CLI, BIST/self-cal, CMSIS-DAP, and power-budgeting logic across the **Plan of Record (POR) WCH CH32H417QEU6** (`nanoch32h417` & Rev1 PCB), **ARM QEMU (`mps2/an521/cpu0`, built-in plant & Option A `virtbus`)**, **RISC-V 32 QEMU (`qemu_riscv32`)**, **`native_sim`**, and the **Alternative Design NXP MCX N947** (`frdm_mcxn947`), all hardware access goes through `firmware/app/src/hal/nb_hal.h`.
 
-| Layer | QEMU (`mps2/an521` & `qemu_riscv32`) | FRDM-MCXN947 / Isolated USB-HS | MuseLab `nanoCH32H417` / CH32H417 (USB 3.0 + Ethernet) |
+| Layer | **POR: WCH CH32H417QEU6 (`nanoch32h417` / Rev1 PCB)** | QEMU (`mps2/an521` & `qemu_riscv32`) | Alternative Design: NXP MCX N947 (`frdm_mcxn947`) |
 | --- | --- | --- | --- |
-| **CPU Core** | ARM Cortex-M33 / RISC-V 32 (`qemu_riscv32`) | NXP MCX N947 dual ARM Cortex-M33 @ 150 MHz | WCH CH32H417QEU6 dual RISC-V (V5F @ 480 MHz + V3F @ 120 MHz) |
-| **RPC Transport** | `UART1` (`pw_hdlc` + `pw_rpc`) → TCP `:4441` | USB1 HS Bulk EP1 (`udc_mcux_ehci`, WebUSB) | Bring-up: `USART1` (`serial:///dev/ttyACM*`); Prod: **USB 3.0 Bulk (5 Gbps)** + **10/100M Ethernet TCP `:4441` / WS `:8080`** |
-| **SUMP Logic Analyzer** | `UART2` → TCP `:4442` (bridged to PTY for PulseView) | USB CDC-ACM #1 (EP2) | USB CDC-ACM / Ethernet TCP `:4442` |
-| **Bus Pirate CLI** | `UART3` → TCP `:4443` (bridged to PTY / TCP) | USB CDC-ACM #2 (EP3) | USB CDC-ACM / Ethernet TCP `:4443` |
-| **Console / Logs** | `UART0` → stdio / TCP `:4440` | SWD / UART / `pw_system` log channel | WCH-LinkE SWD / `pw_system` |
-| **Analog & Power Plant** | `nb_hal_sim.cpp` (or Option A `virt_bus.cpp` → Rust `nearlybench-plantsim` over `UART4`) | `nb_hal_mcxn947.cpp` (AD9288 FlexIO/SmartDMA, DAC0/1, INA219/226, HUSB238, MCP4251, ADC0) | `nb_hal_ch32h417.cpp` (on-chip 10/100M ETH PHY, 20 MSPS HSADC / UHSIF, DAC1/2, USBSS, USB-PD) |
+| **CPU Core** | Dual RISC-V (QingKe V5F @ 480 MHz + V3F @ 120 MHz) | ARM Cortex-M33 / RISC-V 32 (`qemu_riscv32`) | Dual ARM Cortex-M33 @ 150 MHz |
+| **RPC Transport** | **10/100M Ethernet** Dual-Stack IPv6 `fe80::` + IPv4 `:4441` + mDNS (LIVE), **5 Gbps USB 3.0 Bulk** (Phase 3), & USART1 IRQ | `UART1` (`pw_hdlc` + `pw_rpc`) → TCP `:4441` | USB1 HS Bulk EP1 (`udc_mcux_ehci`, WebUSB + ADuM3165) |
+| **Isolation Strategy** | **1.5 kVrms via on-board `HR911105A` Ethernet MagJack** (~$1.20) + isolated USB-C wall brick; direct USB-C PD (~$25–$32 BOM) | Simulated 1.5 kV isolated plant | On-board 1.5 kV USB (`ADuM3165` + `ISO1640` + 30W brick, ~$54.65 BOM) |
+| **Analog & Power** | `nb_hal_ch32h417.cpp`: on-chip DAC1/2 DMA, dual 12-bit ADC1/2, 20 MSPS HSADC0, on-chip USB-PD (`PB3/PB4`), VREFINT, GPIO PU/PD BIST | `nb_hal_sim.cpp` (or Option A `virt_bus.cpp` → Rust `nearlybench-plantsim` over `UART4`) | `nb_hal_mcxn947.cpp` (AD9288 FlexIO/SmartDMA, DAC0/1, HUSB238, INA219, MCP4251) |
 
-### Planned 10/100M Ethernet Transport (CH32H417 Option 1)
+### Integrated 10/100M Ethernet Transport (CH32H417 POR — LIVE)
 - Uses the **integrated CH32H417 10/100M MAC + PHY** + single RJ45 MagJack (`HR911105A`, ~$1.20 BOM, 1500 Vrms galvanic isolation, zero external PHY IC).
-- Reuses the exact TCP port layout (`:4441` `pw_rpc`, `:4442` SUMP, `:4443` Bus Pirate, `:8080` HTTP/WS WebGL UI + AI REST API) plus mDNS (`nearlybench-XXXX.local`), so `nb`, `nb-app`, `nb-agent`, and `host/web` work over LAN with zero protocol changes.
+- Runs **concurrent dual-stack IPv6 Link-Local (`fe80::`) + IPv4** TCP `:4441` `pw_rpc`, mDNS/DNS-SD (`nearlybench.local` / `_nearlybench._tcp.local`), and dedicated UDPv6 `:4442` zero-config auto-discovery (`make app-ipv6`, `make nb-ipv6`, firewall-resilient via multicast wake + Linux Netlink `RTM_GETNEIGH`).
 
 ## 2. Virtual Circuit Plant (`nb_hal_sim.cpp`)
 

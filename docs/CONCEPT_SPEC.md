@@ -1,4 +1,9 @@
-# **NearlyBench: Hardware & MCX N947 Pinout Specification**
+# **NearlyBench: Hardware & Architecture Specification**
+
+> **PLAN OF RECORD (POR) UPDATE — December 31, 2026:**
+> The **Plan of Record (POR) MCU** is now the **WCH CH32H417QEU6** (QFN-128, dual RISC-V QingKe V5F @ 480 MHz + V3F @ 120 MHz, live on MuseLab `nanoCH32H417`) because it delivers a **simpler, dramatically cheaper at-cost BOM (~$25–$32 @ Qty 25)** while integrating **5 Gbps USB 3.0 SuperSpeed (`USBSS`)**, **1.5 kVrms isolated 10/100M Ethernet** (`HR911105A` MagJack, zero-config IPv6 Link-Local `fe80::` + IPv4 + mDNS), **on-chip USB-C PD (`PB3/PB4`)**, **dual 12-bit DMA DACs**, **dual simultaneous 12-bit ADCs**, and a **20 MSPS 10-bit HSADC** (dropping the ~$20+ of external `ADuM3165`, `ISO1640`, `HUSB238`, and 30W isolated DC-DC brick!). Floating 1.5 kV measurements remain supported via the built-in isolated Ethernet port + an isolated USB-C wall adapter. Additionally, the `SN74LVC4T245` DIO0–7 level-shifter stage adds `OE#` tri-state (MCU internal pull-up/pull-down + walking-1 A-side BIST) plus weak `100 kΩ` B-side pull-downs and a P-FET-gated `4.7 kΩ` `VREF_OUT` pull-up bank (enabling both Bus Pirate `P` I2C/1-Wire pull-ups and 100% zero-wire end-to-end BIST!).
+>
+> See **[`docs/HARDWARE_DIAGRAMS.md`](HARDWARE_DIAGRAMS.md)** for the KiCad-ready **CH32H417 POR Power-Only Diagram** and **Communication Bus Diagram (grouped by power domain)**. The **NXP MCX N947** 1.5 kV USB-isolated specification preserved below (and in [`docs/PINOUT_MCXN947.md`](PINOUT_MCXN947.md)) is retained as the **Alternative Design**.
 
 System Engineering & Interface Specification — Target Qty 25 PCBA Revision
 
