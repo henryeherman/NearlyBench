@@ -16,7 +16,7 @@ An open-source, student-proof, at-cost (~$38.85 BOM @ Qty 25) USB test and measu
 - **Built-In Self-Test (BIST) & Self-Calibration:** 2.500V reference, 10.00 kΩ reference resistor, internal loopback mux (100 Hz–200 kHz DAC sweep + FlexPWM HF step/harmonic check), and CRC-32 NVS calibration storage.
 - **Dual-Architecture QEMU Simulators (ARM Cortex-M33 & RISC-V 32):** Run real Zephyr + Pigweed firmware in both ARM QEMU (`mps2/an521/cpu0` via `make sim-up`) and RISC-V 32 QEMU (`qemu_riscv32` via `make sim-up-riscv`), plus out-of-tree Zephyr dual-core AMP support for **MuseLab `nanoCH32H417`** (`WCH CH32H417QEU6` V3F + V5F @ `480 MHz`, `make fw-ch32h417` / `make flash-ch32h417`).
 - **Firmware OTA (`FirmwareService`) & Universal 5V-USB Mode:** Zero-extra-endpoint MCUboot A/B updates over existing `IF0` WebUSB Bulk (`nb fw`), 8 MB `W25Q64` QSPI USB Mass Storage drag-and-drop staging, and automatic `POWER_MODE_USB_5V_REDUCED` graceful degradation on 5V-only laptops.
-- **Rust Desktop Workbench with Live Control RPC (`nb-app`) & Direct USB (`nusb`):** Native GPU-accelerated `egui` app (Scope, Live FFT, Bode Plotter, AWG, PSU/DMM, Bus Pirate, BIST, CMSIS-DAP Probe, QEMU Virtual Bench) supporting QEMU TCP (`127.0.0.1:4441`) and direct High-Speed USB Bulk (`--rpc usb` / `usb://SERIAL`), with an embedded CORS-enabled **JSON-RPC 2.0 + SSE Control Server (`:8090`)**, live Teaching Banners & plot markers, `nb app` CLI client, and `nb-agent --app-rpc --mcp` AI co-pilot mode — eliminating USB bus contention so humans and AI tutors share one live instrument.
+- **Rust Desktop Workbench with Live Control RPC (`nb-app`) & Multi-Transport (`nusb` / IPv6 / Serial):** Native GPU-accelerated `egui` app with 8 tabs (Oscilloscope + Live FFT + Internal Loopback/External toggle, Bode Plotter, Dual AWG, Triple PSU + DMM, Prusa-style interactive **`Self-Test & Cal`** with educational walkthroughs & live ETH PHY status, Bus Pirate/FW, CMSIS-DAP Probe, QEMU Virtual Bench), supporting QEMU TCP (`127.0.0.1:4441`), **zero-config IPv6 Link-Local (`--rpc auto` / `Auto IPv6` button)**, direct High-Speed USB Bulk (`--rpc usb`), and `serial://`. Includes an embedded CORS-enabled **JSON-RPC 2.0 + SSE Control Server (`:8090`)**, AI-driven Self-Test/Self-Cal step explanations (`app.list_self_test_steps`, `app.inspect_self_test_step`), live Teaching Banners & plot markers, `nb app` CLI client, and `nb-agent --app-rpc --mcp` AI co-pilot mode.
 - **Zero-Install WebGL2 + WebUSB Browser UI (`host/web/`):** Hardware-accelerated WebGL2 oscilloscope, live FFT spectrum, Guided IR Morse Decoder, AWG/PSU/DMM/BIST/CMSIS-DAP/FW controls, and dual transport (Live `nb-app` Control RPC over HTTP/SSE or direct Chromium WebUSB Bulk speaking wire-identical Pigweed `pw_hdlc` / `pw_rpc`).
 - **Automated Testing, SPICE Verification, Coverage & HIL/EOL CI (`make test`):** Runs every firmware, analog SPICE, Rust, Web, ARM QEMU, RISC-V QEMU, HIL, streaming/mux, and EOL acceptance test in one reproducible Docker command.
 
@@ -43,7 +43,7 @@ make teach-demo
 make web-dev
 ```
 
-See [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) for the complete step-by-step recreation guide, and [docs/MAKE_TARGETS.md](docs/MAKE_TARGETS.md) for the full reference of all **49 Make targets** and override variables (or run `make help`).
+See [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) for the complete step-by-step recreation guide, and [docs/MAKE_TARGETS.md](docs/MAKE_TARGETS.md) for the full reference of all **51 Make targets** and override variables (or run `make help`).
 
 ## Test Suites, Scripts & Make Targets
 
@@ -77,15 +77,18 @@ Run the entire verification matrix with **`make all && make test`** (all targets
 | **`make flash-ch32h417`** | [scripts/flash-ch32h417.sh](scripts/flash-ch32h417.sh) | Flash `nanoch32h417_dual.bin` via Docker `wlink` (`--build` to rebuild first; `USE_OPENOCD=1` fallback) |
 | **`make reset-ch32h417`** | Docker `wlink reset` | Hardware reset connected `nanoCH32H417` |
 | **`make nb-ch32h417 ARGS='info'`** | [scripts/nb-ch32h417.sh](scripts/nb-ch32h417.sh) | Run any `nb` CLI command over auto-detected WCH-LinkE serial port (`info`, `ping`, `bist`, `scope`, `fw info`, `awg`, `dmm`, `psu`, `cal`, `dap`) |
-| **`make app-ch32h417`** | `nb-app --rpc serial://...` | Launch desktop GUI connected directly to physical `nanoCH32H417` |
-| **`make verify-ch32h417-hw`** | [scripts/verify-ch32h417-hw.sh](scripts/verify-ch32h417-hw.sh) | 6-stage real-silicon HIL acceptance test on connected `nanoCH32H417` (WCH-LinkE probe, 480 MHz/120 MHz clock check, BIST, Scope/AWG, DMM/PSU/Cal/DAP) |
+| **`make app-ch32h417`** | `nb-app --rpc serial://...` | Launch desktop GUI connected directly to physical `nanoCH32H417` over serial |
+| **`make nb-ipv6 ARGS='info'`** | `nb --rpc auto ...` | Zero-config IPv6 Link-Local auto-discovery (`fe80::...` + mDNS) CLI over 10/100M Ethernet |
+| **`make app-ipv6`** | `nb-app --rpc auto` | Launch desktop GUI over zero-config IPv6 Link-Local Ethernet (no static IPv4 or DHCP required) |
+| **`make verify-ch32h417-hw`** | [scripts/verify-ch32h417-hw.sh](scripts/verify-ch32h417-hw.sh) | 6-stage real-silicon serial HIL acceptance test on connected `nanoCH32H417` (480 MHz/120 MHz, 8-check BIST, Self-Cal, multi-waveform FFT harmonics, 20 MSPS HSADC, DMM/PSU/DAP) |
+| **`make verify-ch32h417-eth`** | [scripts/verify-ch32h417-eth.sh](scripts/verify-ch32h417-eth.sh) | 6-stage dual-stack IPv6 Link-Local (`--rpc auto`) + IPv4 100M Ethernet HIL suite on `nanoCH32H417` (`J11` `HR911105A`) |
 
 ## Documentation
 
 | Document | Contents |
 | --- | --- |
 | [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) | Zero-to-running Docker recreation, CLI examples, `nanoCH32H417` HW bring-up, PulseView/Bus Pirate, HTTP & MCP AI API |
-| [docs/MAKE_TARGETS.md](docs/MAKE_TARGETS.md) | Complete reference of all 49 Make targets, configurable variables (`ARGS`, `SERIAL_DEV`, `BOARD_IP`, ports), and common one-liners |
+| [docs/MAKE_TARGETS.md](docs/MAKE_TARGETS.md) | Complete reference of all 51 Make targets, configurable variables (`ARGS`, `SERIAL_DEV`, `BOARD_IP`, ports), and common one-liners |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | HAL boundary, QEMU multi-UART mapping, virtual circuit plant, and Pigweed wire compatibility |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Protobuf codegen flow, adding RPCs/DUTs, and FRDM-MCXN947 hardware bring-up plan |
 | [docs/CONCEPT_SPEC.md](docs/CONCEPT_SPEC.md) | Full hardware, protection, power, pinout, BOM, and BIST engineering specification |
