@@ -13,9 +13,22 @@
 
 ---
 
-## 2. Standardized Rev1 `J_PROG` (`2×4`, DNP / Unpopulated) Footprint & 1-to-1 `DIO` Map
+## 2. Standardized Rev1 `J_PROG` (`2×4`, `2.54 mm` DNP / Unpopulated) Footprint & 1-to-1 `DIO` Map
 
-On Rev1 (`CH32H417QEU6` POR), the preserved `PB8`/`PB9` SWD service port is laid out as an **unpopulated (DNP) 8-pin (`2×4`, `50-mil` or `100-mil`) `J_PROG` through-hole / pogo-pad footprint** (\$0.00 BOM & zero PCBA placement cost on production units — flash Targets #2–#25 using a spring-loaded pogo-pin probe/Tag-Connect-style clip or press-fit header from Master NB's rear `2×6` protected DIO header):
+On Rev1 (`CH32H417QEU6` POR), the preserved `PB8`/`PB9` SWD service port is locked to **Option 1: an unpopulated (DNP, \$0.00 BOM) 8-pin (`2×4`, `2.54 mm` / `0.1"` pitch) staggered friction-lock through-hole / pogo-pad footprint** with 2 alignment tooling holes (`1.0 mm` NPTH) — zero proprietary Tag-Connect cable required, and fully compatible with both the panelized `~\$0.30` passive pogo adapter PCB AND plain DuPont jumper wires:
+
+```text
+  ┌───────────────────────────┐                      ┌───────────────────────────┐
+  │        MASTER NB          │                      │    BLANK TARGET NB #N     │
+  │  (with SD card in J_SD)   │                      │   (bare PCB or open rear) │
+  │                           │   1. SIGNAL LINK     │                           │
+  │  Rear 2×6 Shrouded DIO ───┼══[ 2×6 IDC ribbon ]═►┼─[25×20mm Pogo Adapter]══► J_PROG (2×4 DNP)
+  │   (DIO 0–5, VREF, GND)    │   (or DuPont wires)  │   SWCLK/SWDIO/NRST/BOOT0/ │
+  │                           │                      │   UART TX/RX/3V3_SENSE/GND│
+  │  Front V_PWR + GND ───────┼──[ banana→USB-C ]───►┼── J3 USB-C Power Port     │
+  │   (5.0 V @ 250 mA limit)  │   2. SAFE POWER      │   (or any USB-C charger)  │
+  └───────────────────────────┘                      └───────────────────────────┘
+```
 
 | `J_PROG` Pin (Target NB) | Target `CH32H417` Signal | Master NB Rear `2×6` Pin | Direction & Function |
 | --- | --- | --- | --- |
@@ -57,12 +70,11 @@ flowchart LR
     D --> E["5. Log & Verdict\nRecord Target Serial + UID + Cal CRC\nto Master QSPI / Host JSON\nLED GREEN (PASS) / RED (FAIL)"]
 ```
 
-### No Special Cable Required (3 Simple Bench Options)
-Because `J_PROG` uses a standard **`2.54 mm` (`0.1"`) `2×4` DNP footprint with staggered friction-lock through-holes** (SparkFun-style ±0.1 mm hole offset so an unsoldered header stays snug with zero solder) plus 2 optional alignment tooling holes, you can connect Master NB → Target NB with whichever option fits your workflow:
-1. **Ordinary `2.54 mm` DuPont Jumpers (`\$0`, already on every bench):** Press a loose `2×4` pin header into Target's unpopulated `J_PROG` holes and wire 6–8 standard female-to-female DuPont jumpers from Master NB's rear `2×6` DIO header.
-2. **Off-the-Shelf `2×4` `2.54 mm` Pogo-Pin Clip (`~\$3–\$5`):** Press a standard spring-loaded pogo clothespin clip directly onto the unpopulated `J_PROG` pads — no header insertion at all.
-3. **Tiny Passive Pogo Adapter PCB (`~\$0.30` panelized on the FR4 end-plate order — Best for Qty 25!):** A `~25 × 20 mm` 2-layer passive adapter board with a `2×6` female socket (plugs straight into Master NB's rear DIO header) on one side and `8×` spring-loaded pogo pins + 2 alignment pegs on the other — zero loose wires, zero solder on Boards #2–#25, ~5 seconds per board!
-4. **Powering Target Safely:** Either plug Target's `J3` into any normal USB-C charger, or use standard banana leads from Master NB's `V_PWR` (`5.0 V`, `250 mA` `INA226` current limit) for short-circuit-screened first bring-up.
+### Locked Connection Method (Option 1 — Zero Proprietary Cables)
+Because `J_PROG` is locked to a standard **`2.54 mm` (`0.1"`) `2×4` DNP footprint with staggered friction-lock through-holes** (SparkFun-style ±0.1 mm hole offset so an unsoldered header stays snug with zero solder) plus 2 alignment tooling holes (`1.0 mm` NPTH), you get fast factory cloning **and** zero-tool student recovery:
+1. **Primary for Qty 25 — Tiny Passive Pogo Adapter PCB (`~\$2` total, panelized on the FR4 end-plate order):** A `~25 × 20 mm` 2-layer passive board with a shrouded `2×6` `0.1"` box header on one side (connects to Master NB's rear `2×6` DIO port using a standard `\$0.50` `2×6` `0.1"` IDC flat ribbon cable — the same ribbon cable shipped with every unit!) and `8×` `2.54 mm` spring-loaded pogo pins (`P50`/`P75`) + 2 alignment pegs on the other (~5 seconds per board, zero solder on Boards #2–#25).
+2. **Dorm-Room / Field Fallback — Ordinary `2.54 mm` DuPont Jumpers (`\$0`, already on every bench):** Press a loose `2×4` pin header into Target's staggered `J_PROG` holes and wire 6–8 standard female-to-female DuPont jumpers from Master NB's rear `2×6` DIO header (or clip an off-the-shelf `~\$3` `2×4` `2.54 mm` pogo clothespin clip onto the pads).
+3. **Powering Target Safely:** For brand-new unpowered PCBAs, connect Master NB's front `V_PWR` + `GND` banana jacks (`5.0 V`, `250 mA` `INA226` current limit) to Target's `J3` USB-C port via a banana-to-USB-C pigtail for automatic short-circuit screening; for re-flashing known-good boards, any standard USB-C cable/charger works.
 
 ### Operator / Student Modes
 - **Host-Assisted CLI (`nb clone`):**
