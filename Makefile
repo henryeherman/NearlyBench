@@ -5,7 +5,7 @@ IMAGE ?= nearlybench-dev:latest
 DOCKER_RUN := ./scripts/docker-run.sh
 ARGS ?= --help
 
-.PHONY: help setup docker-build west-init fw-qemu fw-qemu-virtbus fw-qemu-riscv fw-frdm fw-ch32h417 probe-ch32h417 reset-ch32h417 flash-ch32h417 nb-ch32h417 app-ch32h417 verify-ch32h417-hw fw-native fw-test spice-test spice-plots rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up sim-up-virtbus sim-up-riscv app mcp-app teach-demo nb mcp verify-e2e verify-virtbus verify-riscv test-integration test coverage eol-check clean distclean all shell
+.PHONY: help setup docker-build west-init fw-qemu fw-qemu-virtbus fw-qemu-riscv fw-frdm fw-ch32h417 probe-ch32h417 reset-ch32h417 flash-ch32h417 nb-ch32h417 app-ch32h417 verify-ch32h417-hw nb-eth app-eth verify-ch32h417-eth fw-native fw-test spice-test spice-plots rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up sim-up-virtbus sim-up-riscv app mcp-app teach-demo nb mcp verify-e2e verify-virtbus verify-riscv test-integration test coverage eol-check clean distclean all shell
 
 help:
 	@echo "NearlyBench Docker-backed build, simulation, test & hardware targets (see docs/MAKE_TARGETS.md):"
@@ -34,6 +34,9 @@ help:
 	@echo "  make nb-ch32h417 ARGS='info' - Run CLI pw_rpc directly against physical nanoCH32H417 (auto-detects serial)"
 	@echo "  make app-ch32h417     - Launch desktop GUI (nb-app) connected to physical nanoCH32H417 (auto-detects serial)"
 	@echo "  make verify-ch32h417-hw - Run 6-stage automated real-silicon HIL acceptance suite on connected nanoCH32H417"
+	@echo "  make nb-eth ARGS='info' - Run CLI pw_rpc over 100M Ethernet ($(BOARD_IP):$(BOARD_RPC_PORT))"
+	@echo "  make app-eth          - Launch desktop GUI (nb-app) over 100M Ethernet ($(BOARD_IP):$(BOARD_RPC_PORT))"
+	@echo "  make verify-ch32h417-eth - Run 5-stage 100M Ethernet ping + TCP pw_rpc + burst test against $(BOARD_IP)"
 	@echo ""
 	@echo "Host Builds (Rust & WebGL2/WebUSB):"
 	@echo "  make rust-build       - Build Rust workspace (proto, core, plantsim, sim, cli, agent, desktop app)"
@@ -71,6 +74,8 @@ help:
 	@echo "  ARGS='--help'         - Arguments forwarded to 'make nb' and 'make nb-ch32h417'"
 	@echo "  SERIAL_DEV=           - Override auto-detected WCH-LinkE serial port (e.g. /dev/ttyACM1)"
 	@echo "  SERIAL_BAUD=115200    - Baud rate for serial:// CH32H417 bring-up transport"
+	@echo "  BOARD_IP=192.168.7.2  - Static IPv4 address of nanoCH32H417 Ethernet (J11 HR911105A)"
+	@echo "  BOARD_RPC_PORT=4441   - TCP pw_rpc port on nanoCH32H417 Ethernet"
 	@echo "  BASE_PORT=4440        - Simulator base TCP port (UART0..4 = BASE+0..4)"
 	@echo "  HTTP_PORT=8080        - nb-sim AI-Agent HTTP API port"
 	@echo "  APP_RPC_PORT=8090     - nb-app Live Control RPC HTTP/SSE port"
@@ -136,6 +141,18 @@ app-ch32h417:
 
 verify-ch32h417-hw:
 	SERIAL_DEV=$(SERIAL_DEV) SERIAL_BAUD=$(SERIAL_BAUD) ./scripts/verify-ch32h417-hw.sh
+
+BOARD_IP ?= 192.168.7.2
+BOARD_RPC_PORT ?= 4441
+
+nb-eth:
+	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb --rpc $(BOARD_IP):$(BOARD_RPC_PORT) $(ARGS)'
+
+app-eth:
+	DOCKER_EXTRA_ARGS="--network host -e DISPLAY=$${DISPLAY:-:0} -v /tmp/.X11-unix:/tmp/.X11-unix" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb-app --rpc $(BOARD_IP):$(BOARD_RPC_PORT) --control-http 127.0.0.1:$(APP_RPC_PORT)'
+
+verify-ch32h417-eth:
+	BOARD_IP=$(BOARD_IP) BOARD_RPC_PORT=$(BOARD_RPC_PORT) ./scripts/verify-ch32h417-eth.sh
 
 fw-native:
 	$(DOCKER_RUN) 'cd /workspace/firmware && \

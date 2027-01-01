@@ -1,6 +1,6 @@
 # NearlyBench Make Targets Reference
 
-Complete reference for all **46 targets** and configurable variables in [`Makefile`](../Makefile). Every build, simulator, SPICE verification, Rust/Web test, and WCH-LinkE hardware flash command runs reproducibly inside Docker via [`scripts/docker-run.sh`](../scripts/docker-run.sh).
+Complete reference for all **49 targets** and configurable variables in [`Makefile`](../Makefile). Every build, simulator, SPICE verification, Rust/Web test, and WCH-LinkE hardware flash command runs reproducibly inside Docker via [`scripts/docker-run.sh`](../scripts/docker-run.sh).
 
 Run `make help` anytime for the quick CLI summary.
 
@@ -56,6 +56,9 @@ All serial targets automatically locate the WCH-LinkE port via [`scripts/find-ch
 | `make nb-ch32h417 ARGS='...'` | [`scripts/nb-ch32h417.sh`](../scripts/nb-ch32h417.sh) | Runs any `nb` CLI command over the auto-detected WCH-LinkE serial port (`info`, `ping`, `bist`, `scope --fft`, `awg ...`, `dmm --mode volts_dc`, `psu`, `cal`, `fw info`, `dap status`). |
 | `make app-ch32h417` | `nb-app --rpc serial://...` | Launches the desktop `egui` workbench GUI connected directly to physical `nanoCH32H417` hardware (with Live Control RPC on `http://127.0.0.1:8090`). |
 | `make verify-ch32h417-hw` | [`scripts/verify-ch32h417-hw.sh`](../scripts/verify-ch32h417-hw.sh) | Runs the automated 6-stage real-silicon HIL acceptance test: SWD probe/reset, `info`/`ping`, 480 MHz/120 MHz clock + `VREFINT`, 6-check hardware BIST (`DAC1/2`→`ADC1/2` linearity), live `200 kSPS` dual-channel waveform loopback + `20 MSPS` `HSADC` burst, and DMM/PSU/Cal/DAP checks. |
+| `make nb-eth ARGS='...'` | `nb --rpc $(BOARD_IP):$(BOARD_RPC_PORT)` | Runs any `nb` CLI command over 100 Mbps Ethernet (`192.168.7.2:4441` on `J11` `HR911105A`). |
+| `make app-eth` | `nb-app --rpc $(BOARD_IP):$(BOARD_RPC_PORT)` | Launches the desktop `egui` workbench GUI connected over 100 Mbps Ethernet (`192.168.7.2:4441`) for smooth live waveform refresh. |
+| `make verify-ch32h417-eth` | [`scripts/verify-ch32h417-eth.sh`](../scripts/verify-ch32h417-eth.sh) | Runs the automated 5-stage 100 Mbps Ethernet HIL test (ICMP ping, TCP `:4441` `pw_rpc`, 6-check BIST, live `DAC1/2`→`ADC1/2` loopback, and 10-frame burst throughput). |
 
 ---
 
@@ -115,6 +118,8 @@ Pass any variable inline on the `make` command line:
 | `ARGS` | `--help` | `make nb`, `make nb-ch32h417` |
 | `SERIAL_DEV` | *(auto-detected via `1a86:8010`)* | `make nb-ch32h417`, `make app-ch32h417`, `make verify-ch32h417-hw` |
 | `SERIAL_BAUD` | `115200` | `make nb-ch32h417`, `make app-ch32h417`, `make verify-ch32h417-hw` |
+| `BOARD_IP` | `192.168.7.2` | `make nb-eth`, `make app-eth`, `make verify-ch32h417-eth` |
+| `BOARD_RPC_PORT` | `4441` | `make nb-eth`, `make app-eth`, `make verify-ch32h417-eth` |
 | `BASE_PORT` | `4440` | `make sim-up*`, `make app`, `make mcp` |
 | `HTTP_PORT` | `8080` | `make sim-up*` |
 | `APP_RPC_PORT` | `8090` | `make app`, `make app-ch32h417`, `make teach-demo`, `make mcp-app`, `make nb`, `make eol-check` |

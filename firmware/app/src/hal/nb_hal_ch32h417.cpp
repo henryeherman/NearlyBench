@@ -25,6 +25,9 @@
 #include <cstring>
 
 #include "hal/drivers/ch32h417_analog.h"
+#if IS_ENABLED(CONFIG_NEARLYBENCH_ETH_CH32H417)
+#include "hal/drivers/ch32h417_eth.h"
+#endif
 #include "storage/cal_storage.h"
 
 namespace nearlybench::hal {
@@ -164,7 +167,6 @@ void Init() {
   const uint32_t rcc_ctlr = rcc[0];
   const uint32_t rcc_cfgr0 = rcc[1];
   const uint32_t rcc_pllcfgr = rcc[2];
-  const uint32_t rcc_pllcfgr2 = rcc[13];
 
   uint32_t sysclk_hz = 25000000u;
   const uint32_t sws = (rcc_cfgr0 >> 2) & 0x3u;
@@ -200,13 +202,13 @@ void Init() {
   const auto diag = ch32h417::GetAnalogDiag();
 
   std::snprintf(g_fw.status_message, sizeof(g_fw.status_message),
-                "H417 %uMHz/%uMHz BRR=%u VREF=%.2fV CTLR=%08x PLL=%08x",
+                "H417 %uMHz/%uMHz BRR=%u VREF=%.2fV",
                 static_cast<unsigned>(sysclk_hz / 1000000u),
                 static_cast<unsigned>(hclk_hz / 1000000u),
                 static_cast<unsigned>(*usart1_brr),
-                static_cast<double>(diag.vrefint_v),
-                static_cast<unsigned>(rcc_ctlr),
-                static_cast<unsigned>(rcc_pllcfgr));
+                static_cast<double>(diag.vrefint_v));
+  (void)rcc_ctlr;
+  (void)rcc_pllcfgr;
 
   k_mutex_unlock(&g_h417_lock);
 }
@@ -608,8 +610,19 @@ void FwGetInfo(nearlybench_v1_FirmwareInfo* info) {
   info->expected_bytes = g_fw.expected_bytes;
   info->staged_crc32 = g_fw.running_crc32;
   info->msc_mode_active = g_fw.msc_mode_active;
+#if IS_ENABLED(CONFIG_NEARLYBENCH_ETH_CH32H417)
+  nb_eth_ch32h417_info_t eth{};
+  nb_eth_ch32h417_get_info(&eth);
+  std::snprintf(info->status_message, sizeof(info->status_message),
+                "%.40s ETH=%s%uM(%u/%u)", g_fw.status_message,
+                eth.link_up ? "UP:" : "DN:",
+                static_cast<unsigned>(eth.speed_mbps),
+                static_cast<unsigned>(eth.rx_packets),
+                static_cast<unsigned>(eth.tx_packets));
+#else
   std::strncpy(info->status_message, g_fw.status_message,
                sizeof(info->status_message) - 1);
+#endif
   k_mutex_unlock(&g_h417_lock);
 }
 

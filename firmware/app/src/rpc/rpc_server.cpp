@@ -29,6 +29,10 @@
 #include <zephyr/sys/ring_buffer.h>
 #endif
 
+#if IS_ENABLED(CONFIG_NEARLYBENCH_RPC_OVER_TCP)
+#include <zephyr/net/socket.h>
+#endif
+
 LOG_MODULE_REGISTER(nb_rpc, LOG_LEVEL_INF);
 
 namespace nearlybench::rpc {
@@ -99,30 +103,133 @@ class HdlcChannelOutput final : public pw::rpc::ChannelOutput {
   pw::stream::Writer& writer_;
 };
 
-TransportWriter g_transport_writer;
-HdlcChannelOutput g_channel_output(g_transport_writer);
+class MultiplexWriter final : public pw::stream::NonSeekableWriter {
+ public:
+  void SetTcpClientFd(int fd) { tcp_fd_ = fd; }
+
+ private:
+  pw::Status DoWrite(pw::ConstByteSpan data) override {
+#if IS_ENABLED(CONFIG_NEARLYBENCH_RPC_OVER_TCP)
+    if (tcp_fd_ >= 0) {
+      const uint8_t* ptr = reinterpret_cast<const uint8_t*>(data.data());
+      size_t rem = data.size();
+      while (rem > 0) {
+        ssize_t n = zsock_send(tcp_fd_, ptr, rem, 0);
+        if (n <= 0) {
+          return pw::Status::Unavailable();
+        }
+        ptr += n;
+        rem -= static_cast<size_t>(n);
+      }
+      return pw::OkStatus();
+    }
+#endif
+    return base_.Write(data);
+  }
+
+  TransportWriter base_;
+  int tcp_fd_ = -1;
+};
+
+K_MUTEX_DEFINE(g_rpc_dispatch_lock);
+MultiplexWriter g_mux_writer;
+HdlcChannelOutput g_channel_output(g_mux_writer);
 pw::rpc::Channel g_channels[] = {
     pw::rpc::Channel::Create<kDefaultChannelId>(&g_channel_output),
 };
 pw::rpc::Server g_server(g_channels);
 pw::hdlc::DecoderBuffer<kFrameBufSize> g_decoder;
 
-void DispatchBytes(const uint8_t* chunk, size_t n) {
+void DispatchBytesForClient(pw::hdlc::Decoder& decoder, int tcp_fd,
+                            const uint8_t* chunk, size_t n) {
   for (size_t i = 0; i < n; ++i) {
-    auto result = g_decoder.Process(static_cast<std::byte>(chunk[i]));
+    auto result = decoder.Process(static_cast<std::byte>(chunk[i]));
     if (result.ok()) {
       const pw::hdlc::Frame& frame = result.value();
       if (frame.address() == pw::hdlc::kDefaultRpcAddress) {
+        k_mutex_lock(&g_rpc_dispatch_lock, K_FOREVER);
+        g_mux_writer.SetTcpClientFd(tcp_fd);
         g_server.ProcessPacket(frame.data()).IgnoreError();
+        g_mux_writer.SetTcpClientFd(-1);
+        k_mutex_unlock(&g_rpc_dispatch_lock);
       }
     }
   }
 }
 
+void DispatchBytes(const uint8_t* chunk, size_t n) {
+  DispatchBytesForClient(g_decoder, -1, chunk, n);
+}
+
+#if IS_ENABLED(CONFIG_NEARLYBENCH_RPC_OVER_TCP)
+K_THREAD_STACK_DEFINE(g_tcp_rpc_stack, 6144);
+struct k_thread g_tcp_rpc_thread;
+pw::hdlc::DecoderBuffer<kFrameBufSize> g_tcp_decoder;
+
+void TcpRpcServerThread(void*, void*, void*) {
+  int srv = zsock_socket(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP);
+  if (srv < 0) {
+    LOG_ERR("TCP pw_rpc socket() failed (%d)", errno);
+    return;
+  }
+
+  int opt = 1;
+  (void)zsock_setsockopt(srv, ZSOCK_SOL_SOCKET, ZSOCK_SO_REUSEADDR, &opt, sizeof(opt));
+
+  struct net_sockaddr_in addr {};
+  addr.sin_family = NET_AF_INET;
+  addr.sin_port = net_htons(CONFIG_NEARLYBENCH_RPC_TCP_PORT);
+  addr.sin_addr.s_addr = NET_INADDR_ANY;
+
+  if (zsock_bind(srv, reinterpret_cast<struct net_sockaddr*>(&addr), sizeof(addr)) < 0) {
+    LOG_ERR("TCP pw_rpc bind(:%d) failed (%d)", CONFIG_NEARLYBENCH_RPC_TCP_PORT, errno);
+    zsock_close(srv);
+    return;
+  }
+  if (zsock_listen(srv, 2) < 0) {
+    LOG_ERR("TCP pw_rpc listen() failed (%d)", errno);
+    zsock_close(srv);
+    return;
+  }
+
+  LOG_INF("Pigweed pw_rpc TCP server listening on :%d", CONFIG_NEARLYBENCH_RPC_TCP_PORT);
+
+  uint8_t rx_buf[512];
+  while (true) {
+    int client = zsock_accept(srv, nullptr, nullptr);
+    if (client < 0) {
+      k_msleep(20);
+      continue;
+    }
+
+    int nodelay = 1;
+    (void)zsock_setsockopt(client, NET_IPPROTO_TCP, ZSOCK_TCP_NODELAY, &nodelay, sizeof(nodelay));
+    g_tcp_decoder.Clear();
+
+    while (true) {
+      ssize_t n = zsock_recv(client, rx_buf, sizeof(rx_buf), 0);
+      if (n <= 0) {
+        break;
+      }
+      DispatchBytesForClient(g_tcp_decoder, client, rx_buf, static_cast<size_t>(n));
+    }
+    zsock_close(client);
+  }
+}
+#endif
+
 }  // namespace
 
 [[noreturn]] void RunServerForever() {
   RegisterAllServices(g_server);
+
+#if IS_ENABLED(CONFIG_NEARLYBENCH_RPC_OVER_TCP)
+  k_thread_create(&g_tcp_rpc_thread, g_tcp_rpc_stack,
+                  K_THREAD_STACK_SIZEOF(g_tcp_rpc_stack),
+                  TcpRpcServerThread, nullptr, nullptr, nullptr,
+                  K_PRIO_PREEMPT(5), 0, K_NO_WAIT);
+  k_thread_name_set(&g_tcp_rpc_thread, "nb_tcp_rpc");
+#endif
 
 #if IS_ENABLED(CONFIG_NEARLYBENCH_RPC_OVER_WEBUSB)
   LOG_INF("Pigweed pw_rpc server online over WebUSB Bulk (HDLC addr=%u, mtu=%u)",

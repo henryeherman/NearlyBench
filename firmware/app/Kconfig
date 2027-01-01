@@ -48,6 +48,21 @@ config NEARLYBENCH_RPC_OVER_WEBUSB
     depends on NEARLYBENCH_USB_COMPOSITE
     default n
 
+config NEARLYBENCH_ETH_CH32H417
+    bool "Enable WCH CH32H417 integrated 10/100M Ethernet MAC+PHY driver"
+    depends on NEARLYBENCH_HAL_CH32H417 && NET_L2_ETHERNET
+    default n
+
+config NEARLYBENCH_RPC_OVER_TCP
+    bool "Enable Pigweed pw_rpc/pw_hdlc TCP server over Ethernet"
+    depends on NETWORKING && NET_TCP && NET_SOCKETS
+    default n
+
+config NEARLYBENCH_RPC_TCP_PORT
+    int "TCP port for Pigweed pw_rpc/pw_hdlc over Ethernet"
+    depends on NEARLYBENCH_RPC_OVER_TCP
+    default 4441
+
 config NEARLYBENCH_NVS_CAL
     bool "Persist CRC-32 CalibrationData to Zephyr NVS storage_partition"
     depends on NVS && FLASH && FLASH_MAP

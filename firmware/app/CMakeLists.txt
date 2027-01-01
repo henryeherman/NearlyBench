@@ -62,6 +62,9 @@ elseif(CONFIG_NEARLYBENCH_HAL_CH32H417)
     src/hal/nb_hal_ch32h417.cpp
     src/hal/drivers/ch32h417_analog.cpp
   )
+  if(CONFIG_NEARLYBENCH_ETH_CH32H417)
+    target_sources(app PRIVATE src/hal/drivers/ch32h417_eth.c)
+  endif()
 elseif(CONFIG_NEARLYBENCH_HAL_VIRTBUS)
   target_sources(app PRIVATE
     src/hal/nb_hal_mcxn947.cpp

@@ -152,5 +152,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && chmod -R a+rX /opt/rust \
     && chmod -R a+rwX /opt/cargo-cache
 
+# Runtime X11/OpenGL/xkbcommon-x11 libraries for running nb-app GUI inside Docker
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libxkbcommon-x11-0 \
+    libxcursor1 \
+    libxi6 \
+    libxrandr2 \
+    libgl1 \
+    libglx-mesa0 \
+    libegl1 \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /workspace
 CMD ["/bin/bash"]
