@@ -2,10 +2,15 @@
 # SPDX-License-Identifier: Apache-2.0
 
 IMAGE ?= nearlybench-dev:latest
+KICAD_IMAGE ?= nearlybench-kicad:latest
 DOCKER_RUN := ./scripts/docker-run.sh
+KICAD_RUN := ./scripts/kicad-run.sh
+KICAD_PROJ := /workspace/hardware/kicad/nearlybench_rev1/nearlybench_rev1.kicad_pro
+KICAD_SCH := /workspace/hardware/kicad/nearlybench_rev1/nearlybench_rev1.kicad_sch
+KICAD_PCB := /workspace/hardware/kicad/nearlybench_rev1/nearlybench_rev1.kicad_pcb
 ARGS ?= --help
 
-.PHONY: help setup docker-build west-init fw-qemu fw-qemu-virtbus fw-qemu-riscv fw-frdm fw-ch32h417 probe-ch32h417 reset-ch32h417 flash-ch32h417 nb-ch32h417 app-ch32h417 verify-ch32h417-hw nb-eth app-eth nb-ipv6 app-ipv6 verify-ch32h417-eth verify-si-hsadc fw-native fw-test spice-test spice-plots rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up sim-up-virtbus sim-up-riscv app mcp-app teach-demo nb mcp verify-e2e verify-virtbus verify-riscv test-integration test coverage eol-check clean distclean all shell
+.PHONY: help setup docker-build west-init fw-qemu fw-qemu-virtbus fw-qemu-riscv fw-frdm fw-ch32h417 probe-ch32h417 reset-ch32h417 flash-ch32h417 nb-ch32h417 app-ch32h417 verify-ch32h417-hw nb-eth app-eth nb-ipv6 app-ipv6 verify-ch32h417-eth verify-si-hsadc fw-native fw-test spice-test spice-plots rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up sim-up-virtbus sim-up-riscv app mcp-app teach-demo nb mcp verify-e2e verify-virtbus verify-riscv test-integration test coverage eol-check kicad-docker-build kicad-jlcpcb-db kicad-fetch-libs kicad-verify-libs kicad-erc kicad-drc kicad-render kicad-gui kicad-mcp kicad-shell clean distclean all shell
 
 help:
 	@echo "NearlyBench Docker-backed build, simulation, test & hardware targets (see docs/MAKE_TARGETS.md):"
@@ -71,6 +76,18 @@ help:
 	@echo "  make test-integration - Run Python Integration/HIL & EOL acceptance suite against live QEMU"
 	@echo "  make coverage         - Generate Firmware (gcov/lcov) & Web (V8) coverage reports"
 	@echo "  make eol-check        - Run Qty-25 EOL manufacturing acceptance test against running nb-app (:$(APP_RPC_PORT))"
+	@echo ""
+	@echo "KiCad 9 Hardware Design, Verified Libraries & MCP:"
+	@echo "  make kicad-docker-build - Build nearlybench-kicad:latest (KiCad 9 + KiCAD-MCP-Server v2.10 + easyeda2kicad)"
+	@echo "  make kicad-jlcpcb-db    - Download/refresh 611k-part JLCPCB SQLite catalog into persistent Docker volume"
+	@echo "  make kicad-fetch-libs   - Fetch LCSC symbols/footprints/3D models & regenerate custom Rev1 footprints"
+	@echo "  make kicad-verify-libs  - Run automated KiCad 9 symbol/footprint pin-to-pad & SVG verification suite"
+	@echo "  make kicad-erc          - Run strict full-hierarchy KiCad 9 ERC on nearlybench_rev1.kicad_sch"
+	@echo "  make kicad-drc          - Run strict KiCad 9 DRC on nearlybench_rev1.kicad_pcb"
+	@echo "  make kicad-render       - Export all Rev1 schematic sheets to SVG + PNG in hardware/kicad/out/"
+	@echo "  make kicad-gui          - Launch interactive KiCad 9 GUI on nearlybench_rev1.kicad_pro (X11 forwarding)"
+	@echo "  make kicad-mcp          - Run KiCAD-MCP-Server stdio server directly inside Docker"
+	@echo "  make kicad-shell        - Open interactive bash shell inside nearlybench-kicad:latest"
 	@echo ""
 	@echo "Configurable Variables (pass as VAR=value):"
 	@echo "  ARGS='--help'         - Arguments forwarded to 'make nb' and 'make nb-ch32h417'"
@@ -258,6 +275,38 @@ coverage: web-coverage
 
 eol-check:
 	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) 'python3 /workspace/tests/eol_acceptance.py --url http://127.0.0.1:$(APP_RPC_PORT) --out-dir /workspace/build'
+
+kicad-docker-build:
+	docker build -t $(KICAD_IMAGE) -f docker/Dockerfile.kicad .
+	docker volume create nearlybench-kicad-cache >/dev/null
+	docker run --rm -v nearlybench-kicad-cache:/tmp/kicad-data $(KICAD_IMAGE) chmod 777 /tmp/kicad-data
+
+kicad-jlcpcb-db:
+	$(KICAD_RUN) 'python3 /opt/kicad-mcp/download_jlcpcb.py --source cdfer'
+
+kicad-fetch-libs:
+	$(KICAD_RUN) 'python3 /workspace/scripts/generate-custom-footprints.py && python3 /workspace/scripts/fetch-and-verify-kicad-libs.py && kicad-cli sym upgrade /workspace/hardware/kicad/libs/nearlybench_lcsc.kicad_sym --force && kicad-cli fp upgrade /workspace/hardware/kicad/libs/nearlybench_lcsc.pretty --force'
+
+kicad-verify-libs:
+	$(KICAD_RUN) 'python3 /workspace/scripts/verify-kicad-libs.py'
+
+kicad-erc:
+	$(KICAD_RUN) 'mkdir -p /workspace/hardware/kicad/out && kicad-cli sch erc --exit-code-violations --severity-all --output /workspace/hardware/kicad/out/erc.rpt $(KICAD_SCH) && cat /workspace/hardware/kicad/out/erc.rpt'
+
+kicad-drc:
+	$(KICAD_RUN) 'mkdir -p /workspace/hardware/kicad/out && kicad-cli pcb drc --exit-code-violations --output /workspace/hardware/kicad/out/drc.rpt $(KICAD_PCB) && cat /workspace/hardware/kicad/out/drc.rpt'
+
+kicad-render:
+	$(KICAD_RUN) 'mkdir -p /workspace/hardware/kicad/out/svg /workspace/hardware/kicad/out/png && kicad-cli sch export svg --output /workspace/hardware/kicad/out/svg $(KICAD_SCH) && python3 -c "import glob, os, cairosvg; [cairosvg.svg2png(url=f, write_to=f\"/workspace/hardware/kicad/out/png/{os.path.basename(f)[:-4]}.png\", scale=1.5) for f in sorted(glob.glob(\"/workspace/hardware/kicad/out/svg/*.svg\"))]; print(\"Rendered\", len(glob.glob(\"/workspace/hardware/kicad/out/png/*.png\")), \"PNG sheets\")"'
+
+kicad-gui:
+	DOCKER_EXTRA_ARGS="--network host -e DISPLAY=$${DISPLAY:-:0} -v /tmp/.X11-unix:/tmp/.X11-unix" $(KICAD_RUN) 'kicad $(KICAD_PROJ)'
+
+kicad-mcp:
+	./scripts/kicad-mcp-stdio.sh
+
+kicad-shell:
+	$(KICAD_RUN) 'bash'
 
 all: fw-qemu fw-qemu-virtbus fw-qemu-riscv fw-frdm fw-ch32h417 rust-build web-build
 

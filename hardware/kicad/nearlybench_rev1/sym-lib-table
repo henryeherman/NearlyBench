@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "nearlybench_lcsc")(type "KiCad")(uri "${KIPRJMOD}/../libs/nearlybench_lcsc.kicad_sym")(options "")(descr "Verified LCSC/JLCPCB symbols for NearlyBench Rev1 (CH32H417QEU6 POR)"))
+)

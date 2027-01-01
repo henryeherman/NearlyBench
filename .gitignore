@@ -28,3 +28,12 @@ __pycache__/
 .idea/
 *.log
 /tmp/
+
+# KiCad transient outputs, backups & large re-fetchable 3D STEP/WRL caches
+hardware/kicad/out/
+hardware/kicad/libs/*.3dshapes/
+hardware/kicad/**/fp-info-cache
+hardware/kicad/**/*-backups/
+hardware/kicad/**/*.lck
+hardware/kicad/**/*.kicad_prl
+hardware/kicad/**/*.bak

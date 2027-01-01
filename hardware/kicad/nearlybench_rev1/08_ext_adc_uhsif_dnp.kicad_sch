@@ -1,0 +1,21 @@
+(kicad_sch
+  (version 20250114)
+  (generator "nearlybench_scaffold")
+  (generator_version "1.0")
+  (uuid "a7b4bc6e-4dfe-554e-90b7-1e78d1d83f60")
+  (paper "A3")
+  (title_block
+    (title "08 - Rev2 16-bit UHSIF External ADC Header (J_EXT_ADC 50-mil 2x14 DNP)")
+    (date "2027-01-01")
+    (rev "Rev1.0")
+    (company "NearlyBench Open Hardware")
+    (comment 1 "POR MCU: WCH CH32H417QEU6 (QFN-128, 25MHz HSE)")
+    (comment 2 "Sheet 9 of 9 - Ready for KiCad 9 / KiCAD-MCP-Server schematic capture")
+  )
+  (lib_symbols)
+  (sheet_instances
+    (path "/"
+      (page "9")
+    )
+  )
+)

@@ -1,0 +1,21 @@
+(kicad_sch
+  (version 20250114)
+  (generator "nearlybench_scaffold")
+  (generator_version "1.0")
+  (uuid "c5a6b3de-d8d7-5437-b248-cddaec7e71ab")
+  (paper "A3")
+  (title_block
+    (title "07 - Protected DIO 0-7 (1.8-5.0V), Switchable 4.7k PU/100k PD & Rear 2x6")
+    (date "2027-01-01")
+    (rev "Rev1.0")
+    (company "NearlyBench Open Hardware")
+    (comment 1 "POR MCU: WCH CH32H417QEU6 (QFN-128, 25MHz HSE)")
+    (comment 2 "Sheet 8 of 9 - Ready for KiCad 9 / KiCAD-MCP-Server schematic capture")
+  )
+  (lib_symbols)
+  (sheet_instances
+    (path "/"
+      (page "8")
+    )
+  )
+)

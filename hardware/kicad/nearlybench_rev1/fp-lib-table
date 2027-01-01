@@ -1,0 +1,5 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "nearlybench_lcsc")(type "KiCad")(uri "${KIPRJMOD}/../libs/nearlybench_lcsc.pretty")(options "")(descr "Verified LCSC/JLCPCB footprints for NearlyBench Rev1"))
+  (lib (name "nearlybench_custom")(type "KiCad")(uri "${KIPRJMOD}/../libs/nearlybench_custom.pretty")(options "")(descr "Custom verified Rev1 footprints (J_PROG staggered pogo, J_EXT_ADC 50-mil DNP)"))
+)

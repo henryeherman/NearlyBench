@@ -1,0 +1,21 @@
+(kicad_sch
+  (version 20250114)
+  (generator "nearlybench_scaffold")
+  (generator_version "1.0")
+  (uuid "644c6e39-b0c3-5b56-a831-c4cb66de20d5")
+  (paper "A3")
+  (title_block
+    (title "03 - USB 3.0 SuperSpeed (90R) & 1.5kV Isolated 100M Ethernet (J11)")
+    (date "2027-01-01")
+    (rev "Rev1.0")
+    (company "NearlyBench Open Hardware")
+    (comment 1 "POR MCU: WCH CH32H417QEU6 (QFN-128, 25MHz HSE)")
+    (comment 2 "Sheet 4 of 9 - Ready for KiCad 9 / KiCAD-MCP-Server schematic capture")
+  )
+  (lib_symbols)
+  (sheet_instances
+    (path "/"
+      (page "4")
+    )
+  )
+)

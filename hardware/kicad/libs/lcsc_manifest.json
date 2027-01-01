@@ -1,0 +1,190 @@
+[
+  {
+    "lcsc": "C49363240",
+    "name": "CH32H417QEU6",
+    "expected_min_pins": 128,
+    "note": "POR Dual RISC-V MCU (QFN-128 + EP)",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C179171",
+    "name": "W25Q64JVSSIQ",
+    "expected_min_pins": 8,
+    "note": "8 MB QSPI NOR Flash (SOIC-8-208mil)",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C2681555",
+    "name": "USB_C_24P_USB3",
+    "expected_min_pins": 24,
+    "note": "USB1 5 Gbps USB 3.0 Type-C 24P receptacle",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C165948",
+    "name": "TYPE-C-31-M-12",
+    "expected_min_pins": 12,
+    "note": "J3 Power-only 16P USB-C PD sink receptacle",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C12074",
+    "name": "HR911105A",
+    "expected_min_pins": 12,
+    "note": "J11 1.5 kV isolated 10/100M RJ45 MagJack",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C45889",
+    "name": "MP2315GJ-Z",
+    "expected_min_pins": 8,
+    "note": "24V 3A logic buck regulator (TSOT-23-8)",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C80670",
+    "name": "LP5907MFX-3.3",
+    "expected_min_pins": 5,
+    "note": "Low-noise 3.3VA analog LDO (SOT-23-5)",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C55904",
+    "name": "OPA2350UA",
+    "expected_min_pins": 8,
+    "note": "Dual high-speed Scope AFE buffer (SOIC-8)",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C44880",
+    "name": "LMH6643MAX",
+    "expected_min_pins": 8,
+    "note": "Dual rail-to-rail AWG line driver (SOIC-8)",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C9386",
+    "name": "74HC4051D",
+    "expected_min_pins": 16,
+    "note": "8:1 analog AFE/Cal mux (SOIC-16)",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C1021800",
+    "name": "TMUX1108PWR",
+    "expected_min_pins": 16,
+    "note": "Low-leakage 8:1 BIST/Cal mux alt (TSSOP-16)",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C11334",
+    "name": "REF3025AIDBZR",
+    "expected_min_pins": 3,
+    "note": "2.500V 0.2% precision reference (SOT-23-3)",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C311983",
+    "name": "TPS54302DDCR",
+    "expected_min_pins": 6,
+    "note": "28V 3A V_PWR buck regulator (TSOT-23-6)",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C9864",
+    "name": "TPS5430DDAR",
+    "expected_min_pins": 8,
+    "note": "Inverting -12V buck regulator (SOIC-8-EP, Basic)",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C640896",
+    "name": "MCP4251-103E-SL",
+    "expected_min_pins": 14,
+    "note": "Dual 10k SPI digipot for PSU trim (SOIC-14)",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C2941042",
+    "name": "LM74700QDBVRQ1",
+    "expected_min_pins": 6,
+    "note": "Ideal-diode reverse-bias controller (SOT-23-6)",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C1346208",
+    "name": "OPA2544T",
+    "expected_min_pins": 11,
+    "note": "Dual high-voltage power op-amp V+/V- (TO-220-11)",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C87469",
+    "name": "INA219AIDCNR",
+    "expected_min_pins": 8,
+    "note": "High-side I2C V/I/P monitor (SOT-23-8)",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C49851",
+    "name": "INA226AIDGSR",
+    "expected_min_pins": 10,
+    "note": "Precision 16-bit I2C V/I/P monitor (VSSOP-10)",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C99269",
+    "name": "TMP102AIDRLR",
+    "expected_min_pins": 6,
+    "note": "I2C thermal sensor near OPA2544 (SOT-563)",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C7843",
+    "name": "SN74LVC1T45DBVR",
+    "expected_min_pins": 6,
+    "note": "1.65V-5.5V per-pin DIR level translator w/ Ioff Hi-Z (SOT-23-6)",
+    "fetched": true,
+    "stderr_tail": []
+  },
+  {
+    "lcsc": "C27643",
+    "name": "SN74LVC8T245PWR",
+    "expected_min_pins": 24,
+    "note": "1.65V-5.5V 8-ch tri-state translator w/ OE# (TSSOP-24)",
+    "fetched": false,
+    "stderr_tail": [
+      "[ERROR] Failed to fetch data from EasyEDA API for part C27643"
+    ]
+  },
+  {
+    "lcsc": "C91145",
+    "name": "TF-01A",
+    "expected_min_pins": 9,
+    "note": "J_SD DNP microSD push-push slot for Master Auto-Flasher",
+    "fetched": false,
+    "stderr_tail": [
+      "[ERROR] Failed to fetch data from EasyEDA API for part C91145"
+    ]
+  }
+]

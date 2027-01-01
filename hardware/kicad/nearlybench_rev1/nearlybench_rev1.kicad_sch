@@ -1,0 +1,238 @@
+(kicad_sch
+  (version 20250114)
+  (generator "nearlybench_scaffold")
+  (generator_version "1.0")
+  (uuid "d4aae29d-8d4e-54eb-943e-484c61ffedac")
+  (paper "A3")
+  (title_block
+    (title "NearlyBench Rev1 - Top-Level Hierarchical Architecture")
+    (date "2027-01-01")
+    (rev "Rev1.0")
+    (company "NearlyBench Open Hardware")
+    (comment 1 "POR MCU: WCH CH32H417QEU6 (QFN-128) | 25 MHz HSE | ~$30.30 Qty 25 BOM")
+    (comment 2 "1.5 kVrms Isolated 100M Ethernet (J11) + 5 Gbps USBSS (USB1) + USB-C PD (J3)")
+    (comment 3 "DNP Service/Expansion: J_PROG (2x4 2.54mm), J_SD (SPI3 microSD), J_EXT_ADC (50-mil 2x14 UHSIF)")
+  )
+  (lib_symbols)
+  (sheet
+    (at 35.56 35.56)
+    (size 162.56 43.18)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (fields_autoplaced yes)
+    (stroke (width 0.1524) (type solid))
+    (fill (color 245 248 255 1.0000))
+    (uuid "5e73f684-c014-5c9c-a27c-97728d44fd50")
+    (property "Sheetname" "01 - USB-C PD Sink, Soft-Start & Logic/Analog Power Rails"
+      (at 35.56 34.06 0)
+      (effects (font (size 1.778 1.778) bold) (justify left bottom))
+    )
+    (property "Sheetfile" "01_power_pd_and_rails.kicad_sch"
+      (at 35.56 80.74 0)
+      (effects (font (size 1.27 1.27)) (justify left top))
+    )
+    (instances
+      (project "nearlybench_rev1"
+        (path "/d4aae29d-8d4e-54eb-943e-484c61ffedac/5e73f684-c014-5c9c-a27c-97728d44fd50"
+          (page "2")
+        )
+      )
+    )
+  )
+  (sheet
+    (at 218.44 35.56)
+    (size 162.56 43.18)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (fields_autoplaced yes)
+    (stroke (width 0.1524) (type solid))
+    (fill (color 245 248 255 1.0000))
+    (uuid "bede1889-034f-5083-a91d-26ac0d8fcdc4")
+    (property "Sheetname" "02 - CH32H417QEU6 MCU, 25MHz HSE, W25Q64 QSPI, J_PROG & J_SD (DNP)"
+      (at 218.44 34.06 0)
+      (effects (font (size 1.778 1.778) bold) (justify left bottom))
+    )
+    (property "Sheetfile" "02_mcu_clocks_qspi_sd.kicad_sch"
+      (at 218.44 80.74 0)
+      (effects (font (size 1.27 1.27)) (justify left top))
+    )
+    (instances
+      (project "nearlybench_rev1"
+        (path "/d4aae29d-8d4e-54eb-943e-484c61ffedac/bede1889-034f-5083-a91d-26ac0d8fcdc4"
+          (page "3")
+        )
+      )
+    )
+  )
+  (sheet
+    (at 35.56 93.98)
+    (size 162.56 43.18)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (fields_autoplaced yes)
+    (stroke (width 0.1524) (type solid))
+    (fill (color 245 248 255 1.0000))
+    (uuid "df5aa81e-9782-5841-a29f-5e87437323fc")
+    (property "Sheetname" "03 - USB 3.0 SuperSpeed (90R) & 1.5kV Isolated 100M Ethernet (J11)"
+      (at 35.56 92.48 0)
+      (effects (font (size 1.778 1.778) bold) (justify left bottom))
+    )
+    (property "Sheetfile" "03_usb3_and_eth_1500v.kicad_sch"
+      (at 35.56 139.16 0)
+      (effects (font (size 1.27 1.27)) (justify left top))
+    )
+    (instances
+      (project "nearlybench_rev1"
+        (path "/d4aae29d-8d4e-54eb-943e-484c61ffedac/df5aa81e-9782-5841-a29f-5e87437323fc"
+          (page "4")
+        )
+      )
+    )
+  )
+  (sheet
+    (at 218.44 93.98)
+    (size 162.56 43.18)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (fields_autoplaced yes)
+    (stroke (width 0.1524) (type solid))
+    (fill (color 245 248 255 1.0000))
+    (uuid "1ef29257-f3d8-5d2f-ad9f-ee2e07dcfcf9")
+    (property "Sheetname" "04 - Dual Scope AFE (OPA2350), REF3025 & 8:1 BIST/Cal Mux + PA8 Step"
+      (at 218.44 92.48 0)
+      (effects (font (size 1.778 1.778) bold) (justify left bottom))
+    )
+    (property "Sheetfile" "04_scope_afe_and_bist_mux.kicad_sch"
+      (at 218.44 139.16 0)
+      (effects (font (size 1.27 1.27)) (justify left top))
+    )
+    (instances
+      (project "nearlybench_rev1"
+        (path "/d4aae29d-8d4e-54eb-943e-484c61ffedac/1ef29257-f3d8-5d2f-ad9f-ee2e07dcfcf9"
+          (page "5")
+        )
+      )
+    )
+  )
+  (sheet
+    (at 35.56 152.40)
+    (size 162.56 43.18)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (fields_autoplaced yes)
+    (stroke (width 0.1524) (type solid))
+    (fill (color 245 248 255 1.0000))
+    (uuid "641cd123-4dc9-5b72-a462-2f8f6e1c5352")
+    (property "Sheetname" "05 - Dual AWG (LMH6643, 50R >=1W) & +-30V Protected DMM + 3-Decade Cal"
+      (at 35.56 150.90 0)
+      (effects (font (size 1.778 1.778) bold) (justify left bottom))
+    )
+    (property "Sheetfile" "05_awg_and_dmm.kicad_sch"
+      (at 35.56 197.58 0)
+      (effects (font (size 1.27 1.27)) (justify left top))
+    )
+    (instances
+      (project "nearlybench_rev1"
+        (path "/d4aae29d-8d4e-54eb-943e-484c61ffedac/641cd123-4dc9-5b72-a462-2f8f6e1c5352"
+          (page "6")
+        )
+      )
+    )
+  )
+  (sheet
+    (at 218.44 152.40)
+    (size 162.56 43.18)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (fields_autoplaced yes)
+    (stroke (width 0.1524) (type solid))
+    (fill (color 245 248 255 1.0000))
+    (uuid "d2798c45-5645-5cf0-8d5b-5a93c99f9947")
+    (property "Sheetname" "06 - V_PWR (LM74700 Ideal Diode), +-10V OPA2544, INA219/226, TMP102 & Pulse Loads"
+      (at 218.44 150.90 0)
+      (effects (font (size 1.778 1.778) bold) (justify left bottom))
+    )
+    (property "Sheetfile" "06_prog_psu_and_thermal.kicad_sch"
+      (at 218.44 197.58 0)
+      (effects (font (size 1.27 1.27)) (justify left top))
+    )
+    (instances
+      (project "nearlybench_rev1"
+        (path "/d4aae29d-8d4e-54eb-943e-484c61ffedac/d2798c45-5645-5cf0-8d5b-5a93c99f9947"
+          (page "7")
+        )
+      )
+    )
+  )
+  (sheet
+    (at 35.56 210.82)
+    (size 162.56 43.18)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (fields_autoplaced yes)
+    (stroke (width 0.1524) (type solid))
+    (fill (color 245 248 255 1.0000))
+    (uuid "c7854156-2fdd-5a5f-9dc4-e8f2907a5633")
+    (property "Sheetname" "07 - Protected DIO 0-7 (1.8-5.0V), Switchable 4.7k PU/100k PD & Rear 2x6"
+      (at 35.56 209.32 0)
+      (effects (font (size 1.778 1.778) bold) (justify left bottom))
+    )
+    (property "Sheetfile" "07_protected_dio_and_dap.kicad_sch"
+      (at 35.56 256.00 0)
+      (effects (font (size 1.27 1.27)) (justify left top))
+    )
+    (instances
+      (project "nearlybench_rev1"
+        (path "/d4aae29d-8d4e-54eb-943e-484c61ffedac/c7854156-2fdd-5a5f-9dc4-e8f2907a5633"
+          (page "8")
+        )
+      )
+    )
+  )
+  (sheet
+    (at 218.44 210.82)
+    (size 162.56 43.18)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (fields_autoplaced yes)
+    (stroke (width 0.1524) (type solid))
+    (fill (color 245 248 255 1.0000))
+    (uuid "02ce2b43-5eb5-5ddc-be18-cd2416b27811")
+    (property "Sheetname" "08 - Rev2 16-bit UHSIF External ADC Header (J_EXT_ADC 50-mil 2x14 DNP)"
+      (at 218.44 209.32 0)
+      (effects (font (size 1.778 1.778) bold) (justify left bottom))
+    )
+    (property "Sheetfile" "08_ext_adc_uhsif_dnp.kicad_sch"
+      (at 218.44 256.00 0)
+      (effects (font (size 1.27 1.27)) (justify left top))
+    )
+    (instances
+      (project "nearlybench_rev1"
+        (path "/d4aae29d-8d4e-54eb-943e-484c61ffedac/02ce2b43-5eb5-5ddc-be18-cd2416b27811"
+          (page "9")
+        )
+      )
+    )
+  )
+  (sheet_instances
+    (path "/"
+      (page "1")
+    )
+  )
+)

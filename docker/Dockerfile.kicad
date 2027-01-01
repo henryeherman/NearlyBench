@@ -1,0 +1,62 @@
+# Copyright 2026 NearlyBench Contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Reproducible KiCad 9.0 + mixelpixx/KiCAD-MCP-Server + Verified Libraries container:
+# - Official KiCad 9.0.x (kicad, kicad-cli, pcbnew Python bindings,
+#   223 official symbol libraries, 155 official IPC-7351 footprint libraries)
+# - Node.js 22 LTS + mixelpixx/KiCAD-MCP-Server (v2.10.0+)
+# - Python venv (--system-site-packages so pcbnew is importable) with
+#   kicad-python, kicad-skip, sexpdata, pymupdf, cairosvg, Pillow, easyeda2kicad
+
+FROM kicad/kicad:9.0
+
+USER root
+ARG DEBIAN_FRONTEND=noninteractive
+ARG KICAD_MCP_REF=v2.10.0
+
+# Core utilities, Cairo/Pango for SVG->PNG rendering, 7z for JLCPCB fallback, and Node.js 22 LTS
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    git \
+    gnupg \
+    libcairo2 \
+    libffi-dev \
+    libpango-1.0-0 \
+    libpangocairo-1.0-0 \
+    p7zip-full \
+    python3-pip \
+    python3-venv \
+    && mkdir -p /etc/apt/keyrings \
+    && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
+        | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
+    && echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main" \
+        > /etc/apt/sources.list.d/nodesource.list \
+    && apt-get update && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+# Clone and build mixelpixx/KiCAD-MCP-Server into /opt/kicad-mcp
+WORKDIR /opt
+RUN git clone --depth=1 --branch "${KICAD_MCP_REF}" \
+        https://github.com/mixelpixx/KiCAD-MCP-Server.git /opt/kicad-mcp \
+    && cd /opt/kicad-mcp \
+    && npm ci --no-audit --no-fund \
+    && npm run build \
+    && chmod -R a+rX /opt/kicad-mcp
+
+# Python virtual environment inheriting system pcbnew bindings + MCP & EasyEDA/LCSC tools
+RUN python3 -m venv --system-site-packages /opt/kicad-venv \
+    && /opt/kicad-venv/bin/pip install --no-cache-dir --upgrade pip wheel setuptools \
+    && /opt/kicad-venv/bin/pip install --no-cache-dir \
+        -r /opt/kicad-mcp/requirements.txt \
+        easyeda2kicad \
+        pytest \
+    && chmod -R a+rX /opt/kicad-venv
+
+ENV PATH="/opt/kicad-venv/bin:${PATH}" \
+    KICAD_PYTHON="/opt/kicad-venv/bin/python3" \
+    KICAD_SYMBOL_DIR="/usr/share/kicad/symbols" \
+    KICAD_FOOTPRINT_DIR="/usr/share/kicad/footprints" \
+    HOME="/tmp"
+
+WORKDIR /workspace

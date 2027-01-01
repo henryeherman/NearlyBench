@@ -1,0 +1,21 @@
+(kicad_sch
+  (version 20250114)
+  (generator "nearlybench_scaffold")
+  (generator_version "1.0")
+  (uuid "36f010d2-bbc6-5772-8605-5e900b5cba5d")
+  (paper "A3")
+  (title_block
+    (title "01 - USB-C PD Sink, Soft-Start & Logic/Analog Power Rails")
+    (date "2027-01-01")
+    (rev "Rev1.0")
+    (company "NearlyBench Open Hardware")
+    (comment 1 "POR MCU: WCH CH32H417QEU6 (QFN-128, 25MHz HSE)")
+    (comment 2 "Sheet 2 of 9 - Ready for KiCad 9 / KiCAD-MCP-Server schematic capture")
+  )
+  (lib_symbols)
+  (sheet_instances
+    (path "/"
+      (page "2")
+    )
+  )
+)

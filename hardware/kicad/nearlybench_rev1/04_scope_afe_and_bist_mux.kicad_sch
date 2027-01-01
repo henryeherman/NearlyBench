@@ -1,0 +1,21 @@
+(kicad_sch
+  (version 20250114)
+  (generator "nearlybench_scaffold")
+  (generator_version "1.0")
+  (uuid "cb973ea6-4036-524f-b314-0d5d851f420e")
+  (paper "A3")
+  (title_block
+    (title "04 - Dual Scope AFE (OPA2350), REF3025 & 8:1 BIST/Cal Mux + PA8 Step")
+    (date "2027-01-01")
+    (rev "Rev1.0")
+    (company "NearlyBench Open Hardware")
+    (comment 1 "POR MCU: WCH CH32H417QEU6 (QFN-128, 25MHz HSE)")
+    (comment 2 "Sheet 5 of 9 - Ready for KiCad 9 / KiCAD-MCP-Server schematic capture")
+  )
+  (lib_symbols)
+  (sheet_instances
+    (path "/"
+      (page "5")
+    )
+  )
+)

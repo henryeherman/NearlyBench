@@ -1,0 +1,21 @@
+(kicad_sch
+  (version 20250114)
+  (generator "nearlybench_scaffold")
+  (generator_version "1.0")
+  (uuid "ccc18d48-ecc8-57f6-ad64-0339b91f92b3")
+  (paper "A3")
+  (title_block
+    (title "05 - Dual AWG (LMH6643, 50R >=1W) & +-30V Protected DMM + 3-Decade Cal")
+    (date "2027-01-01")
+    (rev "Rev1.0")
+    (company "NearlyBench Open Hardware")
+    (comment 1 "POR MCU: WCH CH32H417QEU6 (QFN-128, 25MHz HSE)")
+    (comment 2 "Sheet 6 of 9 - Ready for KiCad 9 / KiCAD-MCP-Server schematic capture")
+  )
+  (lib_symbols)
+  (sheet_instances
+    (path "/"
+      (page "6")
+    )
+  )
+)
