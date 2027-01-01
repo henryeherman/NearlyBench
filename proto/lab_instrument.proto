@@ -77,6 +77,8 @@ message TriggerSettings {
   TriggerMode mode = 3;
   float level_v = 4;
   float holdoff_s = 5;
+  float pre_trigger_percent = 6;  // 0 = default 25%, range (0..90]
+  float hysteresis_v = 7;         // 0 = default 0.030 V Schmitt hysteresis
 }
 
 message ScopeConfig {

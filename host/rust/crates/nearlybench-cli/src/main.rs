@@ -115,6 +115,27 @@ enum Cmd {
         /// Route AWG1/2 -> Scope CH1/2 internally (PA4/PA5 on CH32H417, TMUX1108 on PCB, DUT bypass on sim)
         #[arg(long)]
         loopback: bool,
+        /// Trigger mode: auto | normal | single
+        #[arg(long, default_value = "auto")]
+        trig_mode: String,
+        /// Trigger edge: rising | falling | either
+        #[arg(long, default_value = "rising")]
+        trig_edge: String,
+        /// Trigger source channel: ch1 (0) | ch2 (1)
+        #[arg(long, default_value = "ch1")]
+        trig_src: String,
+        /// Trigger threshold level in Volts
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        trig_level: f32,
+        /// Pre-trigger position as percentage of record length (default 25%)
+        #[arg(long, default_value_t = 25.0)]
+        pre_trig: f32,
+        /// Trigger holdoff quiet period in milliseconds
+        #[arg(long, default_value_t = 0.0)]
+        holdoff_ms: f32,
+        /// Include decoded CH1/CH2 voltage sample arrays in JSON output
+        #[arg(long)]
+        samples_out: bool,
     },
     /// Configure AWG channel
     Awg {
@@ -332,7 +353,31 @@ async fn main() -> Result<()> {
             samples,
             fft,
             loopback,
+            trig_mode,
+            trig_edge,
+            trig_src,
+            trig_level,
+            pre_trig,
+            holdoff_ms,
+            samples_out,
         } => {
+            let t_mode = match trig_mode.to_ascii_lowercase().as_str() {
+                "auto" => v1::TriggerMode::TriggerAuto,
+                "normal" => v1::TriggerMode::TriggerNormal,
+                "single" => v1::TriggerMode::TriggerSingle,
+                other => return Err(anyhow!("unknown --trig-mode '{other}' (use auto|normal|single)")),
+            };
+            let t_edge = match trig_edge.to_ascii_lowercase().as_str() {
+                "rising" | "rise" => v1::TriggerEdge::TriggerRising,
+                "falling" | "fall" => v1::TriggerEdge::TriggerFalling,
+                "either" | "both" => v1::TriggerEdge::TriggerEither,
+                other => return Err(anyhow!("unknown --trig-edge '{other}' (use rising|falling|either)")),
+            };
+            let t_src = match trig_src.to_ascii_lowercase().as_str() {
+                "ch1" | "0" => 0u32,
+                "ch2" | "1" => 1u32,
+                other => return Err(anyhow!("unknown --trig-src '{other}' (use ch1|ch2)")),
+            };
             client
                 .scope_configure(&v1::ScopeConfig {
                     sample_rate_hz: rate,
@@ -348,7 +393,15 @@ async fn main() -> Result<()> {
                         vertical_scale_v_per_div: 1.0,
                         ..Default::default()
                     }),
-                    trigger: None,
+                    trigger: Some(v1::TriggerSettings {
+                        source_channel: t_src,
+                        edge: t_edge as i32,
+                        mode: t_mode as i32,
+                        level_v: trig_level,
+                        holdoff_s: (holdoff_ms.max(0.0)) * 1e-3,
+                        pre_trigger_percent: pre_trig,
+                        hysteresis_v: 0.0,
+                    }),
                     internal_loopback: loopback,
                 })
                 .await?;
@@ -371,6 +424,9 @@ async fn main() -> Result<()> {
             let mut out = json!({
                 "frame_id": frame.frame_id,
                 "sample_rate_hz": frame.sample_rate_hz,
+                "num_samples": ch1_v.len().max(ch2_v.len()),
+                "triggered": frame.triggered,
+                "trigger_index": frame.trigger_index,
                 "internal_loopback": frame.internal_loopback,
                 "ch1_stats": frame.ch1_stats,
                 "ch2_stats": frame.ch2_stats,
@@ -380,6 +436,10 @@ async fn main() -> Result<()> {
                     serde_json::to_value(top_spectral_peaks(&ch1_v, frame.sample_rate_hz, 5))?;
                 out["ch2_fft_peaks"] =
                     serde_json::to_value(top_spectral_peaks(&ch2_v, frame.sample_rate_hz, 5))?;
+            }
+            if samples_out {
+                out["ch1_volts"] = json!(ch1_v);
+                out["ch2_volts"] = json!(ch2_v);
             }
             println!("{}", serde_json::to_string_pretty(&out)?);
         }

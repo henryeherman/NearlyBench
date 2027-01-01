@@ -23,6 +23,7 @@
 #include <cstring>
 
 #include "bus_pirate/bp_cli.h"
+#include "hal/scope_trigger.h"
 #include "hal/drivers/husb238_pd.h"
 #include "hal/drivers/ina219_mon.h"
 #include "hal/drivers/mcp4251_psu.h"
@@ -663,4 +664,169 @@ ZTEST(nb_hal_and_cli, test_firmware_ota_rpc_mcuboot_flow_and_qspi_msc) {
   nearlybench::hal::FwEnterMassStorageMode(msc, &fst);
   zassert_true(fst.ok);
   zassert_equal(fst.state, nearlybench_v1_FirmwareUpdateState_FW_STATE_CONFIRMED);
+}
+
+ZTEST(nb_hal_and_cli, test_scope_trigger_edges_hysteresis_and_holdoff) {
+  // 1. Rising, Falling, and Either edge accuracy with 25% pre-trigger on 64-sample output
+  float wave[256];
+  for (int i = 0; i < 256; ++i) {
+    // Low (-1V) for [0..39], High (+1V) for [40..79], Low (-1V) for [80..119], High (+1V) [120..255]
+    wave[i] = ((i >= 40 && i < 80) || i >= 120) ? 1.0f : -1.0f;
+  }
+
+  nearlybench_v1_TriggerSettings cfg = nearlybench_v1_TriggerSettings_init_zero;
+  cfg.mode = nearlybench_v1_TriggerMode_TRIGGER_NORMAL;
+  cfg.edge = nearlybench_v1_TriggerEdge_TRIGGER_RISING;
+  cfg.level_v = 0.0f;
+  cfg.pre_trigger_percent = 25.0f;  // 16 samples pre-trigger
+  bool armed = true;
+
+  auto r = nearlybench::hal::EvaluateScopeTrigger(wave, 256, 64, 100000, cfg, &armed);
+  zassert_true(r.triggered && r.emit_samples);
+  zassert_equal(r.trigger_index, 16u);
+  zassert_equal(r.slice_start, 40u - 16u);
+
+  cfg.edge = nearlybench_v1_TriggerEdge_TRIGGER_FALLING;
+  auto f = nearlybench::hal::EvaluateScopeTrigger(wave, 256, 64, 100000, cfg, &armed);
+  zassert_true(f.triggered && f.emit_samples);
+  zassert_equal(f.trigger_index, 16u);
+  zassert_equal(f.slice_start, 80u - 16u);
+
+  // Waveform that drops first at i=45 then rises at i=90 -> EITHER catches i=45
+  for (int i = 0; i < 256; ++i) {
+    wave[i] = (i < 45 || i >= 90) ? 1.0f : -1.0f;
+  }
+  cfg.edge = nearlybench_v1_TriggerEdge_TRIGGER_EITHER;
+  auto e = nearlybench::hal::EvaluateScopeTrigger(wave, 256, 64, 100000, cfg, &armed);
+  zassert_true(e.triggered && e.emit_samples);
+  zassert_equal(e.slice_start, 45u - 16u);
+
+  // 2. Schmitt hysteresis rejects small noise (+/-0.015 V) hovering across level_v=0.0 V
+  for (int i = 0; i < 256; ++i) {
+    wave[i] = (i % 2 == 0) ? -0.015f : 0.015f;
+  }
+  cfg.edge = nearlybench_v1_TriggerEdge_TRIGGER_RISING;
+  cfg.hysteresis_v = 0.030f;
+  auto noisy = nearlybench::hal::EvaluateScopeTrigger(wave, 256, 64, 100000, cfg, &armed);
+  zassert_false(noisy.triggered, "Schmitt hysteresis must reject sub-threshold noise");
+  zassert_false(noisy.emit_samples);
+
+  // 3. Holdoff burst-start locking: burst1 pulses at i=20,40,60; quiet gap; burst2 at i=180
+  for (int i = 0; i < 256; ++i) wave[i] = -1.0f;
+  const int pulses[] = {20, 40, 60, 180, 200};
+  for (int p : pulses) {
+    for (int k = 0; k < 6; ++k) wave[p + k] = 1.0f;
+  }
+  cfg.hysteresis_v = 0.05f;
+  cfg.holdoff_s = 0.0008f;  // 80 samples @ 100 kSPS
+  auto h = nearlybench::hal::EvaluateScopeTrigger(wave, 256, 64, 100000, cfg, &armed);
+  zassert_true(h.triggered && h.emit_samples);
+  zassert_equal(h.slice_start, 180u - 16u, "Holdoff must lock onto burst 2 start at i=180");
+}
+
+ZTEST(nb_hal_and_cli, test_scope_trigger_modes_auto_normal_single_and_source) {
+  // Drive AWG1 = 2 kHz 2 Vpp Sine, AWG2 = 2 kHz 2 Vpp Square in internal loopback
+  nearlybench_v1_AwgStatus awg_st{};
+  nearlybench_v1_AwgChannelConfig a1 = nearlybench_v1_AwgChannelConfig_init_zero;
+  a1.channel = 0;
+  a1.enabled = true;
+  a1.waveform = nearlybench_v1_WaveformType_WAVEFORM_SINE;
+  a1.frequency_hz = 2000.0f;
+  a1.amplitude_vpp = 2.0f;
+  nearlybench::hal::AwgSetChannel(a1, &awg_st);
+
+  nearlybench_v1_AwgChannelConfig a2 = nearlybench_v1_AwgChannelConfig_init_zero;
+  a2.channel = 1;
+  a2.enabled = true;
+  a2.waveform = nearlybench_v1_WaveformType_WAVEFORM_SQUARE;
+  a2.frequency_hz = 2000.0f;
+  a2.amplitude_vpp = 2.0f;
+  nearlybench::hal::AwgSetChannel(a2, &awg_st);
+
+  auto make_cfg = [](nearlybench_v1_TriggerMode mode, nearlybench_v1_TriggerEdge edge,
+                     uint32_t src, float level_v) {
+    nearlybench_v1_ScopeConfig c = nearlybench_v1_ScopeConfig_init_zero;
+    c.sample_rate_hz = 100000;
+    c.record_length = 128;
+    c.internal_loopback = true;
+    c.has_ch1 = true;
+    c.ch1.enabled = true;
+    c.ch1.vertical_scale_v_per_div = 1.0f;
+    c.has_ch2 = true;
+    c.ch2.enabled = true;
+    c.ch2.vertical_scale_v_per_div = 1.0f;
+    c.has_trigger = true;
+    c.trigger.mode = mode;
+    c.trigger.edge = edge;
+    c.trigger.source_channel = src;
+    c.trigger.level_v = level_v;
+    c.trigger.pre_trigger_percent = 25.0f;  // idx = 32 of 128
+    return c;
+  };
+
+  nearlybench_v1_ScopeStatus sst{};
+  nearlybench_v1_CaptureRequest req = nearlybench_v1_CaptureRequest_init_zero;
+  req.channel_mask = 3;
+  req.num_samples = 128;
+  nearlybench_v1_ScopeFrame fr{};
+
+  // AUTO out-of-range (+3.0 V > +1.0 V peak) -> triggered=false, emits 128 samples
+  nearlybench::hal::ScopeConfigure(
+      make_cfg(nearlybench_v1_TriggerMode_TRIGGER_AUTO,
+               nearlybench_v1_TriggerEdge_TRIGGER_RISING, 0, 3.0f),
+      &sst);
+  nearlybench::hal::ScopeCaptureFrame(req, &fr);
+  zassert_false(fr.triggered);
+  zassert_equal(fr.ch1_samples.size, 128u);
+
+  // NORMAL out-of-range -> triggered=false, emits 0 samples (WAIT)
+  nearlybench::hal::ScopeConfigure(
+      make_cfg(nearlybench_v1_TriggerMode_TRIGGER_NORMAL,
+               nearlybench_v1_TriggerEdge_TRIGGER_RISING, 0, 3.0f),
+      &sst);
+  nearlybench::hal::ScopeCaptureFrame(req, &fr);
+  zassert_false(fr.triggered);
+  zassert_equal(fr.ch1_samples.size, 0u);
+
+  // NORMAL valid rising on CH1 @ 0V -> triggered=true, trigger_index=32, positive slope
+  nearlybench::hal::ScopeConfigure(
+      make_cfg(nearlybench_v1_TriggerMode_TRIGGER_NORMAL,
+               nearlybench_v1_TriggerEdge_TRIGGER_RISING, 0, 0.0f),
+      &sst);
+  nearlybench::hal::ScopeCaptureFrame(req, &fr);
+  zassert_true(fr.triggered);
+  zassert_equal(fr.trigger_index, 32u);
+  zassert_equal(fr.ch1_samples.size, 128u);
+  const float v_before = static_cast<int8_t>(fr.ch1_samples.bytes[30]) * fr.ch1_volts_per_lsb;
+  const float v_after = static_cast<int8_t>(fr.ch1_samples.bytes[34]) * fr.ch1_volts_per_lsb;
+  zassert_true(v_after > v_before, "Rising trigger must produce positive slope across t=0");
+
+  // NORMAL valid falling on CH2 @ 0V -> negative slope on CH2
+  nearlybench::hal::ScopeConfigure(
+      make_cfg(nearlybench_v1_TriggerMode_TRIGGER_NORMAL,
+               nearlybench_v1_TriggerEdge_TRIGGER_FALLING, 1, 0.0f),
+      &sst);
+  nearlybench::hal::ScopeCaptureFrame(req, &fr);
+  zassert_true(fr.triggered);
+  zassert_equal(fr.trigger_index, 32u);
+  const float c2_before = static_cast<int8_t>(fr.ch2_samples.bytes[30]) * fr.ch2_volts_per_lsb;
+  const float c2_after = static_cast<int8_t>(fr.ch2_samples.bytes[34]) * fr.ch2_volts_per_lsb;
+  zassert_true(c2_after < c2_before, "CH2 falling trigger must produce negative slope across t=0");
+
+  // SINGLE: 1st capture locks & disarms; 2nd capture returns 0 samples; re-arm locks again
+  auto single_cfg = make_cfg(nearlybench_v1_TriggerMode_TRIGGER_SINGLE,
+                             nearlybench_v1_TriggerEdge_TRIGGER_RISING, 0, 0.0f);
+  nearlybench::hal::ScopeConfigure(single_cfg, &sst);
+  nearlybench::hal::ScopeCaptureFrame(req, &fr);
+  zassert_true(fr.triggered);
+  zassert_equal(fr.ch1_samples.size, 128u);
+
+  nearlybench::hal::ScopeCaptureFrame(req, &fr);
+  zassert_false(fr.triggered);
+  zassert_equal(fr.ch1_samples.size, 0u);
+
+  nearlybench::hal::ScopeConfigure(single_cfg, &sst);  // Re-arm
+  nearlybench::hal::ScopeCaptureFrame(req, &fr);
+  zassert_true(fr.triggered);
+  zassert_equal(fr.ch1_samples.size, 128u);
 }

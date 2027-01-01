@@ -13,6 +13,7 @@
 //     (PC0..PC3 / PF8..PF10), dual 12-bit DAC1/2 (PA4/PA5), and 32-bit UHSIF.
 
 #include "hal/nb_hal.h"
+#include "hal/scope_trigger.h"
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
@@ -61,6 +62,7 @@ nearlybench_v1_RailTarget g_psu_target[3] = {
 nearlybench_v1_DmmConfig g_dmm_cfg = nearlybench_v1_DmmConfig_init_zero;
 nearlybench_v1_DioConfig g_dio_cfg = nearlybench_v1_DioConfig_init_zero;
 nearlybench_v1_CalibrationData g_cal = nearlybench_v1_CalibrationData_init_zero;
+bool g_single_trigger_armed = true;
 
 bool g_dap_enabled = false;
 uint32_t g_dap_clock_hz = 1000000;
@@ -135,6 +137,12 @@ void Init() {
   g_scope_cfg.has_ch2 = true;
   g_scope_cfg.ch2.enabled = true;
   g_scope_cfg.ch2.vertical_scale_v_per_div = 1.0f;
+  g_scope_cfg.has_trigger = true;
+  g_scope_cfg.trigger.source_channel = 0;
+  g_scope_cfg.trigger.edge = nearlybench_v1_TriggerEdge_TRIGGER_RISING;
+  g_scope_cfg.trigger.mode = nearlybench_v1_TriggerMode_TRIGGER_AUTO;
+  g_scope_cfg.trigger.level_v = 0.0f;
+  g_single_trigger_armed = true;
 
   g_awg[0].channel = 0;
   g_awg[0].enabled = true;
@@ -238,6 +246,8 @@ void ScopeConfigure(const nearlybench_v1_ScopeConfig& cfg,
   g_scope_cfg.record_length = std::clamp(cfg.record_length ? cfg.record_length : 256u, 16u, 512u);
   g_scope_cfg.sample_rate_hz =
       std::clamp(cfg.sample_rate_hz ? cfg.sample_rate_hz : 100000u, 1000u, 40000000u);
+  g_scope_cfg.has_trigger = true;
+  g_single_trigger_armed = true;
   *status = nearlybench_v1_ScopeStatus_init_zero;
   status->ok = true;
   status->actual_sample_rate_hz = g_scope_cfg.sample_rate_hz;
@@ -262,44 +272,68 @@ void ScopeCaptureFrame(const nearlybench_v1_CaptureRequest& req,
   const uint32_t rate = g_scope_cfg.sample_rate_hz ? g_scope_cfg.sample_rate_hz : 100000u;
   const bool loopback = g_scope_cfg.internal_loopback;
 
-  static float ch1_buf[512];
-  static float ch2_buf[512];
+  frame->frame_id = ++g_frame_counter;
+  frame->timestamp_ms = static_cast<uint32_t>(k_uptime_get_32());
+  frame->sample_rate_hz = rate;
+  frame->channel_mask = mask;
+  frame->triggered = false;
+  frame->trigger_index = 0;
+  frame->internal_loopback = loopback;
+  frame->ch1_volts_per_lsb = 3.3f / 254.0f;
+  frame->ch2_volts_per_lsb = 3.3f / 254.0f;
+
+  // Disarmed SINGLE mode emits no new samples until re-armed via ScopeConfigure.
+  if (g_scope_cfg.trigger.mode == nearlybench_v1_TriggerMode_TRIGGER_SINGLE &&
+      !g_single_trigger_armed) {
+    k_mutex_unlock(&g_h417_lock);
+    return;
+  }
+
+  constexpr uint32_t kMaxRawH417Samples = 1536u;
+  static float ch1_raw[kMaxRawH417Samples];
+  static float ch2_raw[kMaxRawH417Samples];
+  const uint32_t raw_len =
+      ComputeTriggerCaptureLength(n, rate, g_scope_cfg.trigger, kMaxRawH417Samples);
   uint32_t actual_rate = rate;
   const bool captured =
-      ch32h417::CaptureScopeDual(rate, n, ch1_buf, ch2_buf, &actual_rate, loopback);
+      ch32h417::CaptureScopeDual(rate, raw_len, ch1_raw, ch2_raw, &actual_rate, loopback);
+  frame->sample_rate_hz = actual_rate;
 
-  // Apply live silicon self-calibration & optional AC coupling DC-removal
+  // Apply live silicon self-calibration & optional AC coupling DC-removal before triggering
   if (captured) {
     const float g1 = (g_cal.valid && g_cal.ch1_gain_corr > 0.5f) ? g_cal.ch1_gain_corr : 1.0f;
     const float o1 = g_cal.valid ? g_cal.ch1_offset_v : 0.0f;
     const float g2 = (g_cal.valid && g_cal.ch2_gain_corr > 0.5f) ? g_cal.ch2_gain_corr : 1.0f;
     const float o2 = g_cal.valid ? g_cal.ch2_offset_v : 0.0f;
-    for (uint32_t i = 0; i < n; ++i) {
-      ch1_buf[i] = (ch1_buf[i] - o1) * g1;
-      ch2_buf[i] = (ch2_buf[i] - o2) * g2;
+    for (uint32_t i = 0; i < raw_len; ++i) {
+      ch1_raw[i] = (ch1_raw[i] - o1) * g1;
+      ch2_raw[i] = (ch2_raw[i] - o2) * g2;
     }
     if (g_scope_cfg.ch1.coupling == nearlybench_v1_Coupling_COUPLING_AC) {
       double m1 = 0.0;
-      for (uint32_t i = 0; i < n; ++i) m1 += ch1_buf[i];
-      const float mean1 = static_cast<float>(m1 / static_cast<double>(n));
-      for (uint32_t i = 0; i < n; ++i) ch1_buf[i] -= mean1;
+      for (uint32_t i = 0; i < raw_len; ++i) m1 += ch1_raw[i];
+      const float mean1 = static_cast<float>(m1 / static_cast<double>(raw_len));
+      for (uint32_t i = 0; i < raw_len; ++i) ch1_raw[i] -= mean1;
     }
     if (g_scope_cfg.ch2.coupling == nearlybench_v1_Coupling_COUPLING_AC) {
       double m2 = 0.0;
-      for (uint32_t i = 0; i < n; ++i) m2 += ch2_buf[i];
-      const float mean2 = static_cast<float>(m2 / static_cast<double>(n));
-      for (uint32_t i = 0; i < n; ++i) ch2_buf[i] -= mean2;
+      for (uint32_t i = 0; i < raw_len; ++i) m2 += ch2_raw[i];
+      const float mean2 = static_cast<float>(m2 / static_cast<double>(raw_len));
+      for (uint32_t i = 0; i < raw_len; ++i) ch2_raw[i] -= mean2;
     }
   }
 
-  frame->frame_id = ++g_frame_counter;
-  frame->timestamp_ms = static_cast<uint32_t>(k_uptime_get_32());
-  frame->sample_rate_hz = actual_rate;
-  frame->channel_mask = mask;
-  frame->triggered = captured;
-  frame->internal_loopback = loopback;
-  frame->ch1_volts_per_lsb = 3.3f / 254.0f;
-  frame->ch2_volts_per_lsb = 3.3f / 254.0f;
+  const float* trig_src =
+      (g_scope_cfg.trigger.source_channel == 1u) ? ch2_raw : ch1_raw;
+  const TriggerResult trig =
+      captured ? EvaluateScopeTrigger(trig_src, raw_len, n, actual_rate,
+                                      g_scope_cfg.trigger, &g_single_trigger_armed)
+               : TriggerResult{false, false, 0u, 0u};
+  frame->triggered = trig.triggered;
+  frame->trigger_index = trig.trigger_index;
+
+  const float* ch1_buf = ch1_raw + trig.slice_start;
+  const float* ch2_buf = ch2_raw + trig.slice_start;
 
   auto populate_channel = [&](const float* src, float v_per_lsb,
                               pb_byte_t* dst_bytes, pb_size_t* dst_size,
@@ -357,7 +391,7 @@ void ScopeCaptureFrame(const nearlybench_v1_CaptureRequest& req,
     stats->freq_hz = est_freq;
   };
 
-  if (captured) {
+  if (captured && trig.emit_samples) {
     if (mask & 0x1u) {
       populate_channel(ch1_buf, frame->ch1_volts_per_lsb, frame->ch1_samples.bytes,
                        &frame->ch1_samples.size, &frame->ch1_stats, &frame->has_ch1_stats);

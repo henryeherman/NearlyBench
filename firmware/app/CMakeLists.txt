@@ -42,6 +42,7 @@ target_include_directories(app PRIVATE
 
 target_sources(app PRIVATE
   src/main.cpp
+  src/hal/scope_trigger.cpp
   src/rpc/rpc_server.cpp
   src/rpc/services.cpp
   src/storage/cal_storage.cpp

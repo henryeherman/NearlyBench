@@ -199,15 +199,20 @@ fn build_scope_snapshot(frame: v1::ScopeFrame) -> ScopeSnapshot {
         frame.ch2_offset_v,
     );
     let dt_ms = 1000.0 / (frame.sample_rate_hz.max(1) as f64);
+    let trig_offset = if frame.triggered {
+        frame.trigger_index as f64
+    } else {
+        0.0
+    };
     let ch1_time_ms = ch1_v
         .iter()
         .enumerate()
-        .map(|(i, &v)| [i as f64 * dt_ms, v])
+        .map(|(i, &v)| [(i as f64 - trig_offset) * dt_ms, v])
         .collect();
     let ch2_time_ms = ch2_v
         .iter()
         .enumerate()
-        .map(|(i, &v)| [i as f64 * dt_ms, v])
+        .map(|(i, &v)| [(i as f64 - trig_offset) * dt_ms, v])
         .collect();
     let ch1_fft_dbv = compute_spectrum_dbv(&ch1_v, frame.sample_rate_hz);
     let ch2_fft_dbv = compute_spectrum_dbv(&ch2_v, frame.sample_rate_hz);
@@ -217,6 +222,8 @@ fn build_scope_snapshot(frame: v1::ScopeFrame) -> ScopeSnapshot {
         timestamp_ms: frame.timestamp_ms,
         sample_rate_hz: frame.sample_rate_hz,
         num_samples: ch1_v.len().max(ch2_v.len()),
+        triggered: frame.triggered,
+        trigger_index: frame.trigger_index,
         internal_loopback: frame.internal_loopback,
         ch1_stats: frame.ch1_stats,
         ch2_stats: frame.ch2_stats,
@@ -397,6 +404,7 @@ pub async fn run_worker_async(
     let mut client: Option<NearlyBenchClient> = None;
     let mut running = true;
     let mut record_len = 256u32;
+    let mut trig_mode = v1::TriggerMode::TriggerAuto;
     let mut poll_tick = 0u32;
 
     try_connect(&initial_addr, &mut client, &shared, &emit).await;
@@ -476,7 +484,10 @@ pub async fn run_worker_async(
                                     s.scope_rate_hz = snap.summary.sample_rate_hz;
                                 }
                                 s.scope_loopback = snap.summary.internal_loopback;
-                                s.last_scope = Some(snap.summary.clone());
+                                s.last_triggered = snap.summary.triggered;
+                                if snap.summary.num_samples > 0 {
+                                    s.last_scope = Some(snap.summary.clone());
+                                }
                             });
                             emit(AppEvent::ScopeData(snap));
                             reply_ok(reply, summary_val);
@@ -486,6 +497,11 @@ pub async fn run_worker_async(
                 }
                 AppCommand::ConfigureScope { cfg, reply } => {
                     record_len = cfg.record_length.clamp(16, 512);
+                    if let Some(t) = &cfg.trigger {
+                        if let Ok(m) = v1::TriggerMode::try_from(t.mode) {
+                            trig_mode = m;
+                        }
+                    }
                     let is_remote = reply.is_some();
                     let Some(c) = &client else {
                         reply_err(reply, anyhow!("Not connected to NearlyBench"));
@@ -504,6 +520,26 @@ pub async fn run_worker_async(
                                 if let Some(ch2) = &cfg.ch2 {
                                     s.ch2_enabled = ch2.enabled;
                                     s.ch2_ac = ch2.coupling == v1::Coupling::Ac as i32;
+                                }
+                                if let Some(t) = &cfg.trigger {
+                                    s.trigger_source = t.source_channel.min(1);
+                                    s.trigger_level_v = t.level_v;
+                                    if t.pre_trigger_percent > 0.0 {
+                                        s.pre_trigger_percent = t.pre_trigger_percent;
+                                    }
+                                    s.trigger_holdoff_ms = (t.holdoff_s * 1000.0).max(0.0);
+                                    s.trigger_mode = match v1::TriggerMode::try_from(t.mode) {
+                                        Ok(v1::TriggerMode::TriggerNormal) => "normal",
+                                        Ok(v1::TriggerMode::TriggerSingle) => "single",
+                                        _ => "auto",
+                                    }
+                                    .to_string();
+                                    s.trigger_edge = match v1::TriggerEdge::try_from(t.edge) {
+                                        Ok(v1::TriggerEdge::TriggerFalling) => "falling",
+                                        Ok(v1::TriggerEdge::TriggerEither) => "either",
+                                        _ => "rising",
+                                    }
+                                    .to_string();
                                 }
                             });
                             if is_remote {
@@ -1092,14 +1128,29 @@ pub async fn run_worker_async(
                 {
                     Ok(frame) => {
                         let snap = build_scope_snapshot(frame);
+                        let captured_single =
+                            trig_mode == v1::TriggerMode::TriggerSingle && snap.summary.triggered;
                         shared.update(|s| {
                             if snap.summary.sample_rate_hz > 0 {
                                 s.scope_rate_hz = snap.summary.sample_rate_hz;
                             }
                             s.scope_loopback = snap.summary.internal_loopback;
-                            s.last_scope = Some(snap.summary.clone());
+                            s.last_triggered = snap.summary.triggered;
+                            if snap.summary.num_samples > 0 {
+                                s.last_scope = Some(snap.summary.clone());
+                            }
+                            if captured_single {
+                                s.running = false;
+                            }
                         });
                         emit(AppEvent::ScopeData(snap));
+                        if captured_single {
+                            running = false;
+                            emit(AppEvent::SyncRunning {
+                                running: false,
+                                show_fft: None,
+                            });
+                        }
                     }
                     Err(e) => {
                         client = None;

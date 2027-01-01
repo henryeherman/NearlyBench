@@ -316,6 +316,49 @@ async fn dispatch_jsonrpc(ctx: &ControlCtx, method: &str, params: &Value) -> Res
                 .get("internal_loopback")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(snap.scope_loopback);
+            let trig_mode_str = params
+                .get("trigger_mode")
+                .and_then(|v| v.as_str())
+                .unwrap_or(&snap.trigger_mode);
+            let trig_mode = match trig_mode_str.to_ascii_lowercase().as_str() {
+                "normal" => v1::TriggerMode::TriggerNormal,
+                "single" => v1::TriggerMode::TriggerSingle,
+                _ => v1::TriggerMode::TriggerAuto,
+            };
+            let trig_edge_str = params
+                .get("trigger_edge")
+                .and_then(|v| v.as_str())
+                .unwrap_or(&snap.trigger_edge);
+            let trig_edge = match trig_edge_str.to_ascii_lowercase().as_str() {
+                "falling" | "fall" => v1::TriggerEdge::TriggerFalling,
+                "either" | "both" => v1::TriggerEdge::TriggerEither,
+                _ => v1::TriggerEdge::TriggerRising,
+            };
+            let trig_src = params
+                .get("trigger_source")
+                .and_then(|v| v.as_u64())
+                .map(|v| (v as u32).min(1))
+                .unwrap_or(snap.trigger_source);
+            let trig_level = params
+                .get("trigger_level_v")
+                .and_then(|v| v.as_f64())
+                .map(|v| v as f32)
+                .unwrap_or(snap.trigger_level_v);
+            let pre_trig_pct = params
+                .get("pre_trigger_percent")
+                .and_then(|v| v.as_f64())
+                .map(|v| v as f32)
+                .unwrap_or(snap.pre_trigger_percent);
+            let holdoff_ms = params
+                .get("holdoff_ms")
+                .and_then(|v| v.as_f64())
+                .map(|v| v as f32)
+                .unwrap_or(snap.trigger_holdoff_ms);
+            let hyst_v = params
+                .get("hysteresis_v")
+                .and_then(|v| v.as_f64())
+                .map(|v| v as f32)
+                .unwrap_or(0.0);
 
             let cfg = v1::ScopeConfig {
                 sample_rate_hz: rate,
@@ -341,7 +384,15 @@ async fn dispatch_jsonrpc(ctx: &ControlCtx, method: &str, params: &Value) -> Res
                     vertical_scale_v_per_div: 1.0,
                     ..Default::default()
                 }),
-                trigger: None,
+                trigger: Some(v1::TriggerSettings {
+                    source_channel: trig_src,
+                    edge: trig_edge as i32,
+                    mode: trig_mode as i32,
+                    level_v: trig_level,
+                    holdoff_s: holdoff_ms.max(0.0) * 1e-3,
+                    pre_trigger_percent: pre_trig_pct,
+                    hysteresis_v: hyst_v,
+                }),
                 internal_loopback: loopback,
             };
             send_and_wait(

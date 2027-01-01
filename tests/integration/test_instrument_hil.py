@@ -404,6 +404,95 @@ class NearlyBenchIntegrationTests(unittest.TestCase):
             self.assertTrue(psu_45["usb_pd"]["rail_24v_present"])
             self.assertTrue(psu_45["v_plus"]["enabled"])
 
+    def test_12_scope_trigger_modes_rising_falling_auto_normal_single(self) -> None:
+        # Drive clean 2 kHz 4 Vpp Sine on AWG1 and 2 kHz 3 Vpp Square on AWG2 in loopback
+        self.rpc.call("app.set_awg", {
+            "channel": 0, "enabled": True, "waveform": "sine",
+            "frequency_hz": 2000.0, "amplitude_vpp": 4.0, "offset_v": 0.0,
+        })
+        self.rpc.call("app.set_awg", {
+            "channel": 1, "enabled": True, "waveform": "square",
+            "frequency_hz": 2000.0, "amplitude_vpp": 3.0, "offset_v": 0.0,
+        })
+
+        # 1. Rising edge on CH1 @ 0.0 V with 25% pre-trigger (idx = 64 of 256)
+        self.rpc.call("app.configure_scope", {
+            "sample_rate_hz": 100_000, "record_length": 256, "internal_loopback": True,
+            "ch1_ac": False, "ch2_ac": False,
+            "trigger_mode": "normal", "trigger_edge": "rising",
+            "trigger_source": 0, "trigger_level_v": 0.0, "pre_trigger_percent": 25.0,
+        })
+        rise = self.rpc.call("app.capture_scope", {"include_samples": True})
+        self.assertTrue(rise["triggered"])
+        ti = rise["trigger_index"]
+        self.assertEqual(ti, 64)
+        v1 = rise["ch1_volts"]
+        self.assertGreater(v1[ti + 2], v1[ti - 2], "Rising trigger must have positive slope at t=0")
+
+        # 2. Falling edge on CH1 @ 0.0 V -> negative slope at t=0
+        self.rpc.call("app.configure_scope", {
+            "sample_rate_hz": 100_000, "record_length": 256, "internal_loopback": True,
+            "trigger_mode": "normal", "trigger_edge": "falling",
+            "trigger_source": 0, "trigger_level_v": 0.0, "pre_trigger_percent": 25.0,
+        })
+        fall = self.rpc.call("app.capture_scope", {"include_samples": True})
+        self.assertTrue(fall["triggered"])
+        ti_f = fall["trigger_index"]
+        self.assertEqual(ti_f, 64)
+        self.assertLess(fall["ch1_volts"][ti_f + 2], fall["ch1_volts"][ti_f - 2])
+
+        # 3. CH2 Square rising trigger
+        self.rpc.call("app.configure_scope", {
+            "sample_rate_hz": 100_000, "record_length": 256, "internal_loopback": True,
+            "trigger_mode": "normal", "trigger_edge": "rising",
+            "trigger_source": 1, "trigger_level_v": 0.0, "pre_trigger_percent": 25.0,
+        })
+        ch2_t = self.rpc.call("app.capture_scope", {"include_samples": True})
+        self.assertTrue(ch2_t["triggered"])
+        self.assertGreater(ch2_t["ch2_volts"][66], ch2_t["ch2_volts"][62])
+
+        # 4. AUTO out-of-range (+3.5 V > 2.0 V peak) -> free-run fallback (triggered=False, 256 pts)
+        self.rpc.call("app.configure_scope", {
+            "sample_rate_hz": 100_000, "record_length": 256, "internal_loopback": True,
+            "trigger_mode": "auto", "trigger_edge": "rising",
+            "trigger_source": 0, "trigger_level_v": 3.5,
+        })
+        auto_miss = self.rpc.call("app.capture_scope", {"include_samples": True})
+        self.assertFalse(auto_miss["triggered"])
+        self.assertEqual(auto_miss["num_samples"], 256)
+
+        # 5. NORMAL out-of-range -> WAIT (triggered=False, 0 pts)
+        self.rpc.call("app.configure_scope", {
+            "sample_rate_hz": 100_000, "record_length": 256, "internal_loopback": True,
+            "trigger_mode": "normal", "trigger_edge": "rising",
+            "trigger_source": 0, "trigger_level_v": 3.5,
+        })
+        norm_miss = self.rpc.call("app.capture_scope", {"include_samples": True})
+        self.assertFalse(norm_miss["triggered"])
+        self.assertEqual(norm_miss["num_samples"], 0)
+
+        # 6. SINGLE mode: pause live polling so we deterministically consume the single shot
+        self.rpc.call("app.set_running", {"running": False})
+        self.rpc.call("app.configure_scope", {
+            "sample_rate_hz": 100_000, "record_length": 256, "internal_loopback": True,
+            "trigger_mode": "single", "trigger_edge": "rising",
+            "trigger_source": 0, "trigger_level_v": 0.0,
+        })
+        s1 = self.rpc.call("app.capture_scope", {"include_samples": True})
+        self.assertTrue(s1["triggered"])
+        self.assertEqual(s1["num_samples"], 256)
+        s2 = self.rpc.call("app.capture_scope", {"include_samples": True})
+        self.assertFalse(s2["triggered"])
+        self.assertEqual(s2["num_samples"], 0)
+
+        # Restore AUTO rising default & live running
+        self.rpc.call("app.configure_scope", {
+            "sample_rate_hz": 100_000, "record_length": 256, "internal_loopback": False,
+            "trigger_mode": "auto", "trigger_edge": "rising",
+            "trigger_source": 0, "trigger_level_v": 0.0,
+        })
+        self.rpc.call("app.set_running", {"running": True})
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

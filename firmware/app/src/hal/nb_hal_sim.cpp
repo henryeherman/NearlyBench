@@ -7,6 +7,7 @@
 // protection, DIO/SUMP logic streams, and Section 9 BIST/Self-Calibration.
 
 #include "hal/nb_hal.h"
+#include "hal/scope_trigger.h"
 
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
@@ -69,6 +70,7 @@ struct SimState {
       nearlybench_sim_v1_SimBenchConfig_init_zero;
   nearlybench_sim_v1_FaultInjection faults =
       nearlybench_sim_v1_FaultInjection_init_zero;
+  bool single_trigger_armed = true;
 };
 
 SimState g_sim;
@@ -509,6 +511,8 @@ void ScopeConfigure(const nearlybench_v1_ScopeConfig& cfg,
   g_sim.scope_cfg = cfg;
   g_sim.scope_cfg.sample_rate_hz = rate;
   g_sim.scope_cfg.record_length = len;
+  g_sim.scope_cfg.has_trigger = true;
+  g_sim.single_trigger_armed = true;
   if (!g_sim.scope_cfg.has_ch1) {
     g_sim.scope_cfg.has_ch1 = true;
     g_sim.scope_cfg.ch1.enabled = true;
@@ -547,7 +551,7 @@ void ScopeCaptureFrame(const nearlybench_v1_CaptureRequest& req,
   frame->sample_rate_hz = rate;
   frame->channel_mask = mask;
   frame->trigger_index = 0;
-  frame->triggered = true;
+  frame->triggered = false;
   frame->internal_loopback = g_sim.scope_cfg.internal_loopback;
 
   // Compute full-scale vertical span (±4 divs around offset -> 256 LSBs)
@@ -564,10 +568,20 @@ void ScopeCaptureFrame(const nearlybench_v1_CaptureRequest& req,
   frame->ch2_volts_per_lsb = ch2_full_half / 127.0f;
   frame->ch2_offset_v = g_sim.scope_cfg.ch2.vertical_offset_v;
 
-  // Simulate pre-roll + window so IIR filters reach steady state
+  // Disarmed SINGLE mode emits no new samples until re-armed via ScopeConfigure.
+  if (g_sim.scope_cfg.trigger.mode == nearlybench_v1_TriggerMode_TRIGGER_SINGLE &&
+      !g_sim.single_trigger_armed) {
+    k_mutex_unlock(&g_sim_lock);
+    return;
+  }
+
+  // Simulate pre-roll + oversized trigger search window so IIR filters reach steady state
   constexpr size_t kPreRoll = 128;
-  float ch1_buf[kMaxFrameSamples];
-  float ch2_buf[kMaxFrameSamples];
+  constexpr uint32_t kMaxRawSimSamples = 2048u;
+  static float ch1_raw[kMaxRawSimSamples];
+  static float ch2_raw[kMaxRawSimSamples];
+  const uint32_t raw_len =
+      ComputeTriggerCaptureLength(n, rate, g_sim.scope_cfg.trigger, kMaxRawSimSamples);
 
   const double dt = 1.0 / static_cast<double>(rate);
   const float noise_v = g_sim.bench.noise_mv_rms * 1e-3f;
@@ -581,10 +595,10 @@ void ScopeCaptureFrame(const nearlybench_v1_CaptureRequest& req,
   float rlc_vc = 0.0f;
   float rlc_i = 0.0f;
 
-  // Start time aligned to frame counter for live rolling or triggered phase
-  const double t0 = static_cast<double>(g_sim.sim_ticks++) * 0.0001;
+  // Start time advances each frame (untriggered free-run drifts; triggered frames lock!)
+  const double t0 = static_cast<double>(g_sim.sim_ticks++) * 0.000137;
 
-  for (size_t k = 0; k < kPreRoll + n; ++k) {
+  for (size_t k = 0; k < kPreRoll + raw_len; ++k) {
     double t = t0 + static_cast<double>(k) * dt;
     float awg1 = EvalAwgSample(0, t);
     float awg2 = EvalAwgSample(1, t);
@@ -638,24 +652,39 @@ void ScopeCaptureFrame(const nearlybench_v1_CaptureRequest& req,
 
     if (k >= kPreRoll) {
       size_t idx = k - kPreRoll;
-      ch1_buf[idx] = std::clamp(v1 + NextNoiseUnit() * noise_v, -15.0f, 15.0f);
-      ch2_buf[idx] = std::clamp(v2 + NextNoiseUnit() * noise_v, -15.0f, 15.0f);
+      ch1_raw[idx] = std::clamp(v1 + NextNoiseUnit() * noise_v, -15.0f, 15.0f);
+      ch2_raw[idx] = std::clamp(v2 + NextNoiseUnit() * noise_v, -15.0f, 15.0f);
     }
   }
 
-  // AC coupling removes DC mean
+  // AC coupling removes DC mean across the capture window before trigger evaluation
   if (g_sim.scope_cfg.ch1.coupling == nearlybench_v1_Coupling_COUPLING_AC) {
     float mean = 0.0f;
-    for (size_t i = 0; i < n; ++i) mean += ch1_buf[i];
-    mean /= static_cast<float>(n);
-    for (size_t i = 0; i < n; ++i) ch1_buf[i] -= mean;
+    for (size_t i = 0; i < raw_len; ++i) mean += ch1_raw[i];
+    mean /= static_cast<float>(raw_len);
+    for (size_t i = 0; i < raw_len; ++i) ch1_raw[i] -= mean;
   }
   if (g_sim.scope_cfg.ch2.coupling == nearlybench_v1_Coupling_COUPLING_AC) {
     float mean = 0.0f;
-    for (size_t i = 0; i < n; ++i) mean += ch2_buf[i];
-    mean /= static_cast<float>(n);
-    for (size_t i = 0; i < n; ++i) ch2_buf[i] -= mean;
+    for (size_t i = 0; i < raw_len; ++i) mean += ch2_raw[i];
+    mean /= static_cast<float>(raw_len);
+    for (size_t i = 0; i < raw_len; ++i) ch2_raw[i] -= mean;
   }
+
+  const float* trig_src =
+      (g_sim.scope_cfg.trigger.source_channel == 1u) ? ch2_raw : ch1_raw;
+  const TriggerResult trig = EvaluateScopeTrigger(
+      trig_src, raw_len, n, rate, g_sim.scope_cfg.trigger, &g_sim.single_trigger_armed);
+  frame->triggered = trig.triggered;
+  frame->trigger_index = trig.trigger_index;
+
+  if (!trig.emit_samples) {
+    k_mutex_unlock(&g_sim_lock);
+    return;
+  }
+
+  const float* ch1_buf = ch1_raw + trig.slice_start;
+  const float* ch2_buf = ch2_raw + trig.slice_start;
 
   // Quantize to signed 8-bit AD9288 samples & compute stats
   if (mask & 0x1u) {

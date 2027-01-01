@@ -89,6 +89,25 @@ print(f'  Ramp 2nd even harmonic: {ramp_f2[\"magnitude_dbv\"] - ramp_f1[\"magnit
 ext = nb('scope', '--rate', '200000', '--samples', '256')
 assert ext['internal_loopback'] is False and ext['ch1_stats']['vpp_v'] < 0.8, ext
 
+# 4b. Hardware Trigger Modes over Ethernet IPv6 Link-Local
+nb_target('auto', 'awg', '--ch', '0', '--wave', 'sine', '--freq', '2500', '--vpp', '2.4')
+nb_target('auto', 'awg', '--ch', '1', '--wave', 'square', '--freq', '2500', '--vpp', '2.0')
+tr_r = nb_target('auto', 'scope', '--rate', '200000', '--samples', '256', '--loopback',
+                 '--trig-mode', 'normal', '--trig-edge', 'rising', '--trig-src', 'ch1',
+                 '--trig-level', '0.0', '--pre-trig', '25', '--samples-out')
+assert tr_r['triggered'] is True and tr_r['trigger_index'] == 64 and tr_r['ch1_volts'][66] > tr_r['ch1_volts'][62], tr_r
+tr_f = nb_target('auto', 'scope', '--rate', '200000', '--samples', '256', '--loopback',
+                 '--trig-mode', 'normal', '--trig-edge', 'falling', '--trig-src', 'ch1',
+                 '--trig-level', '0.0', '--pre-trig', '25', '--samples-out')
+assert tr_f['triggered'] is True and tr_f['trigger_index'] == 64 and tr_f['ch1_volts'][66] < tr_f['ch1_volts'][62], tr_f
+tr_nm = nb_target('auto', 'scope', '--rate', '200000', '--samples', '256', '--loopback',
+                  '--trig-mode', 'normal', '--trig-edge', 'rising', '--trig-level', '1.55')
+assert tr_nm['triggered'] is False and tr_nm['num_samples'] == 0, tr_nm
+tr_am = nb_target('auto', 'scope', '--rate', '200000', '--samples', '256', '--loopback',
+                  '--trig-mode', 'auto', '--trig-edge', 'rising', '--trig-level', '1.55')
+assert tr_am['triggered'] is False and tr_am['num_samples'] == 256, tr_am
+print('  Trigger Modes over IPv6: Rising/Falling/Normal-Wait/Auto-Fallback PASSED!')
+
 print('=== [5/6] Sustained 10-Frame Ethernet Scope Burst Throughput Check ===')
 t_start = time.monotonic()
 for _ in range(10):

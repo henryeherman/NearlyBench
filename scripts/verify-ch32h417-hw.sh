@@ -39,11 +39,17 @@ run_in_docker "python3 - << 'PY'
 import json, subprocess
 
 def nb(*args):
-    out = subprocess.check_output(
-        ['/workspace/host/rust/target/debug/nb', '--rpc', 'serial://${SERIAL_DEV}@${SERIAL_BAUD}', *args],
-        text=True,
-    )
-    return json.loads(out)
+    last_err = None
+    for _ in range(2):
+        try:
+            out = subprocess.check_output(
+                ['/workspace/host/rust/target/debug/nb', '--rpc', 'serial://${SERIAL_DEV}@${SERIAL_BAUD}', *args],
+                text=True,
+            )
+            return json.loads(out)
+        except subprocess.CalledProcessError as e:
+            last_err = e
+    raise last_err
 
 info = nb('info')
 print('  DeviceInfo:', info['firmware_version'], info['board_name'], info['mcu_name'])
@@ -144,6 +150,39 @@ print(f'  DC Flatness 100kSPS: CH1={dc[\"ch1_stats\"][\"vmean_v\"]:.3f}V ({dc[\"
       f'CH2={dc[\"ch2_stats\"][\"vmean_v\"]:.3f}V ({dc[\"ch2_stats\"][\"vpp_v\"]:.4f}Vpp)')
 assert dc['ch1_stats']['vpp_v'] < 0.05, dc['ch1_stats']
 assert dc['ch2_stats']['vpp_v'] < 0.05, dc['ch2_stats']
+
+# 5e. Hardware Trigger Modes (Rising, Falling, CH2 Source, Auto Fallback, Normal Wait, Single)
+nb('awg', '--ch', '0', '--wave', 'sine', '--freq', '2500', '--vpp', '2.4')
+nb('awg', '--ch', '1', '--wave', 'square', '--freq', '2500', '--vpp', '2.0')
+tr_rise = nb('scope', '--rate', '200000', '--samples', '256', '--loopback',
+             '--trig-mode', 'normal', '--trig-edge', 'rising', '--trig-src', 'ch1',
+             '--trig-level', '0.0', '--pre-trig', '25', '--samples-out')
+assert tr_rise['triggered'] is True and tr_rise['trigger_index'] == 64, tr_rise
+assert tr_rise['ch1_volts'][66] > tr_rise['ch1_volts'][62], 'Rising trigger slope mismatch'
+
+tr_fall = nb('scope', '--rate', '200000', '--samples', '256', '--loopback',
+             '--trig-mode', 'normal', '--trig-edge', 'falling', '--trig-src', 'ch1',
+             '--trig-level', '0.0', '--pre-trig', '25', '--samples-out')
+assert tr_fall['triggered'] is True and tr_fall['trigger_index'] == 64, tr_fall
+assert tr_fall['ch1_volts'][66] < tr_fall['ch1_volts'][62], 'Falling trigger slope mismatch'
+
+tr_ch2 = nb('scope', '--rate', '200000', '--samples', '256', '--loopback',
+            '--trig-mode', 'normal', '--trig-edge', 'rising', '--trig-src', 'ch2',
+            '--trig-level', '0.0', '--pre-trig', '25', '--samples-out')
+assert tr_ch2['triggered'] is True and tr_ch2['ch2_volts'][66] > tr_ch2['ch2_volts'][62], tr_ch2
+
+tr_auto_miss = nb('scope', '--rate', '200000', '--samples', '256', '--loopback',
+                  '--trig-mode', 'auto', '--trig-edge', 'rising', '--trig-level', '1.55')
+assert tr_auto_miss['triggered'] is False and tr_auto_miss['num_samples'] == 256, tr_auto_miss
+
+tr_norm_miss = nb('scope', '--rate', '200000', '--samples', '256', '--loopback',
+                  '--trig-mode', 'normal', '--trig-edge', 'rising', '--trig-level', '1.55')
+assert tr_norm_miss['triggered'] is False and tr_norm_miss['num_samples'] == 0, tr_norm_miss
+
+tr_single = nb('scope', '--rate', '200000', '--samples', '256', '--loopback',
+               '--trig-mode', 'single', '--trig-edge', 'rising', '--trig-level', '0.0')
+assert tr_single['triggered'] is True and tr_single['num_samples'] == 256, tr_single
+print('  Hardware Trigger Modes: Rising/Falling/CH2/Auto-Fallback/Normal-Wait/Single PASSED!')
 
 # Restore default 1 kHz Sine / 2 kHz Triangle boot tones & 100 kSPS internal loopback
 nb('awg', '--ch', '0', '--wave', 'sine', '--freq', '1000', '--vpp', '2.0')

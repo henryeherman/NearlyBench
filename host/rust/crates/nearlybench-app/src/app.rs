@@ -7,7 +7,7 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use eframe::egui::{self, Color32, RichText};
-use egui_plot::{Legend, Line, Plot, PlotPoints, VLine};
+use egui_plot::{HLine, Legend, Line, LineStyle, Plot, PlotPoints, VLine};
 use nearlybench_core::analysis::BodePoint;
 use nearlybench_core::{sim_v1, v1};
 
@@ -88,6 +88,13 @@ pub struct NearlyBenchApp {
     scope_rate_hz: u32,
     scope_samples: u32,
     scope_loopback: bool,
+    trig_mode: v1::TriggerMode,
+    trig_edge: v1::TriggerEdge,
+    trig_source: u32,
+    trig_level_v: f32,
+    trig_pre_pct: f32,
+    trig_holdoff_ms: f32,
+    last_triggered: bool,
     ch1_enabled: bool,
     ch2_enabled: bool,
     ch1_ac: bool,
@@ -192,6 +199,13 @@ impl NearlyBenchApp {
             scope_rate_hz: 100_000,
             scope_samples: 256,
             scope_loopback: false,
+            trig_mode: v1::TriggerMode::TriggerAuto,
+            trig_edge: v1::TriggerEdge::TriggerRising,
+            trig_source: 0,
+            trig_level_v: 0.0,
+            trig_pre_pct: 25.0,
+            trig_holdoff_ms: 0.0,
+            last_triggered: false,
             ch1_enabled: true,
             ch2_enabled: true,
             ch1_ac: false,
@@ -308,13 +322,30 @@ impl NearlyBenchApp {
                         self.ch2_enabled = ch2.enabled;
                         self.ch2_ac = ch2.coupling == v1::Coupling::Ac as i32;
                     }
+                    if let Some(t) = cfg.trigger {
+                        self.trig_source = t.source_channel.min(1);
+                        if let Ok(m) = v1::TriggerMode::try_from(t.mode) {
+                            self.trig_mode = m;
+                        }
+                        if let Ok(e) = v1::TriggerEdge::try_from(t.edge) {
+                            self.trig_edge = e;
+                        }
+                        self.trig_level_v = t.level_v;
+                        if t.pre_trigger_percent > 0.0 {
+                            self.trig_pre_pct = t.pre_trigger_percent;
+                        }
+                        self.trig_holdoff_ms = (t.holdoff_s * 1000.0).max(0.0);
+                    }
                 }
                 AppEvent::ScopeData(snap) => {
                     if snap.frame.sample_rate_hz > 0 {
                         self.scope_rate_hz = snap.frame.sample_rate_hz;
                     }
                     self.scope_loopback = snap.frame.internal_loopback;
-                    self.last_scope = Some(snap);
+                    self.last_triggered = snap.frame.triggered;
+                    if snap.summary.num_samples > 0 {
+                        self.last_scope = Some(snap);
+                    }
                 }
                 AppEvent::AwgState(st) => {
                     if let Some(c1) = st.ch1 {
@@ -501,7 +532,15 @@ impl NearlyBenchApp {
                     vertical_scale_v_per_div: 1.0,
                     ..Default::default()
                 }),
-                trigger: None,
+                trigger: Some(v1::TriggerSettings {
+                    source_channel: self.trig_source,
+                    edge: self.trig_edge as i32,
+                    mode: self.trig_mode as i32,
+                    level_v: self.trig_level_v,
+                    holdoff_s: self.trig_holdoff_ms.max(0.0) * 1e-3,
+                    pre_trigger_percent: self.trig_pre_pct,
+                    hysteresis_v: 0.0,
+                }),
                 internal_loopback: self.scope_loopback,
             },
             reply: None,
@@ -878,6 +917,131 @@ impl NearlyBenchApp {
             }
         });
 
+        ui.horizontal_wrapped(|ui| {
+            let (trig_badge, trig_color) = if self.last_triggered {
+                ("● TRIG'D", Color32::LIGHT_GREEN)
+            } else if self.trig_mode == v1::TriggerMode::TriggerAuto {
+                ("◐ AUTO", Color32::from_rgb(255, 193, 7))
+            } else if !self.running && self.trig_mode == v1::TriggerMode::TriggerSingle {
+                ("■ STOP", Color32::LIGHT_BLUE)
+            } else {
+                ("○ WAIT", Color32::GRAY)
+            };
+            ui.label(RichText::new(trig_badge).strong().color(trig_color));
+            ui.separator();
+
+            ui.label("Trigger:");
+            let mode_label = match self.trig_mode {
+                v1::TriggerMode::TriggerAuto => "Auto",
+                v1::TriggerMode::TriggerNormal => "Normal",
+                v1::TriggerMode::TriggerSingle => "Single",
+            };
+            egui::ComboBox::from_id_salt("trig_mode")
+                .width(72.0)
+                .selected_text(mode_label)
+                .show_ui(ui, |ui| {
+                    for (m, lbl) in [
+                        (v1::TriggerMode::TriggerAuto, "Auto"),
+                        (v1::TriggerMode::TriggerNormal, "Normal"),
+                        (v1::TriggerMode::TriggerSingle, "Single"),
+                    ] {
+                        if ui.selectable_value(&mut self.trig_mode, m, lbl).clicked() {
+                            self.send_scope_config();
+                            if m == v1::TriggerMode::TriggerSingle {
+                                self.running = true;
+                                let _ = self.cmd_tx.send(AppCommand::SetRunning(true));
+                            }
+                        }
+                    }
+                });
+
+            let src_label = if self.trig_source == 1 { "CH2" } else { "CH1" };
+            egui::ComboBox::from_id_salt("trig_src")
+                .width(56.0)
+                .selected_text(src_label)
+                .show_ui(ui, |ui| {
+                    if ui.selectable_value(&mut self.trig_source, 0, "CH1").clicked() {
+                        self.send_scope_config();
+                    }
+                    if ui.selectable_value(&mut self.trig_source, 1, "CH2").clicked() {
+                        self.send_scope_config();
+                    }
+                });
+
+            let edge_label = match self.trig_edge {
+                v1::TriggerEdge::TriggerRising => "↗ Rising",
+                v1::TriggerEdge::TriggerFalling => "↘ Falling",
+                v1::TriggerEdge::TriggerEither => "↕ Either",
+            };
+            egui::ComboBox::from_id_salt("trig_edge")
+                .width(78.0)
+                .selected_text(edge_label)
+                .show_ui(ui, |ui| {
+                    for (e, lbl) in [
+                        (v1::TriggerEdge::TriggerRising, "↗ Rising"),
+                        (v1::TriggerEdge::TriggerFalling, "↘ Falling"),
+                        (v1::TriggerEdge::TriggerEither, "↕ Either"),
+                    ] {
+                        if ui.selectable_value(&mut self.trig_edge, e, lbl).clicked() {
+                            self.send_scope_config();
+                        }
+                    }
+                });
+
+            ui.label("Level:");
+            if ui
+                .add(
+                    egui::DragValue::new(&mut self.trig_level_v)
+                        .speed(0.05)
+                        .range(-10.0..=10.0)
+                        .suffix(" V"),
+                )
+                .changed()
+            {
+                self.send_scope_config();
+            }
+            if ui.small_button("0V").clicked() {
+                self.trig_level_v = 0.0;
+                self.send_scope_config();
+            }
+
+            ui.label("Pre:");
+            if ui
+                .add(
+                    egui::DragValue::new(&mut self.trig_pre_pct)
+                        .speed(1.0)
+                        .range(5.0..=85.0)
+                        .suffix("%"),
+                )
+                .changed()
+            {
+                self.send_scope_config();
+            }
+
+            ui.label("Holdoff:");
+            if ui
+                .add(
+                    egui::DragValue::new(&mut self.trig_holdoff_ms)
+                        .speed(0.1)
+                        .range(0.0..=100.0)
+                        .suffix(" ms"),
+                )
+                .changed()
+            {
+                self.send_scope_config();
+            }
+
+            if self.trig_mode == v1::TriggerMode::TriggerSingle
+                && ui
+                    .button(RichText::new("Arm Single").strong())
+                    .clicked()
+            {
+                self.running = true;
+                let _ = self.cmd_tx.send(AppCommand::SetRunning(true));
+                self.send_scope_config();
+            }
+        });
+
         if let Some(snap) = &self.last_scope {
             ui.horizontal_wrapped(|ui| {
                 if let Some(s) = &snap.frame.ch1_stats {
@@ -925,6 +1089,25 @@ impl NearlyBenchApp {
                                 .name("CH2")
                                 .color(COLOR_CH2)
                                 .width(2.0_f32),
+                        );
+                    }
+                    let trig_col = if self.trig_source == 1 {
+                        COLOR_CH2
+                    } else {
+                        COLOR_CH1
+                    };
+                    plot_ui.hline(
+                        HLine::new(self.trig_level_v as f64)
+                            .name(format!("Trig {:.2} V", self.trig_level_v))
+                            .color(trig_col.gamma_multiply(0.7))
+                            .style(LineStyle::dashed_dense()),
+                    );
+                    if snap.frame.triggered {
+                        plot_ui.vline(
+                            VLine::new(0.0)
+                                .name("T=0")
+                                .color(Color32::from_rgb(180, 255, 180).gamma_multiply(0.65))
+                                .style(LineStyle::dotted_dense()),
                         );
                     }
                 }

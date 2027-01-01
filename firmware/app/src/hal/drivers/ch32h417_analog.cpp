@@ -17,7 +17,7 @@ namespace {
 
 constexpr float kPi = 3.14159265358979323846f;
 constexpr size_t kDacLutSize = 256;
-constexpr size_t kMaxScopeSamples = 512;
+constexpr size_t kMaxScopeSamples = 1536;  // Oversized raw window for trigger pre/post alignment
 
 // DMA-accessible shared HB/AXI SRAM region (0x20150000..0x20157FFF).
 // V5F .bss/.data live in CPU-local DTCM (0x200C0400), whereas DMA1/DMA2/HSADC
