@@ -16,10 +16,11 @@
 | 5 | **`PB8`/`PB9` SWD Preservation (`USBSS`-Only)** | WCH's UHSIF demo calls `GPIO_Remap_SWJ_Disable` only because it enables `USBHS` (muxed on `PB8`/`PB9`). `UHSIF` 16-bit data (`PA13–PA15`, `PC6–PC9`, `PD10–PD15`, `PF0–PF2`) does **not** touch `PB8`/`PB9`! | Run **`USBSS`-only** on `USB1` and never disable SWD — `PB8`/`PB9` stay 100% live for `wlink`. |
 | 6 | **I2C (`INA219`/`INA226`) & SPI (`MCP4251` + `J_EXT_ADC`)** | WCH's `I2C2` example uses `PC0`/`PC1` (collides with `HSADC0`!) and `SPI2` uses `PB13`/`PC1`/`PC2` (collides with `UHSIF` ctrl!). | Route `SPI` on **`SPI3` (`PC10` SCK, `PC11` MISO, `PC12` MOSI)** + `PE7`/`PE11` CS lines, and route `I2C` (`3× INA219/226`) on non-colliding `I2C1`/`I2C3`/`I2C4` pins (verify exact AF in `CH32H417DS0.PDF` Chapter 4 before schematic lock). |
 | 7 | **HSE Crystal = `25 MHz ±50 ppm`** | `ch32h417.h` defines `HSE_VALUE = 25000000` (matching `X2` on `nanoCH32H417`), required for the integrated 100M Ethernet PHY and 480 MHz V5F / USBSS PLL. | Use **`25.000 MHz ±50 ppm`** on `XI`/`XO` (replaces legacy 24 MHz MCX N947 crystal). |
+| 8 | **DNP MicroSD (`J_SD`): `SPI3` vs. `SDMMC`/`SDIO`** | Audited in WCH EVT (`SDMMC_SD`, `SDIO_SD`): 4-bit `SDMMC` (`PC8–PC12`, `PD2`) collides with `UHSIF` (`PC8`/`PC9`), `SPI3`, and `DIO2` (`PD2`); 4-bit `SDIO` (`PB10–PB11`, `PE8–PE11`) collides with `UHSIF` `PINREMAP0` & `CS_EXT_ADC#` (`PE11`). | **Route DNP `J_SD` in SPI mode on existing `SPI3` (`PC10–PC12`) + `PE15` (`CS_SD#`) + `PC13` (`SD_CD#`)** — 0 conflicts, ~2–3 MB/s (~0.1 s firmware read), native Zephyr `sdhc-spi-slot` + FatFs support. |
 
 ---
 
-## 2. Conflict-Free `CH32H417QEU6` (QFN-128) Allocation Table (87 Signals, 0 Conflicts)
+## 2. Conflict-Free `CH32H417QEU6` (QFN-128) Allocation Table (89 Signals, 0 Conflicts)
 
 | Subsystem | Peripheral / Function | Pin Count | Assigned `CH32H417QEU6` Pins | Notes |
 | --- | --- | --- | --- | --- |
@@ -33,11 +34,11 @@
 | **Protected `DIO 0–7`** | `SN74LVC4T245` + Pull-Ups | 11 | `PD0–PD7` (`DIO 0–7`), `PE4` (`OE#`), `PE5` (`SWDIO_DIR`), `PE6` (`PU_4K7_EN#`) | Zero overlap with 16-bit `UHSIF`; supports Logic Analyzer, Bus Pirate, CMSIS-DAP SWD, & zero-wire GPIO BIST |
 | **`J_EXT_ADC` (`UHSIF` 16-bit DNP)** | 125 MHz `UHSIF` (`DATA[0..15]`) | 16 | `PD10–PD15`, `PF0–PF2`, `PC6–PC9`, `PA13–PA15` | Exact 16-bit slice from WCH `libUHSIF.a`; `PC6` needs `SWPMI_SWP_TBYP` |
 | **`J_EXT_ADC` Clock & Strobe** | `UHSIF_CLK` (`CLKREMAP3`) + `PINREMAP0` | 10 | `PD9` (`UHSIF_CLK` / `ADC_CLK_OUT`), `PB10–PB14` + `PE10/12/13/14` (`UHSIF` handshake; primary strobe routed to `J_EXT_ADC`) | `22–33 Ω` series damping on `PD9` near `U1`; `PB10`/`PB11–14` provide `WRNF/RDNE/CS#/WR#/RD#/OE#` |
-| **SPI Control (`MCP4251` + `J_EXT_ADC`)** | `SPI3` | 5 | `PC10` (`SCK`), `PC11` (`MISO`), `PC12` (`MOSI`), `PE7` (`CS_MCP4251#`), `PE11` (`CS_EXT_ADC#`) | Shared config SPI bus for PSU digipot & optional Rev2 external ADC config |
+| **SPI Control (`MCP4251` + `J_EXT_ADC` + `J_SD` DNP)** | `SPI3` | 7 | `PC10` (`SCK`), `PC11` (`MISO`), `PC12` (`MOSI`), `PE7` (`CS_MCP4251#`), `PE11` (`CS_EXT_ADC#`), **`PE15`** (`CS_SD#`), **`PC13`** (`SD_CD#`) | Shared config SPI bus for PSU digipot, Rev2 external ADC config, and **DNP SPI-mode microSD slot (`J_SD`)** for Master Auto-Flasher & offline logging (`22 Ω` series on `PC10` near `U1`) |
 | **I2C Telemetry (`3× INA219/226` + `TMP102`)** | `I2C1` / `I2C3` / `I2C4` | 2 | Free non-analog pair (e.g. `PB7`/`PB15` or spare `PE`/`PF` — lock exact AF from `CH32H417DS0.PDF`) | `INA219/226` (`0x40`, `0x41`, `0x44`) + **`TMP102`/`LM75A` (`0x48`)** near `OPA2544`; avoid `PC0`/`PC1` (`SI-01`) |
 | **AFE & 8:1 Cal Mux Control** | `74HC4051` (AFE) + `74HC4051`/`TMUX1108` (Cal) + Power Good | 10 | `PA0`, `PA1`, `PA2`, `PB0`, `PB1`, `PB5`, `PD8`, `PF3`, `PF4`, `PF5` | AC/DC coupling, 1×/10× gain, 8:1 BIST/Cal mux (`S0..S2`), `V_PWR` enable/fault, `VREF_OUT` select |
 
-**Remaining Spare GPIOs (17 free pins for future expansion or alternate I2C/SPI routing):** `PA11`, `PA12`, `PC1–PC3`, `PC13–PC15`, `PE8–PE9`, `PE15`, `PF10–PF15`.
+**Remaining Spare GPIOs (15 free pins for future expansion or alternate I2C/SPI routing):** `PA11`, `PA12`, `PC1–PC3`, `PC14–PC15`, `PE8–PE9`, `PF10–PF15`.
 
 ---
 

@@ -9,7 +9,7 @@
 1. **Zero-Dongle Qty 25 Bring-Up & Classroom Unbricking:** Once Board #1 is flashed, Board #1 flashes and tests Boards #2–#25 (and any student can recover a bricked board from a classmate's NearlyBench).
 2. **Short-Circuit-Safe First Power-Up:** Master NB powers the freshly assembled Target NB via its own programmable **`V_PWR` (`5.0 V @ 250 mA` electronic fuse via `INA226`)** before flashing, catching PCB solder shorts before smoking a single component.
 3. **Single-Cable Flash + Automated EOL BIST:** Immediately after flashing, Master NB switches the exact same `DIO 4`/`DIO 5` lines from UART ISP to `115200` `pw_rpc`, runs Target NB's 17-check BIST + CRC-32 Self-Cal, reads its unique silicon UID, and logs a manufacturing pass/fail report.
-4. **PC-Free Standalone Cloning Mode:** Storing the golden signed `nanoch32h417_dual.bin` image inside Master NB's **8 MB `W25Q64` QSPI Flash** allows standalone *"plug ribbon cable → press button → green LED = flashed & verified"* operation with no laptop attached.
+4. **PC-Free Standalone Cloning & MicroSD Auto-Flasher Mode:** Storing the golden signed `nanoch32h417_dual.bin` image inside Master NB's **8 MB `W25Q64` QSPI Flash** — or on a swappable FAT32 microSD card via the **unpopulated (DNP, \$0.00 BOM) `J_SD` microSD slot** populated only on the Master unit (~\$0.35) — allows zero-laptop *"press pogo adapter → auto-flash + auto-increment serial + 17-check EOL BIST + log to CSV → green LED"* production runs.
 
 ---
 
@@ -77,7 +77,38 @@ Because `J_PROG` uses a standard **`2.54 mm` (`0.1"`) `2×4` DNP footprint with 
 
 ---
 
-## 5. Serial Number & Board FRU Storage Architecture (`\$0.00` Extra BOM)
+## 5. Standalone MicroSD Auto-Flasher Mode (`J_SD`, DNP `\$0.00` BOM)
+
+Every Rev1 PCB includes an **unpopulated (DNP, `\$0.00` BOM on student boards)** push-push microSD card slot footprint (**`J_SD`**, `TF-01A` / LCSC `C91145`, `~\$0.35` hand-soldered onto the 1 Master Auto-Flasher unit or any "Pro" offline data-logger unit).
+
+### Why SPI-Mode on `SPI3` (Conflict-Free Pin Audit)
+- **4-bit `SDMMC` (`PC8–PC12`, `PD2`) & 4-bit `SDIO` (`PB10–PB11`, `PE8–PE11`)** directly collide with our audited 16-bit `UHSIF` bus (`J_EXT_ADC`) and `DIO2`.
+- **SPI-mode microSD on existing `SPI3`** uses shared `PC10` (`SCK`, `22 Ω` series near `U1`), `PC11` (`MISO`), `PC12` (`MOSI`) plus just two spare GPIOs: **`PE15` (`CS_SD#`)** and **`PC13` (`SD_CD#` card-detect)** — **0 conflicts** and **15 spare GPIOs** still free!
+- At 24–30 MHz SPI (`~2–3 MB/s`), `SPI3` reads the entire `277 KB` firmware image in **`~0.1 s`**, uses Zephyr's native `zephyr,sdhc-spi-slot` + `ELM FatFs` driver, and requires zero stub loading when DNP (all `10 kΩ` pull-ups and local decoupling caps are also DNP on student units).
+
+### Storage Priority & FAT32 Card Layout
+At boot (or when Auto-Flasher Mode is entered), Master NB checks **`J_SD` microSD first** and automatically falls back to its built-in **8 MB `W25Q64` QSPI** slot if no SD card is installed:
+
+```text
+SD:/
+├── autoflash.toml            # prefix="NB-R1-", next_serial=2, end_serial=25, hw_rev="1.0", fw_sha256="...", run_eol_bist=true
+├── firmware.bin              # golden nanoch32h417_dual.bin verified against fw_sha256 before flashing
+└── eol_logs/
+    ├── summary.csv           # auto-appended: serial, w25q64_uid, fw_sha256, bist_mask, cal_crc, pass_fail
+    └── NB-R1-0002.json       # full per-board 17-check EOL BIST & self-calibration JSON report
+```
+
+### Zero-Laptop Auto-Flasher Loop (~8–10 s per Board)
+1. **Boot Ready:** Power Master NB from any USB-C power bank or wall brick (hold user button at boot or auto-detect `SD:/autoflash.toml`). Master verifies `firmware.bin` SHA-256 and pulses a slow READY heartbeat LED.
+2. **Touch & Screen:** Press the passive pogo adapter onto blank Board #N (`J_PROG`) and press Go (or auto-trigger on `3V3_SENSE` / target detect). Master ramps `V_PWR = 5.0 V @ 250 mA` via `INA226` (instant short-circuit abort + rapid red blink if a solder bridge exists).
+3. **Flash → FRU → EOL BIST → Log:** Master flashes `firmware.bin` over `BOOT0+USART1` ISP (or RV-SWD), boots Target, writes & locks `W25Q64` **Security Register #1 OTP FRU** with `next_serial` (`NB-R1-0002`), atomically increments `next_serial` in `autoflash.toml`, runs the **17-check EOL BIST & Golden Cal** (`Security Register #2`), and flushes `/eol_logs/NB-R1-0002.json` + `/eol_logs/summary.csv` directly to the microSD card.
+4. **Green = Next Board:** Solid green LED → lift pogo adapter and repeat for Boards #3–#25. Pull the microSD card at the end of the run to archive the entire batch CSV/JSON audit trail!
+
+> **Bonus "Pro" Feature:** Any unit populated with `J_SD` also unlocks **multi-GB offline oscilloscope, logic-analyzer, and overnight DMM/power-supply data logging** directly to FAT32 CSV/binary captures without a PC.
+
+---
+
+## 6. Serial Number & Board FRU Storage Architecture (`\$0.00` Extra BOM)
 
 Every NearlyBench Rev1 board uses the **three hardware OTP-lockable 256-byte Security Registers (`0x1000`, `0x2000`, `0x3000`)** built into the **`W25Q64JVSSIQ`** 8 MB QSPI Flash already on the BOM — completely immune to MCU full-chip erase, SWD reflashing, or formatting the main QSPI USB Mass Storage drive:
 
@@ -92,10 +123,10 @@ Every NearlyBench Rev1 board uses the **three hardware OTP-lockable 256-byte Sec
 
 ---
 
-## 6. Phased Implementation Plan
+## 7. Phased Implementation Plan
 
 | Phase | Target Window | Scope & Verification |
 | --- | --- | --- |
-| **Phase A — Hardware Lock (Done Now)** | **Rev1 Schematic (Jan 2027)** | Lock the unpopulated (**DNP, \$0 BOM**) 8-pin (`2×4`) `J_PROG` pogo/press-fit footprint (`SWCLK/PB8`, `SWDIO/PB9`, `NRST`, `BOOT0` + `10 kΩ` PD, `PA10/RX`, `PA9/TX`, `3V3_SENSE`, `GND`) into [`PINOUT_CH32H417.md`](PINOUT_CH32H417.md), [`SCHEMATIC_CHECKLIST_CH32H417.md`](SCHEMATIC_CHECKLIST_CH32H417.md), and [`bom_qty25.csv`](../hardware/bom/bom_qty25.csv). |
+| **Phase A — Hardware Lock (Done Now)** | **Rev1 Schematic (Jan 2027)** | Lock the unpopulated (**DNP, \$0 BOM**) 8-pin (`2×4`) staggered `J_PROG` pogo/press-fit footprint (`SWCLK/PB8`, `SWDIO/PB9`, `NRST`, `BOOT0` + `10 kΩ` PD, `PA10/RX`, `PA9/TX`, `3V3_SENSE`, `GND`) AND unpopulated (**DNP, \$0 BOM**) SPI-mode microSD slot **`J_SD`** (`SPI3` `PC10–PC12` + `PE15` `CS_SD#` + `PC13` `SD_CD#`) into [`PINOUT_CH32H417.md`](PINOUT_CH32H417.md), [`SCHEMATIC_CHECKLIST_CH32H417.md`](SCHEMATIC_CHECKLIST_CH32H417.md), and [`bom_qty25.csv`](../hardware/bom/bom_qty25.csv). |
 | **Phase B — `BOOT0` + `USART1` ISP Cloner Engine** | **Early Rev1 Bring-Up** | Add `TARGET_WCH_UART_ISP` + `CloneTarget()` RPC to `DapService` (`lab_instrument.proto`): drives `DIO 2/3` (`NRST`/`BOOT0`), implements open WCH UART ISP erase/program/verify over `DIO 4/5`, switches `DIO 4/5` to `pw_rpc` client to invoke `RunSelfCalibration()` + `RunSelfTest()` on the target. Verify end-to-end between two `nanoCH32H417` boards (or QEMU target mock in `ztest` + HIL!). |
-| **Phase C — Standalone QSPI Cloner + WCH RV-SWD (`DIO 0/1`)** | **Pre-Qty-25 PCBA Run** | Add WCH 2-wire RV-SWD bitbang/SPI engine on `DIO 0/1` (`SWDIO_DIR` on `PE5`), standalone QSPI golden image flashing + `/eol_logs/` JSONL writer, and one-click **"Clone & EOL Test Another NB"** panel in `nb-app`! |
+| **Phase C — Standalone SD/QSPI Auto-Flasher + WCH RV-SWD (`DIO 0/1`)** | **Pre-Qty-25 PCBA Run** | Add WCH 2-wire RV-SWD bitbang/SPI engine on `DIO 0/1` (`SWDIO_DIR` on `PE5`), Zephyr `sdhc-spi-slot` + FatFs `autoflash.toml` reader (with `W25Q64` fallback) + `/eol_logs/summary.csv` writer, and one-click **"Clone & EOL Test Another NB"** panel in `nb-app`! |
