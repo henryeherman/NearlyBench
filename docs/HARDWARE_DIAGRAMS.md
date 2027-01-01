@@ -130,3 +130,25 @@ flowchart LR
 
     P1 --> P2 --> P3 --> P4 --> P5
 ```
+
+---
+
+## 4. Rev1 PCB Routing & Signal Integrity (SI) Watchlist (Measured on Physical Silicon)
+
+### SI-01: `CH32H417` `20 MSPS` `HSADC0` (`PC0`) ↔ Integrated 100M Ethernet PHY / MDIO Coupling
+
+- **Observed Symptom on `nanoCH32H417` (`CH32H417QEU6` QFN-128):**
+  - During `20 MSPS` `HSADC0` (`PC0`) captures over active 100M Ethernet (`J11`), an otherwise quiet `0.003–0.013 Vpp` baseline intermittently jumped to **`0.18–0.32 Vpp` (`~99` 10-bit LSBs)** for a `~25 µs` periodic ~3–6 MHz burst.
+  - Timing correlated with the integrated Ethernet MAC/PHY activity (`eth_poll_phy_link()` MDIO register reads every 500 ms + 100BASE-TX bursts in `firmware/app/src/hal/drivers/ch32h417_eth.c`).
+- **Root Causes Identified from `nanoCH32H417 v1.0` Schematic:**
+  1. **Zero Analog Rail Filtering on Dev Board:** `VDD33` (Ethernet 100M PHY), `VDDIO`, `VDD_3.3A` (`VDDA` for HSADC/ADC/DAC), and `VREFP` are all tied directly to one noisy `3V3` rail through `0 Ω` jumpers (`R4–R7`) with no ferrite bead, LC π-filter, or dedicated analog LDO/reference.
+  2. **QFN-128 Bottom-Edge Pin Proximity:** `MDIRN/MDIRP/MDITN/MDITP` (Ethernet 100M PHY differential pairs, pins 12–15) share the exact same QFN-128 package edge as `PF8–PF10` (`HSADC4–6`, pins 16–18), the 25 MHz crystal (`XI/XO`), `PC0–PC3` (`HSADC0–3`), and `VSSA`/`VREFP`.
+  3. **High-Z Floating Input on Dev Board:** On `nanoCH32H417`, `PC0` (`HSADC0`) is an unterminated, floating (`>10 MΩ`) test pad (`P2`) sitting directly beside `PC1` (blue LED `D1`) and the Ethernet PHY routing.
+- **Required Pre-PCB-Freeze Experiment (5-minute bench check before KiCad routing freeze):**
+  - Drive `PC0` (`P2`) from a **low-impedance source** (e.g., jumper `PA4` DAC1 DC `1.65 V` → `100 Ω` → `PC0`, or a `1 kΩ / 1 kΩ` stiff midscale divider with `100 pF` to `GND`) and run 50× consecutive `20 MSPS` HSADC bursts during active Ethernet traffic (`ping -f` / repeated `nb --rpc auto scope --rate 20000000`).
+  - **Pass Criteria:** If the `~0.30 Vpp` burst disappears (`< 2 LSB` / `< 7 mVpp`), the coupling is purely high-Z external pickup + shared `0 Ω` `VDDA` and is completely solved by the Rev1 AFE driver & rail filtering below. If residual `> 10 mVpp` spurs remain even at low source impedance, quantify whether `HSADC` vs. `12-bit ADC1/2` (`PA4–PA7`, opposite side of package!) or pausing MDIO polls during single-shot `20 MSPS` bursts is required.
+- **Mandatory Rev1 KiCad Schematic & 4-Layer PCB Layout Mitigations:**
+  1. **Dedicated Low-Noise `3.3VA` & `VREF+`:** Power `VDD_3.3A` (`VDDA`) from a dedicated ultra-low-noise LDO (`LP5907-3.3` or `TPS7A2033`, ≥60 dB PSRR) + `BLM18PG121SN1` ferrite bead + `10 µF + 100 nF + 1 nF` local decoupling right at `VDD_3.3A`/`VSSA`; feed `VREFP` via an RC filter or dedicated `3.0 V`/`3.3 V` precision reference (`REF3033` / `TL431`).
+  2. **Low-Impedance AFE Drive + Anti-Aliasing RC:** Always drive `PC0` (`HSADC0`) and `PA6/PA7` (`ADC1/2`) from low-output-impedance op-amp buffers (`OPA2350` / `OPA810`) through a tight charge-bucket RC (`22–47 Ω` + `47–100 pF` C0G placed <3 mm from the QFN-128 pin) — never leave an active HSADC input floating.
+  3. **Physical Separation & GND Guarding on Bottom QFN-128 Edge:** Route `MDIT±`/`MDIR±` (pins 12–15) immediately outward/left toward the `HR911105A` MagJack as 100 Ω differential pairs over continuous L2 `GND`, and route `PC0–PC3` (`HSADC`) outward/right with **stitched `GND` guard traces** on L1 separating `PC0` from `PF8–PF10`, `XI/XO`, and `PC1`. Do not place toggling digital LEDs or `ETH_MDC` on `PC1` if `PC0` is used for `20 MSPS` analog capture (prefer `PC2`/`PC3` or `PA6/PA7` farthest from pins 12–15 if pinmux allows).
+  4. **Firmware Defense-in-Depth:** Keep `hsadc_20msps_ok` BIST yield/retry (`k_msleep(3)`) for dev-board tolerance, and in Rev1 `20 MSPS` burst mode optionally gate `eth_poll_phy_link()` MDIO traffic during the `12.8 µs` HSADC acquisition window.
