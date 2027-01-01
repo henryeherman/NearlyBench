@@ -70,6 +70,27 @@ fn app_mode_tools() -> Value {
             }
         }),
         json!({
+            "name": "nb_app_configure_math",
+            "description": "Enable/configure oscilloscope Math mode (add, subtract, subtract_rev, multiply, divide, abs_ch1, abs_diff, derivative_ch1, integral_ch1, low_pass_ch1) with scale, offset, unit, and Math FFT overlay in nb-app.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "enabled": { "type": "boolean" },
+                    "op": { "type": "string", "enum": ["add","subtract","subtract_rev","multiply","divide","abs_ch1","abs_diff","derivative_ch1","integral_ch1","low_pass_ch1"] },
+                    "scale": { "type": "number", "default": 1.0 },
+                    "offset": { "type": "number", "default": 0.0 },
+                    "show_in_fft": { "type": "boolean", "default": true },
+                    "custom_unit": { "type": "string" },
+                    "reset_stats": { "type": "boolean", "default": false }
+                }
+            }
+        }),
+        json!({
+            "name": "nb_app_reset_scope_stats",
+            "description": "Reset multi-frame rolling oscilloscope statistics (Min/Max/Mean/StdDev) for CH1, CH2, and Math.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
             "name": "nb_app_list_self_test_steps",
             "description": "Return all Self-Test (BIST) and Self-Calibration steps with live measured hardware values, signal paths, and engineering explanations so the AI tutor can guide the student step-by-step.",
             "inputSchema": { "type": "object", "properties": {} }
@@ -99,6 +120,8 @@ async fn dispatch_via_app(app: &AppRpcClient, name: &str, args: &Value) -> Resul
         "nb_app_set_tab" => app.call("app.set_tab", args.clone()).await,
         "nb_app_set_teaching_banner" => app.call("app.set_teaching_banner", args.clone()).await,
         "nb_app_run_bode_sweep" => app.call("app.run_bode_sweep", args.clone()).await,
+        "nb_app_configure_math" => app.call("app.configure_math", args.clone()).await,
+        "nb_app_reset_scope_stats" => app.call("app.reset_scope_stats", json!({})).await,
         "nb_app_list_self_test_steps" => app.call("app.list_self_test_steps", json!({})).await,
         "nb_app_inspect_self_test_step" => {
             app.call("app.inspect_self_test_step", args.clone()).await
@@ -258,7 +281,7 @@ mod tests {
 
         let app_tools = app_mode_tools();
         let app_arr = app_tools.as_array().expect("app_mode_tools must be an array");
-        assert_eq!(app_arr.len(), arr.len() + 6);
+        assert_eq!(app_arr.len(), arr.len() + 8);
         let mut app_names = HashSet::new();
         for t in app_arr {
             let name = t["name"].as_str().unwrap();
@@ -266,6 +289,8 @@ mod tests {
         }
         assert!(app_names.contains("nb_app_get_state"));
         assert!(app_names.contains("nb_app_set_teaching_banner"));
+        assert!(app_names.contains("nb_app_configure_math"));
+        assert!(app_names.contains("nb_app_reset_scope_stats"));
         assert!(app_names.contains("nb_app_list_self_test_steps"));
         assert!(app_names.contains("nb_app_inspect_self_test_step"));
     }

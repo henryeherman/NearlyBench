@@ -3,7 +3,10 @@
 
 use anyhow::{anyhow, Result};
 use clap::{Parser, Subcommand};
-use nearlybench_core::analysis::{decode_samples_volts, top_spectral_peaks};
+use nearlybench_core::analysis::{
+    compute_math_waveform, compute_waveform_stats, decode_samples_volts, top_spectral_peaks,
+    MathConfig, MathOperation,
+};
 use nearlybench_core::sump::{bus_pirate_tcp_cmd, sump_probe_and_capture};
 use nearlybench_core::{sim_v1, v1, AppRpcClient, NearlyBenchClient};
 use serde_json::{json, Value};
@@ -82,6 +85,19 @@ enum AppCmd {
     },
     /// List all Self-Test & Self-Calibration steps with live measurements and explanations
     Steps,
+    /// Configure Oscilloscope Math mode live in nb-app
+    Math {
+        /// Math op: add | subtract | subtract_rev | multiply | divide | abs_ch1 | abs_diff | derivative_ch1 | integral_ch1 | low_pass_ch1 | off
+        op: String,
+        #[arg(long, default_value_t = 1.0, allow_hyphen_values = true)]
+        scale: f64,
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        offset: f64,
+        #[arg(long)]
+        unit: Option<String>,
+        #[arg(long)]
+        reset_stats: bool,
+    },
     /// Invoke any nb-app JSON-RPC 2.0 method directly (e.g. `nb app rpc app.set_awg --params '{...}'`)
     Rpc {
         method: String,
@@ -133,9 +149,24 @@ enum Cmd {
         /// Trigger holdoff quiet period in milliseconds
         #[arg(long, default_value_t = 0.0)]
         holdoff_ms: f32,
-        /// Include decoded CH1/CH2 voltage sample arrays in JSON output
+        /// Include decoded CH1/CH2 (and Math) voltage sample arrays in JSON output
         #[arg(long)]
         samples_out: bool,
+        /// Optional Math channel operation: add | sub | sub_rev | mul | div | abs_ch1 | abs_diff | deriv_ch1 | integ_ch1 | lpf_ch1
+        #[arg(long)]
+        math: Option<String>,
+        /// Post-operation Math gain multiplier (default 1.0, e.g. 1/R_shunt)
+        #[arg(long, default_value_t = 1.0, allow_hyphen_values = true)]
+        math_scale: f64,
+        /// Post-operation Math DC offset (default 0.0)
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        math_offset: f64,
+        /// Optional custom engineering unit for Math stats (e.g. W, mA)
+        #[arg(long)]
+        math_unit: Option<String>,
+        /// Include rich CH1/CH2 waveform statistics (Min, Max, AC-RMS, Median, Crest Factor, Duty, Rise/Fall)
+        #[arg(long)]
+        stats: bool,
     },
     /// Configure AWG channel
     Awg {
@@ -313,6 +344,34 @@ async fn main() -> Result<()> {
                     .await?
                 }
                 AppCmd::Steps => app.call("app.list_self_test_steps", json!({})).await?,
+                AppCmd::Math {
+                    op,
+                    scale,
+                    offset,
+                    unit,
+                    reset_stats,
+                } => {
+                    if op.eq_ignore_ascii_case("off") || op.eq_ignore_ascii_case("disable") {
+                        app.call(
+                            "app.configure_math",
+                            json!({ "enabled": false, "reset_stats": reset_stats }),
+                        )
+                        .await?
+                    } else {
+                        app.call(
+                            "app.configure_math",
+                            json!({
+                                "enabled": true,
+                                "op": op,
+                                "scale": scale,
+                                "offset": offset,
+                                "custom_unit": unit,
+                                "reset_stats": reset_stats,
+                            }),
+                        )
+                        .await?
+                    }
+                }
                 AppCmd::Rpc { method, params } => {
                     let parsed: Value = serde_json::from_str(&params)?;
                     app.call(&method, parsed).await?
@@ -360,7 +419,29 @@ async fn main() -> Result<()> {
             pre_trig,
             holdoff_ms,
             samples_out,
+            math,
+            math_scale,
+            math_offset,
+            math_unit,
+            stats,
         } => {
+            let math_cfg = if let Some(ref op_str) = math {
+                let op = MathOperation::from_str_name(op_str).ok_or_else(|| {
+                    anyhow!(
+                        "unknown --math '{op_str}' (use add|sub|sub_rev|mul|div|abs_ch1|abs_diff|deriv_ch1|integ_ch1|lpf_ch1)"
+                    )
+                })?;
+                Some(MathConfig {
+                    enabled: true,
+                    op,
+                    scale: math_scale,
+                    offset: math_offset,
+                    show_in_fft: true,
+                    custom_unit: math_unit,
+                })
+            } else {
+                None
+            };
             let t_mode = match trig_mode.to_ascii_lowercase().as_str() {
                 "auto" => v1::TriggerMode::TriggerAuto,
                 "normal" => v1::TriggerMode::TriggerNormal,
@@ -431,6 +512,32 @@ async fn main() -> Result<()> {
                 "ch1_stats": frame.ch1_stats,
                 "ch2_stats": frame.ch2_stats,
             });
+            if stats {
+                out["ch1_ext_stats"] =
+                    serde_json::to_value(compute_waveform_stats(&ch1_v, frame.sample_rate_hz, "V"))?;
+                out["ch2_ext_stats"] =
+                    serde_json::to_value(compute_waveform_stats(&ch2_v, frame.sample_rate_hz, "V"))?;
+            }
+            if let Some(mcfg) = &math_cfg {
+                let math_v = compute_math_waveform(&ch1_v, &ch2_v, frame.sample_rate_hz, mcfg);
+                out["math_op"] = json!(mcfg.op.as_str());
+                out["math_label"] = json!(mcfg.op.display_label());
+                out["math_stats"] = serde_json::to_value(compute_waveform_stats(
+                    &math_v,
+                    frame.sample_rate_hz,
+                    mcfg.effective_unit(),
+                ))?;
+                if fft {
+                    out["math_fft_peaks"] = serde_json::to_value(top_spectral_peaks(
+                        &math_v,
+                        frame.sample_rate_hz,
+                        5,
+                    ))?;
+                }
+                if samples_out {
+                    out["math_volts"] = json!(math_v);
+                }
+            }
             if fft {
                 out["ch1_fft_peaks"] =
                     serde_json::to_value(top_spectral_peaks(&ch1_v, frame.sample_rate_hz, 5))?;

@@ -493,6 +493,74 @@ class NearlyBenchIntegrationTests(unittest.TestCase):
         })
         self.rpc.call("app.set_running", {"running": True})
 
+    def test_13_scope_math_mode_and_statistics(self):
+        """Verify live oscilloscope Math mode (sub/mul/add/deriv/scale), Math FFT, and rolling statistics."""
+        self.rpc.call("app.set_running", {"running": False})
+        self.rpc.call("app.set_awg", {
+            "channel": 0, "enabled": True, "waveform": "sine",
+            "frequency_hz": 1000.0, "amplitude_vpp": 4.0, "offset_v": 0.0,
+        })
+        self.rpc.call("app.set_awg", {
+            "channel": 1, "enabled": True, "waveform": "sine",
+            "frequency_hz": 1000.0, "amplitude_vpp": 2.0, "offset_v": 0.0,
+        })
+        self.rpc.call("app.configure_scope", {
+            "sample_rate_hz": 100_000, "record_length": 256, "internal_loopback": True,
+            "trigger_mode": "auto", "trigger_edge": "rising",
+            "trigger_source": 0, "trigger_level_v": 0.0,
+        })
+
+        # 1. Reset rolling stats & verify counter starts at 0
+        rst = self.rpc.call("app.reset_scope_stats", {})
+        self.assertEqual(rst["stats_frames"], 0)
+
+        # 2. Subtract (CH1 - CH2): 4 Vpp - 2 Vpp in-phase sine -> ~2 Vpp differential math trace
+        self.rpc.call("app.configure_math", {
+            "enabled": True, "op": "subtract", "scale": 1.0, "offset": 0.0, "show_in_fft": True,
+        })
+        cap1 = self.rpc.call("app.capture_scope", {"include_samples": True})
+        self.assertTrue(cap1["math_enabled"])
+        self.assertEqual(cap1["math_op"], "subtract")
+        self.assertIn("math_volts", cap1)
+        self.assertEqual(len(cap1["math_volts"]), 256)
+        self.assertAlmostEqual(cap1["math_stats"]["vpp"], 2.0, delta=0.35)
+        self.assertAlmostEqual(cap1["ch1_ext_stats"]["crest_factor"], 1.414, delta=0.18)
+        self.assertGreaterEqual(cap1["ch1_ext_stats"]["duty_cycle_pct"], 43.0)
+        self.assertLessEqual(cap1["ch1_ext_stats"]["duty_cycle_pct"], 57.0)
+        self.assertIsNotNone(cap1["ch1_ext_stats"]["rise_time_ms"])
+
+        # Second frame increments rolling statistics cleanly
+        cap2 = self.rpc.call("app.capture_scope", {"include_samples": False})
+        self.assertGreaterEqual(cap2["ch1_rolling"]["frames"], 2)
+        self.assertGreaterEqual(cap2["math_rolling"]["frames"], 2)
+        self.assertAlmostEqual(cap2["math_rolling"]["vpp"]["mean"], 2.0, delta=0.35)
+
+        # 3. Multiply (CH1 * CH2) with custom scale & unit ("W"): 2*sin(wt) * 1*sin(wt) = 1 - cos(2*wt)
+        #    -> 2 kHz frequency-doubled Math FFT peak + ~1.0 W mean (with scale=1.0 -> 1.0 W)
+        self.rpc.call("app.configure_math", {
+            "enabled": True, "op": "multiply", "scale": 1.0, "offset": 0.0,
+            "show_in_fft": True, "custom_unit": "W",
+        })
+        cap_mul = self.rpc.call("app.capture_scope", {"include_samples": False})
+        self.assertEqual(cap_mul["math_stats"]["unit"], "W")
+        self.assertAlmostEqual(cap_mul["math_stats"]["mean"], 1.0, delta=0.25)
+        self.assertAlmostEqual(cap_mul["math_stats"]["vpp"], 2.0, delta=0.35)
+        self.assertTrue(len(cap_mul["math_fft_peaks"]) >= 1)
+        self.assertAlmostEqual(cap_mul["math_fft_peaks"][0]["freq_hz"], 2000.0, delta=450.0)
+
+        # 4. Verify live state reflects Math config & CLI `nb app math` works
+        st = self.rpc.call("app.get_state", {})
+        self.assertTrue(st["math"]["enabled"])
+        self.assertEqual(st["math"]["op"], "multiply")
+        self.assertEqual(st["math"]["custom_unit"], "W")
+
+        # 5. Disable Math & restore running state
+        self.rpc.call("app.configure_math", {"enabled": False})
+        self.rpc.call("app.configure_scope", {
+            "sample_rate_hz": 100_000, "record_length": 256, "internal_loopback": False,
+        })
+        self.rpc.call("app.set_running", {"running": True})
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -9,8 +9,9 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Result};
 use nearlybench_core::analysis::{
-    compute_spectrum_dbv, decode_samples_volts, estimate_bode_point, logspace_hz,
-    top_spectral_peaks, BodePoint,
+    compute_math_waveform, compute_spectrum_dbv, compute_waveform_stats, decode_samples_volts,
+    estimate_bode_point, logspace_hz, top_spectral_peaks, BodePoint, MathConfig,
+    RollingStatsTracker,
 };
 use nearlybench_core::{sim_v1, v1, NearlyBenchClient};
 use serde_json::{json, Value};
@@ -41,6 +42,14 @@ pub enum AppCommand {
     },
     ConfigureScope {
         cfg: v1::ScopeConfig,
+        reply: RpcReply,
+    },
+    ConfigureMath {
+        cfg: MathConfig,
+        reset_stats: bool,
+        reply: RpcReply,
+    },
+    ResetScopeStats {
         reply: RpcReply,
     },
     SetAwg {
@@ -133,8 +142,10 @@ pub struct ScopeSnapshot {
     pub summary: ScopeSummary,
     pub ch1_time_ms: Vec<[f64; 2]>,
     pub ch2_time_ms: Vec<[f64; 2]>,
+    pub math_time_ms: Vec<[f64; 2]>,
     pub ch1_fft_dbv: Vec<[f64; 2]>,
     pub ch2_fft_dbv: Vec<[f64; 2]>,
+    pub math_fft_dbv: Vec<[f64; 2]>,
 }
 
 #[derive(Debug, Clone)]
@@ -151,6 +162,7 @@ pub enum AppEvent {
         show_fft: Option<bool>,
     },
     SyncScopeConfig(v1::ScopeConfig),
+    SyncMathConfig(MathConfig),
     ScopeData(ScopeSnapshot),
     AwgState(v1::AwgState),
     SyncPsuSetpoints(v1::RailSetpoints),
@@ -187,7 +199,34 @@ pub enum AppEvent {
     Status(String),
 }
 
-fn build_scope_snapshot(frame: v1::ScopeFrame) -> ScopeSnapshot {
+struct ScopeStatsTrackers {
+    ch1: RollingStatsTracker,
+    ch2: RollingStatsTracker,
+    math: RollingStatsTracker,
+}
+
+impl ScopeStatsTrackers {
+    fn new() -> Self {
+        Self {
+            ch1: RollingStatsTracker::default(),
+            ch2: RollingStatsTracker::default(),
+            math: RollingStatsTracker::default(),
+        }
+    }
+
+    fn reset_all(&mut self) {
+        self.ch1.reset();
+        self.ch2.reset();
+        self.math.reset();
+    }
+}
+
+fn build_scope_snapshot(
+    frame: v1::ScopeFrame,
+    math_cfg: &MathConfig,
+    trackers: &mut ScopeStatsTrackers,
+    record_rolling: bool,
+) -> ScopeSnapshot {
     let ch1_v = decode_samples_volts(
         &frame.ch1_samples,
         frame.ch1_volts_per_lsb,
@@ -217,6 +256,40 @@ fn build_scope_snapshot(frame: v1::ScopeFrame) -> ScopeSnapshot {
     let ch1_fft_dbv = compute_spectrum_dbv(&ch1_v, frame.sample_rate_hz);
     let ch2_fft_dbv = compute_spectrum_dbv(&ch2_v, frame.sample_rate_hz);
 
+    let ch1_ext_stats = (!ch1_v.is_empty())
+        .then(|| compute_waveform_stats(&ch1_v, frame.sample_rate_hz, "V"));
+    let ch2_ext_stats = (!ch2_v.is_empty())
+        .then(|| compute_waveform_stats(&ch2_v, frame.sample_rate_hz, "V"));
+
+    let (math_time_ms, math_fft_dbv, math_stats, math_fft_peaks) = if math_cfg.enabled {
+        let math_v = compute_math_waveform(&ch1_v, &ch2_v, frame.sample_rate_hz, math_cfg);
+        let m_time: Vec<[f64; 2]> = math_v
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| [(i as f64 - trig_offset) * dt_ms, v])
+            .collect();
+        let m_fft = compute_spectrum_dbv(&math_v, frame.sample_rate_hz);
+        let m_peaks = top_spectral_peaks(&math_v, frame.sample_rate_hz, 3);
+        let m_stats = (!math_v.is_empty()).then(|| {
+            compute_waveform_stats(&math_v, frame.sample_rate_hz, math_cfg.effective_unit())
+        });
+        (m_time, m_fft, m_stats, m_peaks)
+    } else {
+        (Vec::new(), Vec::new(), None, Vec::new())
+    };
+
+    if record_rolling {
+        if let Some(st) = &ch1_ext_stats {
+            trackers.ch1.push(st);
+        }
+        if let Some(st) = &ch2_ext_stats {
+            trackers.ch2.push(st);
+        }
+        if let Some(st) = &math_stats {
+            trackers.math.push(st);
+        }
+    }
+
     let summary = ScopeSummary {
         frame_id: frame.frame_id,
         timestamp_ms: frame.timestamp_ms,
@@ -227,8 +300,21 @@ fn build_scope_snapshot(frame: v1::ScopeFrame) -> ScopeSnapshot {
         internal_loopback: frame.internal_loopback,
         ch1_stats: frame.ch1_stats,
         ch2_stats: frame.ch2_stats,
+        ch1_ext_stats,
+        ch2_ext_stats,
+        math_enabled: math_cfg.enabled,
+        math_op: math_cfg.op.as_str().to_string(),
+        math_stats,
+        ch1_rolling: trackers.ch1.summary(),
+        ch2_rolling: trackers.ch2.summary(),
+        math_rolling: if math_cfg.enabled {
+            trackers.math.summary()
+        } else {
+            None
+        },
         ch1_fft_peaks: top_spectral_peaks(&ch1_v, frame.sample_rate_hz, 3),
         ch2_fft_peaks: top_spectral_peaks(&ch2_v, frame.sample_rate_hz, 3),
+        math_fft_peaks,
     };
 
     ScopeSnapshot {
@@ -236,8 +322,10 @@ fn build_scope_snapshot(frame: v1::ScopeFrame) -> ScopeSnapshot {
         summary,
         ch1_time_ms,
         ch2_time_ms,
+        math_time_ms,
         ch1_fft_dbv,
         ch2_fft_dbv,
+        math_fft_dbv,
     }
 }
 
@@ -405,6 +493,9 @@ pub async fn run_worker_async(
     let mut running = true;
     let mut record_len = 256u32;
     let mut trig_mode = v1::TriggerMode::TriggerAuto;
+    let mut math_cfg = MathConfig::default();
+    let mut stats_trackers = ScopeStatsTrackers::new();
+    let mut last_raw_frame: Option<v1::ScopeFrame> = None;
     let mut poll_tick = 0u32;
 
     try_connect(&initial_addr, &mut client, &shared, &emit).await;
@@ -466,7 +557,9 @@ pub async fn run_worker_async(
                         .await
                     {
                         Ok(f) => {
-                            let snap = build_scope_snapshot(f);
+                            last_raw_frame = Some(f.clone());
+                            let snap =
+                                build_scope_snapshot(f, &math_cfg, &mut stats_trackers, true);
                             let mut summary_val =
                                 serde_json::to_value(&snap.summary).unwrap_or_else(|_| json!({}));
                             if include_samples {
@@ -477,6 +570,11 @@ pub async fn run_worker_async(
                                         snap.ch2_time_ms.iter().map(|p| p[1]).collect();
                                     obj.insert("ch1_volts".to_string(), json!(ch1_v));
                                     obj.insert("ch2_volts".to_string(), json!(ch2_v));
+                                    if !snap.math_time_ms.is_empty() {
+                                        let math_v: Vec<f64> =
+                                            snap.math_time_ms.iter().map(|p| p[1]).collect();
+                                        obj.insert("math_volts".to_string(), json!(math_v));
+                                    }
                                 }
                             }
                             shared.update(|s| {
@@ -485,6 +583,7 @@ pub async fn run_worker_async(
                                 }
                                 s.scope_loopback = snap.summary.internal_loopback;
                                 s.last_triggered = snap.summary.triggered;
+                                s.stats_frames = stats_trackers.ch1.frames();
                                 if snap.summary.num_samples > 0 {
                                     s.last_scope = Some(snap.summary.clone());
                                 }
@@ -562,6 +661,73 @@ pub async fn run_worker_async(
                             reply_err(reply, e);
                         }
                     }
+                }
+                AppCommand::ConfigureMath {
+                    cfg,
+                    reset_stats,
+                    reply,
+                } => {
+                    let op_changed = cfg.op != math_cfg.op
+                        || (cfg.scale - math_cfg.scale).abs() > 1e-12
+                        || (cfg.offset - math_cfg.offset).abs() > 1e-12;
+                    math_cfg = cfg.clone();
+                    if reset_stats {
+                        stats_trackers.reset_all();
+                    } else if op_changed {
+                        stats_trackers.math.reset();
+                    }
+                    let is_remote = reply.is_some();
+                    let recomputed = last_raw_frame.clone().map(|f| {
+                        build_scope_snapshot(f, &math_cfg, &mut stats_trackers, false)
+                    });
+                    shared.update(|s| {
+                        s.math = math_cfg.clone();
+                        s.stats_frames = stats_trackers.ch1.frames();
+                        if let Some(snap) = &recomputed {
+                            s.last_scope = Some(snap.summary.clone());
+                        }
+                    });
+                    if let Some(snap) = recomputed {
+                        emit(AppEvent::ScopeData(snap));
+                    }
+                    if is_remote {
+                        let note = format!(
+                            "[RPC] Math {} ({})",
+                            if math_cfg.enabled { "ON" } else { "OFF" },
+                            math_cfg.op.display_label()
+                        );
+                        shared.push_remote_activity(note.clone());
+                        emit(AppEvent::RemoteActivity(note));
+                        emit(AppEvent::SyncMathConfig(math_cfg.clone()));
+                    }
+                    reply_ok(
+                        reply,
+                        json!({
+                            "math": math_cfg,
+                            "stats_frames": stats_trackers.ch1.frames(),
+                        }),
+                    );
+                }
+                AppCommand::ResetScopeStats { reply } => {
+                    stats_trackers.reset_all();
+                    let recomputed = last_raw_frame.clone().map(|f| {
+                        build_scope_snapshot(f, &math_cfg, &mut stats_trackers, false)
+                    });
+                    shared.update(|s| {
+                        s.stats_frames = 0;
+                        if let Some(snap) = &recomputed {
+                            s.last_scope = Some(snap.summary.clone());
+                        }
+                    });
+                    if let Some(snap) = recomputed {
+                        emit(AppEvent::ScopeData(snap));
+                    }
+                    if reply.is_some() {
+                        let note = "[RPC] Reset oscilloscope rolling statistics".to_string();
+                        shared.push_remote_activity(note.clone());
+                        emit(AppEvent::RemoteActivity(note));
+                    }
+                    reply_ok(reply, json!({ "stats_frames": 0 }));
                 }
                 AppCommand::SetAwg { cfg, reply } => {
                     let is_remote = reply.is_some();
@@ -1127,7 +1293,9 @@ pub async fn run_worker_async(
                     .await
                 {
                     Ok(frame) => {
-                        let snap = build_scope_snapshot(frame);
+                        last_raw_frame = Some(frame.clone());
+                        let snap =
+                            build_scope_snapshot(frame, &math_cfg, &mut stats_trackers, true);
                         let captured_single =
                             trig_mode == v1::TriggerMode::TriggerSingle && snap.summary.triggered;
                         shared.update(|s| {
@@ -1136,6 +1304,7 @@ pub async fn run_worker_async(
                             }
                             s.scope_loopback = snap.summary.internal_loopback;
                             s.last_triggered = snap.summary.triggered;
+                            s.stats_frames = stats_trackers.ch1.frames();
                             if snap.summary.num_samples > 0 {
                                 s.last_scope = Some(snap.summary.clone());
                             }

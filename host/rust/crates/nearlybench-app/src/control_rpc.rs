@@ -20,6 +20,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use nearlybench_core::analysis::{MathConfig, MathOperation};
 use nearlybench_core::{sim_v1, v1};
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
@@ -204,6 +205,24 @@ pub fn method_catalog() -> Value {
             "name": "app.fw_msc",
             "description": "Toggle standalone USB Mass Storage (MSC) staging drive on the 8 MB W25Q64 QSPI flash.",
             "params": { "enable": "bool", "mount_readonly": "optional bool" }
+        },
+        {
+            "name": "app.configure_math",
+            "description": "Enable/disable oscilloscope Math mode (add, subtract, subtract_rev, multiply, divide, abs_ch1, abs_diff, derivative_ch1, integral_ch1, low_pass_ch1), scale/offset/unit, and Math FFT overlay.",
+            "params": {
+                "enabled": "optional bool (defaults to true when op is provided)",
+                "op": "optional string (add | subtract | subtract_rev | multiply | divide | abs_ch1 | abs_diff | derivative_ch1 | integral_ch1 | low_pass_ch1)",
+                "scale": "optional f64 (default 1.0, e.g. 1/R_shunt for power/current)",
+                "offset": "optional f64 (default 0.0)",
+                "show_in_fft": "optional bool (default true)",
+                "custom_unit": "optional string (e.g. 'W' or 'mA')",
+                "reset_stats": "optional bool (default false)"
+            }
+        },
+        {
+            "name": "app.reset_scope_stats",
+            "description": "Reset multi-frame rolling oscilloscope statistics (Min/Max/Mean/StdDev) for CH1, CH2, and Math.",
+            "params": {}
         },
         {
             "name": "app.set_teaching_banner",
@@ -420,6 +439,55 @@ async fn dispatch_jsonrpc(ctx: &ControlCtx, method: &str, params: &Value) -> Res
                 5,
             )
             .await
+        }
+
+        "app.configure_math" => {
+            let snap = ctx.shared.snapshot();
+            let mut cfg: MathConfig = snap.math;
+            if let Some(op_str) = params.get("op").and_then(|v| v.as_str()) {
+                cfg.op = MathOperation::from_str_name(op_str)
+                    .ok_or_else(|| anyhow!("unknown math op '{op_str}'"))?;
+                if params.get("enabled").is_none() {
+                    cfg.enabled = true;
+                }
+            }
+            if let Some(en) = params.get("enabled").and_then(|v| v.as_bool()) {
+                cfg.enabled = en;
+            }
+            if let Some(sc) = params.get("scale").and_then(|v| v.as_f64()) {
+                cfg.scale = sc;
+            }
+            if let Some(off) = params.get("offset").and_then(|v| v.as_f64()) {
+                cfg.offset = off;
+            }
+            if let Some(fft) = params.get("show_in_fft").and_then(|v| v.as_bool()) {
+                cfg.show_in_fft = fft;
+            }
+            if let Some(u) = params.get("custom_unit") {
+                cfg.custom_unit = u
+                    .as_str()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+            }
+            let reset_stats = params
+                .get("reset_stats")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            send_and_wait(
+                &ctx.cmd_tx,
+                |tx| AppCommand::ConfigureMath {
+                    cfg,
+                    reset_stats,
+                    reply: Some(tx),
+                },
+                5,
+            )
+            .await
+        }
+
+        "app.reset_scope_stats" => {
+            send_and_wait(&ctx.cmd_tx, |tx| AppCommand::ResetScopeStats { reply: Some(tx) }, 5)
+                .await
         }
 
         "app.set_awg" => {

@@ -187,6 +187,23 @@ tr_single = nb('scope', '--rate', '200000', '--samples', '256', '--loopback',
 assert tr_single['triggered'] is True and tr_single['num_samples'] == 256, tr_single
 print('  Hardware Trigger Modes: Rising/Falling/CH2/Auto-Fallback/Normal-Wait/Single PASSED!')
 
+# 5f. Oscilloscope Math Mode & Extended Waveform Statistics on Real Silicon
+nb('awg', '--ch', '0', '--wave', 'sine', '--freq', '2500', '--vpp', '2.0')
+nb('awg', '--ch', '1', '--wave', 'sine', '--freq', '2500', '--vpp', '2.0')
+m_mul = nb('scope', '--rate', '200000', '--samples', '512', '--loopback',
+           '--math', 'mul', '--math-scale', '2.0', '--math-unit', 'W', '--fft', '--stats')
+assert m_mul['math_op'] == 'multiply' and m_mul['math_stats']['unit'] == 'W', m_mul
+assert 1.5 <= m_mul['math_stats']['vpp'] <= 2.6, m_mul['math_stats']
+assert abs(m_mul['math_fft_peaks'][0]['freq_hz'] - 5000.0) <= 500.0, m_mul['math_fft_peaks']
+assert 1.25 <= m_mul['ch1_ext_stats']['crest_factor'] <= 1.60, m_mul['ch1_ext_stats']
+assert 43.0 <= m_mul['ch1_ext_stats']['duty_cycle_pct'] <= 57.0, m_mul['ch1_ext_stats']
+nb('awg', '--ch', '1', '--wave', 'dc', '--vpp', '0.0', '--offset', '0.5')
+m_sub = nb('scope', '--rate', '200000', '--samples', '256', '--loopback', '--math', 'sub')
+assert -0.65 <= m_sub['math_stats']['mean'] <= -0.35 and 1.75 <= m_sub['math_stats']['vpp'] <= 2.25, m_sub['math_stats']
+print(f'  Math Mode & Stats: CH1*CH2 2xFFT={m_mul[\"math_fft_peaks\"][0][\"freq_hz\"]:.0f}Hz '
+      f'Vpp={m_mul[\"math_stats\"][\"vpp\"]:.2f}W CF={m_mul[\"ch1_ext_stats\"][\"crest_factor\"]:.2f}, '
+      f'CH1-DC mean={m_sub[\"math_stats\"][\"mean\"]:+.2f}V PASSED!')
+
 # Restore default 1 kHz Sine / 2 kHz Triangle boot tones & 100 kSPS internal loopback
 nb('awg', '--ch', '0', '--wave', 'sine', '--freq', '1000', '--vpp', '2.0')
 nb('awg', '--ch', '1', '--wave', 'triangle', '--freq', '2000', '--vpp', '1.0')

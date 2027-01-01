@@ -111,6 +111,17 @@ tr_am = nb_target('auto', 'scope', '--rate', '200000', '--samples', '256', '--lo
 assert tr_am['triggered'] is False and tr_am['num_samples'] == 256, tr_am
 print('  Trigger Modes over IPv6: Rising/Falling/Normal-Wait/Auto-Fallback PASSED!')
 
+# 4c. Oscilloscope Math Mode & Extended Waveform Statistics over IPv6
+nb_target('auto', 'awg', '--ch', '0', '--wave', 'sine', '--freq', '2500', '--vpp', '2.0')
+nb_target('auto', 'awg', '--ch', '1', '--wave', 'sine', '--freq', '2500', '--vpp', '2.0')
+m_mul = nb_target('auto', 'scope', '--rate', '200000', '--samples', '512', '--loopback',
+                  '--math', 'mul', '--math-scale', '2.0', '--math-unit', 'W', '--fft', '--stats')
+assert m_mul['math_op'] == 'multiply' and m_mul['math_stats']['unit'] == 'W', m_mul
+assert abs(m_mul['math_fft_peaks'][0]['freq_hz'] - 5000.0) <= 500.0, m_mul['math_fft_peaks']
+assert 1.25 <= m_mul['ch1_ext_stats']['crest_factor'] <= 1.60, m_mul['ch1_ext_stats']
+print(f'  Math Mode & Stats over IPv6: CH1*CH2 2xFFT={m_mul[\"math_fft_peaks\"][0][\"freq_hz\"]:.0f}Hz '
+      f'Vpp={m_mul[\"math_stats\"][\"vpp\"]:.2f}W CF={m_mul[\"ch1_ext_stats\"][\"crest_factor\"]:.2f} PASSED!')
+
 print('=== [5/6] Sustained 10-Frame Ethernet Scope Burst Throughput Check ===')
 t_start = time.monotonic()
 for _ in range(10):

@@ -6,7 +6,9 @@
 
 use std::sync::{Arc, RwLock};
 
-use nearlybench_core::analysis::{BodePoint, SpectralPeak};
+use nearlybench_core::analysis::{
+    BodePoint, ChannelRollingStats, MathConfig, SpectralPeak, WaveformStats,
+};
 use nearlybench_core::{sim_v1, v1};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
@@ -74,8 +76,17 @@ pub struct ScopeSummary {
     pub internal_loopback: bool,
     pub ch1_stats: Option<v1::ChannelStats>,
     pub ch2_stats: Option<v1::ChannelStats>,
+    pub ch1_ext_stats: Option<WaveformStats>,
+    pub ch2_ext_stats: Option<WaveformStats>,
+    pub math_enabled: bool,
+    pub math_op: String,
+    pub math_stats: Option<WaveformStats>,
+    pub ch1_rolling: Option<ChannelRollingStats>,
+    pub ch2_rolling: Option<ChannelRollingStats>,
+    pub math_rolling: Option<ChannelRollingStats>,
     pub ch1_fft_peaks: Vec<SpectralPeak>,
     pub ch2_fft_peaks: Vec<SpectralPeak>,
+    pub math_fft_peaks: Vec<SpectralPeak>,
 }
 
 /// Complete live snapshot of the desktop application state, readable via `app.get_state`
@@ -102,6 +113,9 @@ pub struct LiveAppSnapshot {
     pub ch2_enabled: bool,
     pub ch1_ac: bool,
     pub ch2_ac: bool,
+    pub math: MathConfig,
+    pub show_stats_table: bool,
+    pub stats_frames: u64,
     pub last_scope: Option<ScopeSummary>,
     pub bode_running: bool,
     pub bode_progress: (usize, usize),
@@ -148,6 +162,9 @@ impl LiveAppSnapshot {
             ch2_enabled: true,
             ch1_ac: false,
             ch2_ac: false,
+            math: MathConfig::default(),
+            show_stats_table: true,
+            stats_frames: 0,
             last_scope: None,
             bode_running: false,
             bode_progress: (0, 0),

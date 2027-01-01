@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 use eframe::egui::{self, Color32, RichText};
 use egui_plot::{HLine, Legend, Line, LineStyle, Plot, PlotPoints, VLine};
-use nearlybench_core::analysis::BodePoint;
+use nearlybench_core::analysis::{BodePoint, MathConfig, MathOperation};
 use nearlybench_core::{sim_v1, v1};
 
 use crate::self_test_guide::{
@@ -21,6 +21,7 @@ use crate::worker::{
 
 const COLOR_CH1: Color32 = Color32::from_rgb(255, 213, 79);   // Bench Scope Yellow
 const COLOR_CH2: Color32 = Color32::from_rgb(77, 208, 225);   // Bench Scope Cyan
+const COLOR_MATH: Color32 = Color32::from_rgb(224, 64, 251);  // Bench Scope Math Magenta
 const COLOR_VPLUS: Color32 = Color32::from_rgb(239, 83, 80);  // Red Banana Jack
 const COLOR_VMINUS: Color32 = Color32::from_rgb(66, 165, 245); // Blue Banana Jack
 const COLOR_VPWR: Color32 = Color32::from_rgb(255, 167, 38);  // Orange Banana Jack
@@ -100,6 +101,8 @@ pub struct NearlyBenchApp {
     ch1_ac: bool,
     ch2_ac: bool,
     show_fft: bool,
+    math_cfg: MathConfig,
+    show_stats_table: bool,
     last_scope: Option<ScopeSnapshot>,
 
     // Bode Plotter
@@ -211,6 +214,8 @@ impl NearlyBenchApp {
             ch1_ac: false,
             ch2_ac: false,
             show_fft: true,
+            math_cfg: MathConfig::default(),
+            show_stats_table: false,
             last_scope: None,
 
             bode_start_hz: 100.0,
@@ -336,6 +341,9 @@ impl NearlyBenchApp {
                         }
                         self.trig_holdoff_ms = (t.holdoff_s * 1000.0).max(0.0);
                     }
+                }
+                AppEvent::SyncMathConfig(cfg) => {
+                    self.math_cfg = cfg;
                 }
                 AppEvent::ScopeData(snap) => {
                     if snap.frame.sample_rate_hz > 0 {
@@ -543,6 +551,14 @@ impl NearlyBenchApp {
                 }),
                 internal_loopback: self.scope_loopback,
             },
+            reply: None,
+        });
+    }
+
+    fn send_math_config(&self, reset_stats: bool) {
+        let _ = self.cmd_tx.send(AppCommand::ConfigureMath {
+            cfg: self.math_cfg.clone(),
+            reset_stats,
             reply: None,
         });
     }
@@ -1042,9 +1058,96 @@ impl NearlyBenchApp {
             }
         });
 
+        // Math channel & Statistics toolbar
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .checkbox(
+                    &mut self.math_cfg.enabled,
+                    RichText::new("MATH").strong().color(COLOR_MATH),
+                )
+                .changed()
+            {
+                self.send_math_config(false);
+            }
+            egui::ComboBox::from_id_salt("math_op")
+                .width(108.0)
+                .selected_text(self.math_cfg.op.display_label())
+                .show_ui(ui, |ui| {
+                    for &op in MathOperation::ALL {
+                        if ui
+                            .selectable_value(&mut self.math_cfg.op, op, op.display_label())
+                            .clicked()
+                        {
+                            self.math_cfg.enabled = true;
+                            self.send_math_config(false);
+                        }
+                    }
+                });
+            ui.label("Scale:");
+            if ui
+                .add(
+                    egui::DragValue::new(&mut self.math_cfg.scale)
+                        .speed(0.05)
+                        .range(-1000.0..=1000.0),
+                )
+                .on_hover_text("Multiply math result (e.g. 1/R_shunt to read W or A)")
+                .changed()
+            {
+                self.send_math_config(false);
+            }
+            ui.label("Off:");
+            if ui
+                .add(
+                    egui::DragValue::new(&mut self.math_cfg.offset)
+                        .speed(0.05)
+                        .range(-1000.0..=1000.0),
+                )
+                .changed()
+            {
+                self.send_math_config(false);
+            }
+            if ui
+                .checkbox(&mut self.math_cfg.show_in_fft, "Math FFT")
+                .changed()
+            {
+                self.send_math_config(false);
+            }
+            ui.separator();
+            if ui
+                .checkbox(&mut self.show_stats_table, "Statistics Table")
+                .changed()
+            {
+                let show_tbl = self.show_stats_table;
+                self.shared.update(|s| s.show_stats_table = show_tbl);
+            }
+            let frames = self
+                .last_scope
+                .as_ref()
+                .and_then(|s| s.summary.ch1_rolling.as_ref())
+                .map(|r| r.frames)
+                .unwrap_or(0);
+            if ui
+                .small_button(format!("Reset Stats ({frames})"))
+                .on_hover_text("Clear multi-frame rolling Min / Avg / Max / σ statistics")
+                .clicked()
+            {
+                let _ = self
+                    .cmd_tx
+                    .send(AppCommand::ResetScopeStats { reply: None });
+            }
+        });
+
         if let Some(snap) = &self.last_scope {
             ui.horizontal_wrapped(|ui| {
-                if let Some(s) = &snap.frame.ch1_stats {
+                if let Some(s) = &snap.summary.ch1_ext_stats {
+                    ui.group(|ui| {
+                        ui.label(RichText::new("CH1").strong().color(COLOR_CH1));
+                        ui.label(format!(
+                            "Vpp: {:.3} V | RMS: {:.3} V | Mean: {:.3} V | Freq: {:.1} Hz | Duty: {:.1}% | CF: {:.2}",
+                            s.vpp, s.rms, s.mean, s.freq_hz, s.duty_cycle_pct, s.crest_factor
+                        ));
+                    });
+                } else if let Some(s) = &snap.frame.ch1_stats {
                     ui.group(|ui| {
                         ui.label(RichText::new("CH1").strong().color(COLOR_CH1));
                         ui.label(format!(
@@ -1053,7 +1156,15 @@ impl NearlyBenchApp {
                         ));
                     });
                 }
-                if let Some(s) = &snap.frame.ch2_stats {
+                if let Some(s) = &snap.summary.ch2_ext_stats {
+                    ui.group(|ui| {
+                        ui.label(RichText::new("CH2").strong().color(COLOR_CH2));
+                        ui.label(format!(
+                            "Vpp: {:.3} V | RMS: {:.3} V | Mean: {:.3} V | Freq: {:.1} Hz | Duty: {:.1}% | CF: {:.2}",
+                            s.vpp, s.rms, s.mean, s.freq_hz, s.duty_cycle_pct, s.crest_factor
+                        ));
+                    });
+                } else if let Some(s) = &snap.frame.ch2_stats {
                     ui.group(|ui| {
                         ui.label(RichText::new("CH2").strong().color(COLOR_CH2));
                         ui.label(format!(
@@ -1062,17 +1173,140 @@ impl NearlyBenchApp {
                         ));
                     });
                 }
+                if self.math_cfg.enabled {
+                    if let Some(m) = &snap.summary.math_stats {
+                        ui.group(|ui| {
+                            ui.label(
+                                RichText::new(format!("MATH ({})", self.math_cfg.op.display_label()))
+                                    .strong()
+                                    .color(COLOR_MATH),
+                            );
+                            ui.label(format!(
+                                "Pk-Pk: {:.3} {} | RMS: {:.3} {} | Mean: {:.3} {} | Freq: {:.1} Hz | CF: {:.2}",
+                                m.vpp, m.unit, m.rms, m.unit, m.mean, m.unit, m.freq_hz, m.crest_factor
+                            ));
+                        });
+                    }
+                }
             });
+
+            if self.show_stats_table {
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(24, 27, 34))
+                    .stroke(egui::Stroke::new(1.0_f32, Color32::from_gray(60)))
+                    .corner_radius(4.0)
+                    .inner_margin(egui::Margin::symmetric(8, 5))
+                    .show(ui, |ui| {
+                        egui::Grid::new("scope_stats_grid")
+                            .striped(true)
+                            .spacing([12.0, 3.0])
+                            .show(ui, |ui| {
+                                for h in [
+                                    "Channel",
+                                    "Min",
+                                    "Max",
+                                    "Pk-Pk (Avg ± σ)",
+                                    "Mean (Min..Max)",
+                                    "RMS / AC-RMS",
+                                    "Freq (Avg ± σ)",
+                                    "Duty / Crest",
+                                    "Rise / Fall",
+                                ] {
+                                    ui.label(RichText::new(h).small().strong().color(Color32::from_gray(190)));
+                                }
+                                ui.end_row();
+
+                                let rows: Vec<(
+                                    String,
+                                    Color32,
+                                    Option<&nearlybench_core::analysis::WaveformStats>,
+                                    Option<&nearlybench_core::analysis::ChannelRollingStats>,
+                                )> = vec![
+                                    (
+                                        "CH1".to_string(),
+                                        COLOR_CH1,
+                                        snap.summary.ch1_ext_stats.as_ref(),
+                                        snap.summary.ch1_rolling.as_ref(),
+                                    ),
+                                    (
+                                        "CH2".to_string(),
+                                        COLOR_CH2,
+                                        snap.summary.ch2_ext_stats.as_ref(),
+                                        snap.summary.ch2_rolling.as_ref(),
+                                    ),
+                                    (
+                                        format!("MATH ({})", self.math_cfg.op.display_label()),
+                                        COLOR_MATH,
+                                        if self.math_cfg.enabled {
+                                            snap.summary.math_stats.as_ref()
+                                        } else {
+                                            None
+                                        },
+                                        if self.math_cfg.enabled {
+                                            snap.summary.math_rolling.as_ref()
+                                        } else {
+                                            None
+                                        },
+                                    ),
+                                ];
+
+                                for (label, color, stats_opt, roll_opt) in rows {
+                                    let Some(st) = stats_opt else { continue };
+                                    ui.label(RichText::new(label).small().strong().color(color));
+                                    ui.monospace(format!("{:.3} {}", st.min, st.unit));
+                                    ui.monospace(format!("{:.3} {}", st.max, st.unit));
+                                    if let Some(r) = roll_opt {
+                                        ui.monospace(format!(
+                                            "{:.3} ({:.3} ± {:.3})",
+                                            st.vpp, r.vpp.mean, r.vpp.std_dev
+                                        ));
+                                        ui.monospace(format!(
+                                            "{:.3} ({:.3}..{:.3})",
+                                            st.mean, r.mean.min, r.mean.max
+                                        ));
+                                    } else {
+                                        ui.monospace(format!("{:.3} {}", st.vpp, st.unit));
+                                        ui.monospace(format!("{:.3} {}", st.mean, st.unit));
+                                    }
+                                    ui.monospace(format!("{:.3} / {:.3}", st.rms, st.ac_rms));
+                                    if let Some(r) = roll_opt.filter(|r| r.freq_hz.frames > 0) {
+                                        ui.monospace(format!(
+                                            "{:.1} ({:.1} ± {:.1}) Hz",
+                                            st.freq_hz, r.freq_hz.mean, r.freq_hz.std_dev
+                                        ));
+                                    } else {
+                                        ui.monospace(format!("{:.1} Hz", st.freq_hz));
+                                    }
+                                    ui.monospace(format!(
+                                        "{:.1}% / {:.2}",
+                                        st.duty_cycle_pct, st.crest_factor
+                                    ));
+                                    let rf = match (st.rise_time_ms, st.fall_time_ms) {
+                                        (Some(r), Some(f)) => format!("{r:.3} / {f:.3} ms"),
+                                        (Some(r), None) => format!("{r:.3} / -- ms"),
+                                        (None, Some(f)) => format!("-- / {f:.3} ms"),
+                                        (None, None) => "--".to_string(),
+                                    };
+                                    ui.monospace(rf);
+                                    ui.end_row();
+                                }
+                            });
+                    });
+            }
         }
 
         let avail_h = ui.available_height();
-        let scope_h = if self.show_fft { avail_h * 0.58 } else { avail_h - 8.0 };
+        let scope_h = if self.show_fft { avail_h * 0.56 } else { avail_h - 8.0 };
 
         Plot::new("scope_time_plot")
-            .height(scope_h.max(180.0))
+            .height(scope_h.max(160.0))
             .legend(Legend::default())
             .x_axis_label("Time (ms)")
-            .y_axis_label("Voltage (V)")
+            .y_axis_label(if self.math_cfg.enabled {
+                format!("Voltage (V) / Math ({})", self.math_cfg.effective_unit())
+            } else {
+                "Voltage (V)".to_string()
+            })
             .show(ui, |plot_ui| {
                 if let Some(snap) = &self.last_scope {
                     if self.ch1_enabled {
@@ -1089,6 +1323,14 @@ impl NearlyBenchApp {
                                 .name("CH2")
                                 .color(COLOR_CH2)
                                 .width(2.0_f32),
+                        );
+                    }
+                    if self.math_cfg.enabled && !snap.math_time_ms.is_empty() {
+                        plot_ui.line(
+                            Line::new(PlotPoints::from(snap.math_time_ms.clone()))
+                                .name(format!("MATH ({})", self.math_cfg.op.display_label()))
+                                .color(COLOR_MATH)
+                                .width(2.2_f32),
                         );
                     }
                     let trig_col = if self.trig_source == 1 {
@@ -1120,7 +1362,7 @@ impl NearlyBenchApp {
                 .as_ref()
                 .and_then(|b| b.plot_marker_hz.map(|hz| (hz, b.plot_marker_label.clone())));
             Plot::new("scope_fft_plot")
-                .height((avail_h * 0.36).max(120.0))
+                .height((avail_h * 0.36).max(115.0))
                 .legend(Legend::default())
                 .x_axis_label("Frequency (Hz)")
                 .y_axis_label("Magnitude (dBV)")
@@ -1138,6 +1380,17 @@ impl NearlyBenchApp {
                                 Line::new(PlotPoints::from(snap.ch2_fft_dbv.clone()))
                                     .name("CH2 FFT")
                                     .color(COLOR_CH2),
+                            );
+                        }
+                        if self.math_cfg.enabled
+                            && self.math_cfg.show_in_fft
+                            && !snap.math_fft_dbv.is_empty()
+                        {
+                            plot_ui.line(
+                                Line::new(PlotPoints::from(snap.math_fft_dbv.clone()))
+                                    .name("MATH FFT")
+                                    .color(COLOR_MATH)
+                                    .width(1.8_f32),
                             );
                         }
                     }
