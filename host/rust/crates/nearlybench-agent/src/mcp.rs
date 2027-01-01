@@ -35,7 +35,7 @@ fn app_mode_tools() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "tab": { "type": "string", "enum": ["scope","bode","awg","power_dmm","bus_pirate_bist","sim_bench"] }
+                    "tab": { "type": "string", "enum": ["scope","bode","awg","power_dmm","self_test","bus_pirate_bist","dap","sim_bench"] }
                 },
                 "required": ["tab"]
             }

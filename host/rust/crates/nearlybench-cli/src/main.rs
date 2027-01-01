@@ -39,7 +39,7 @@ enum AppCmd {
     Methods,
     /// Switch the active tab in the open nb-app window
     Tab {
-        /// scope | bode | awg | power_dmm | bus_pirate_bist | sim_bench
+        /// scope | bode | awg | power_dmm | self_test | bus_pirate_bist | dap | sim_bench
         name: String,
     },
     /// Show (or clear) a live Teaching Banner and optional frequency marker on plots

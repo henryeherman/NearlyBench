@@ -18,6 +18,7 @@ pub enum ActiveTab {
     Bode,
     Awg,
     PowerDmm,
+    SelfTest,
     BusPirateBist,
     Dap,
     SimBench,
@@ -30,7 +31,10 @@ impl ActiveTab {
             "bode" | "network" | "bode_plotter" => Some(Self::Bode),
             "awg" | "gen" | "generator" => Some(Self::Awg),
             "power_dmm" | "power" | "psu" | "dmm" => Some(Self::PowerDmm),
-            "bus_pirate_bist" | "bus_pirate" | "bp" | "bist" | "cal" => Some(Self::BusPirateBist),
+            "self_test" | "selftest" | "bist" | "cal" | "calibration" => Some(Self::SelfTest),
+            "bus_pirate_bist" | "bus_pirate" | "bp" | "fw" | "firmware" => {
+                Some(Self::BusPirateBist)
+            }
             "dap" | "cmsis_dap" | "swd" | "probe" | "programmer" => Some(Self::Dap),
             "sim_bench" | "sim" | "virtual_bench" | "dut" => Some(Self::SimBench),
             _ => None,

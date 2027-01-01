@@ -45,7 +45,7 @@ pub fn method_catalog() -> Value {
         {
             "name": "app.set_tab",
             "description": "Switch the active workbench tab in the live nb-app window.",
-            "params": { "tab": "scope | bode | awg | power_dmm | bus_pirate_bist | dap | sim_bench" }
+            "params": { "tab": "scope | bode | awg | power_dmm | self_test | bus_pirate_bist | dap | sim_bench" }
         },
         {
             "name": "app.set_running",
@@ -523,7 +523,7 @@ async fn dispatch_jsonrpc(ctx: &ControlCtx, method: &str, params: &Value) -> Res
                 let _ = send_and_wait(
                     &ctx.cmd_tx,
                     |tx| AppCommand::SetTab {
-                        tab: ActiveTab::BusPirateBist,
+                        tab: ActiveTab::SelfTest,
                         reply: Some(tx),
                     },
                     5,
@@ -954,6 +954,9 @@ mod tests {
         }
         assert_eq!(ActiveTab::from_str_name("scope"), Some(ActiveTab::Scope));
         assert_eq!(ActiveTab::from_str_name("bode_plotter"), Some(ActiveTab::Bode));
+        assert_eq!(ActiveTab::from_str_name("self_test"), Some(ActiveTab::SelfTest));
+        assert_eq!(ActiveTab::from_str_name("bist"), Some(ActiveTab::SelfTest));
+        assert_eq!(ActiveTab::from_str_name("cal"), Some(ActiveTab::SelfTest));
         assert_eq!(ActiveTab::from_str_name("bus_pirate_bist"), Some(ActiveTab::BusPirateBist));
         assert_eq!(ActiveTab::from_str_name("not_a_tab"), None);
     }

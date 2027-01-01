@@ -1203,6 +1203,315 @@ impl NearlyBenchApp {
         });
     }
 
+    fn friendly_check_name(raw: &str) -> (&'static str, &'static str) {
+        match raw {
+            "v5f_480mhz_boot" => ("MCU Core Clock (480 MHz)", "QingKe V5F PLL / HCLK verification"),
+            "gpio_leds_ready" => ("Board Status LEDs", "On-board indicator GPIOs initialized"),
+            "cal_crc_ok" => ("Calibration Integrity (CRC-32)", "Stored/active calibration table CRC"),
+            "vrefint_1v2_ok" => ("Internal Bandgap VREFINT", "On-chip 1.20 V silicon reference"),
+            "dac1_adc4_loopback_ok" => ("AWG1 -> Scope CH1 DC Linearity", "3-point internal loopback (PA4)"),
+            "dac2_adc5_loopback_ok" => ("AWG2 -> Scope CH2 DC Linearity", "3-point internal loopback (PA5)"),
+            "awg_ac_loopback_ok" => ("Dynamic AC Waveform Loopback", "2.5 kHz sine DMA -> 200 kSPS dual ADC"),
+            "hsadc_20msps_ok" => ("20 MSPS HSADC Burst & Baseline", "High-speed DMA burst + settled floor"),
+            "scope_offset_ok" => ("Scope Zero Offset", "AFE shorted-input offset trim"),
+            "ref_2v5_ok" => ("2.500 V Reference (REF3025)", "Precision voltage reference check"),
+            "psu_plus_ok" => ("V+ Programmable Rail", "Positive supply regulation check"),
+            "psu_minus_ok" => ("V- Programmable Rail", "Negative supply regulation check"),
+            "dio_loopback_ok" => ("DIO Protection / Loopback", "Digital I/O & PTC polyfuse continuity"),
+            "awg_loopback_ok" => ("AWG -> Scope Loopback", "Internal calibration mux path check"),
+            _ => ("Hardware Check", "Built-in subsystem diagnostic"),
+        }
+    }
+
+    fn ui_self_test_tab(&mut self, ui: &mut egui::Ui) {
+        // Prusa-style full-width health status banner
+        let (banner_bg, banner_stroke, title_color, hero_title, hero_sub) = match &self.last_bist {
+            Some(rep) if rep.all_passed => (
+                Color32::from_rgb(20, 56, 32),
+                Color32::from_rgb(66, 184, 102),
+                Color32::LIGHT_GREEN,
+                format!("ALL SELF-TESTS PASSED ({}/{})", rep.checks.len(), rep.checks.len()),
+                format!(
+                    "Completed in {} ms — hardware verified with zero external wires.",
+                    rep.duration_ms
+                ),
+            ),
+            Some(rep) => {
+                let passed = rep.checks.iter().filter(|c| c.passed).count();
+                (
+                    Color32::from_rgb(72, 22, 22),
+                    Color32::from_rgb(220, 72, 72),
+                    Color32::from_rgb(255, 130, 130),
+                    format!("SELF-TEST FAULT DETECTED ({passed}/{} PASSED)", rep.checks.len()),
+                    format!(
+                        "Completed in {} ms — inspect highlighted subsystem checks below.",
+                        rep.duration_ms
+                    ),
+                )
+            }
+            None => (
+                Color32::from_rgb(32, 42, 58),
+                Color32::from_rgb(90, 140, 210),
+                Color32::from_rgb(160, 205, 255),
+                "READY FOR SELF-TEST & CALIBRATION".to_string(),
+                "Zero-wire internal diagnostics (clocks, bandgap reference, DAC->ADC loopback, AC waveform, 20 MSPS HSADC).".to_string(),
+            ),
+        };
+
+        egui::Frame::group(ui.style())
+            .fill(banner_bg)
+            .stroke(egui::Stroke::new(1.5_f32, banner_stroke))
+            .inner_margin(egui::Margin::same(10))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(hero_title).size(18.0).strong().color(title_color));
+                        ui.label(RichText::new(hero_sub).color(Color32::from_gray(225)));
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if let Some(info) = &self.connected_info {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} | {} | FW {}",
+                                    info.board_name, info.mcu_name, info.firmware_version
+                                ))
+                                .monospace()
+                                .small()
+                                .color(Color32::from_gray(210)),
+                            );
+                        }
+                    });
+                });
+            });
+
+        ui.add_space(6.0);
+
+        // One-click Prusa-style Wizard & Diagnostics Action Bar
+        ui.horizontal_wrapped(|ui| {
+            let wizard_btn = egui::Button::new(
+                RichText::new("Run Full Wizard (Self-Cal -> Self-Test)")
+                    .strong()
+                    .color(Color32::BLACK),
+            )
+            .fill(Color32::from_rgb(110, 220, 145));
+            if ui
+                .add(wizard_btn)
+                .on_hover_text(
+                    "Runs zero-wire Self-Calibration followed immediately by Full Hardware BIST",
+                )
+                .clicked()
+            {
+                let _ = self.cmd_tx.send(AppCommand::RunSelfCal { reply: None });
+                let _ = self.cmd_tx.send(AppCommand::RunBist { reply: None });
+                self.status_line = "Running Full Calibration + Self-Test Wizard...".to_string();
+            }
+            if ui.button("Run Self-Test (BIST)").clicked() {
+                let _ = self.cmd_tx.send(AppCommand::RunBist { reply: None });
+            }
+            if ui.button("Run Self-Calibration").clicked() {
+                let _ = self.cmd_tx.send(AppCommand::RunSelfCal { reply: None });
+            }
+            ui.separator();
+            if ui
+                .button("Launch Zero-Wire Loopback Demo")
+                .on_hover_text("Switches to Oscilloscope in Internal Loopback with 1 kHz Sine + 2 kHz Triangle")
+                .clicked()
+            {
+                self.start_loopback_demo();
+            }
+        });
+
+        ui.add_space(6.0);
+
+        ui.columns(2, |cols| {
+            // Left column: Prusa-style per-subsystem checklist with inline accuracy margin bars
+            cols[0].group(|ui| {
+                ui.heading("Hardware Subsystem Self-Test Checklist");
+                if let Some(rep) = &self.last_bist {
+                    let passed_cnt = rep.checks.iter().filter(|c| c.passed).count();
+                    let frac = if rep.checks.is_empty() {
+                        0.0
+                    } else {
+                        passed_cnt as f32 / rep.checks.len() as f32
+                    };
+                    ui.add(
+                        egui::ProgressBar::new(frac)
+                            .text(format!("{passed_cnt} / {} checks passed", rep.checks.len()))
+                            .fill(if rep.all_passed {
+                                Color32::from_rgb(56, 168, 92)
+                            } else {
+                                Color32::from_rgb(200, 65, 65)
+                            }),
+                    );
+                    ui.add_space(6.0);
+
+                    egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+                        egui::Grid::new("selftest_grid")
+                            .striped(true)
+                            .spacing([10.0, 6.0])
+                            .show(ui, |ui| {
+                                ui.strong("Status");
+                                ui.strong("Subsystem Check");
+                                ui.strong("Measured");
+                                ui.strong("Target ± Tol");
+                                ui.strong("Margin");
+                                ui.end_row();
+
+                                for c in &rep.checks {
+                                    let (label, desc) = Self::friendly_check_name(&c.name);
+                                    if c.passed {
+                                        ui.label(
+                                            RichText::new("PASS")
+                                                .strong()
+                                                .color(Color32::LIGHT_GREEN),
+                                        );
+                                    } else {
+                                        ui.label(
+                                            RichText::new("FAIL").strong().color(Color32::RED),
+                                        );
+                                    }
+                                    ui.label(label).on_hover_text(format!("{} ({})", desc, c.name));
+                                    ui.label(
+                                        RichText::new(format!("{:.4} {}", c.measured, c.unit))
+                                            .monospace(),
+                                    );
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{:.3} ± {:.3}",
+                                            c.expected, c.tolerance
+                                        ))
+                                        .monospace(),
+                                    );
+
+                                    // Visual accuracy margin bar (1.0 = exact target, 0.0 = at/past limit)
+                                    let err = (c.measured - c.expected).abs();
+                                    let margin = if c.tolerance > 1e-6 {
+                                        (1.0 - (err / c.tolerance)).clamp(0.0, 1.0)
+                                    } else if c.passed {
+                                        1.0
+                                    } else {
+                                        0.0
+                                    };
+                                    let bar_color = if !c.passed {
+                                        Color32::from_rgb(210, 60, 60)
+                                    } else if margin > 0.5 {
+                                        Color32::from_rgb(66, 184, 102)
+                                    } else {
+                                        Color32::from_rgb(230, 175, 45)
+                                    };
+                                    ui.add(
+                                        egui::ProgressBar::new(margin)
+                                            .desired_width(72.0)
+                                            .fill(bar_color),
+                                    );
+                                    ui.end_row();
+                                }
+                            });
+                    });
+                } else {
+                    ui.label(
+                        "Click 'Run Full Wizard' or 'Run Self-Test (BIST)' above to verify all on-board subsystems:",
+                    );
+                    ui.add_space(4.0);
+                    for item in [
+                        "• Core clock & PLL frequency lock",
+                        "• Calibration table IEEE CRC-32 integrity",
+                        "• Internal silicon bandgap reference (VREFINT 1.20 V / REF3025)",
+                        "• AWG1 -> Scope CH1 & AWG2 -> Scope CH2 3-point DC linearity",
+                        "• Dynamic AC waveform loopback (2.5 kHz sine -> 200 kSPS dual ADC)",
+                        "• 20 MSPS HSADC high-speed DMA burst & settled noise floor",
+                    ] {
+                        ui.label(RichText::new(item).color(Color32::from_gray(205)));
+                    }
+                }
+            });
+
+            // Right column: Calibration coefficients table + Live Hardware Diagnostics
+            cols[1].vertical(|ui| {
+                ui.group(|ui| {
+                    ui.heading("Calibration Coefficients (CRC-32 Protected)");
+                    if let Some(cal) = &self.last_cal {
+                        let badge = if cal.valid {
+                            RichText::new(format!("VALID  |  CRC-32: {:#010x}", cal.crc32))
+                                .strong()
+                                .color(Color32::LIGHT_GREEN)
+                        } else {
+                            RichText::new(format!("UNCALIBRATED  |  CRC-32: {:#010x}", cal.crc32))
+                                .strong()
+                                .color(Color32::YELLOW)
+                        };
+                        ui.label(badge);
+                        ui.add_space(4.0);
+
+                        egui::Grid::new("cal_coeff_grid")
+                            .striped(true)
+                            .spacing([14.0, 4.0])
+                            .show(ui, |ui| {
+                                ui.strong("Channel / Path");
+                                ui.strong("Gain Corr");
+                                ui.strong("Zero Offset");
+                                ui.end_row();
+
+                                let rows = [
+                                    ("Scope CH1", cal.ch1_gain_corr, Some(cal.ch1_offset_v)),
+                                    ("Scope CH2", cal.ch2_gain_corr, Some(cal.ch2_offset_v)),
+                                    ("AWG1 Out", cal.awg1_gain_corr, Some(cal.awg1_offset_v)),
+                                    ("AWG2 Out", cal.awg2_gain_corr, Some(cal.awg2_offset_v)),
+                                    ("DMM Volts", cal.dmm_v_gain_corr, None),
+                                    ("DMM Ohms Ref", cal.dmm_ohm_ref_corr, None),
+                                    ("PSU V+ Rail", cal.v_plus_gain_corr, None),
+                                    ("PSU V- Rail", cal.v_minus_gain_corr, None),
+                                    ("PSU V_PWR", cal.v_pwr_gain_corr, None),
+                                ];
+                                for (name, gain, off) in rows {
+                                    ui.label(name);
+                                    ui.label(RichText::new(format!("{gain:.5}x")).monospace());
+                                    if let Some(o) = off {
+                                        ui.label(
+                                            RichText::new(format!("{:+.2} mV", o * 1000.0))
+                                                .monospace(),
+                                        );
+                                    } else {
+                                        ui.label(RichText::new("—").color(Color32::GRAY));
+                                    }
+                                    ui.end_row();
+                                }
+                            });
+                    } else {
+                        ui.label("No calibration data received yet. Click 'Run Self-Calibration'.");
+                    }
+                });
+
+                ui.add_space(8.0);
+                ui.group(|ui| {
+                    ui.heading("Live Board & Link Health");
+                    if let Some(fw) = &self.last_fw {
+                        ui.label(
+                            RichText::new(&fw.status_message)
+                                .monospace()
+                                .color(Color32::from_rgb(150, 215, 255)),
+                        );
+                        ui.label(format!(
+                            "Active FW: {} | Confirmed: {} | Flash Slot: {} KB",
+                            fw.active_version, fw.image_confirmed, fw.slot_size_kb
+                        ));
+                    } else {
+                        ui.label("Connect to a device to inspect clock, VREFINT, and Ethernet link health.");
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("Refresh Hardware Info").clicked() {
+                            let _ = self.cmd_tx.send(AppCommand::FwGetInfo { reply: None });
+                        }
+                        if ui.button("Open Bus Pirate & FW Tab").clicked() {
+                            self.active_tab = ActiveTab::BusPirateBist;
+                            self.shared.update(|s| s.active_tab = ActiveTab::BusPirateBist);
+                        }
+                    });
+                });
+            });
+        });
+    }
+
     fn ui_bp_bist_tab(&mut self, ui: &mut egui::Ui) {
         ui.columns(2, |cols| {
             cols[0].group(|ui| {
@@ -1232,7 +1541,7 @@ impl NearlyBenchApp {
                         }
                     }
                 });
-                egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                     for line in &self.bp_log {
                         ui.label(RichText::new(line).monospace());
                     }
@@ -1240,54 +1549,6 @@ impl NearlyBenchApp {
             });
 
             cols[1].group(|ui| {
-                ui.heading("Built-In Self-Test (BIST) & Self-Calibration");
-                ui.horizontal(|ui| {
-                    if ui.button("Run Self-Test (<2s)").clicked() {
-                        let _ = self.cmd_tx.send(AppCommand::RunBist { reply: None });
-                    }
-                    if ui.button("Run Self-Calibration").clicked() {
-                        let _ = self.cmd_tx.send(AppCommand::RunSelfCal { reply: None });
-                    }
-                });
-
-                if let Some(rep) = &self.last_bist {
-                    let badge = if rep.all_passed {
-                        RichText::new("ALL CHECKS PASSED")
-                            .strong()
-                            .color(Color32::LIGHT_GREEN)
-                    } else {
-                        RichText::new("FAULT DETECTED").strong().color(Color32::RED)
-                    };
-                    ui.label(badge);
-                    egui::Grid::new("bist_grid").striped(true).show(ui, |ui| {
-                        ui.strong("Check");
-                        ui.strong("Status");
-                        ui.strong("Measured");
-                        ui.strong("Expected");
-                        ui.end_row();
-                        for c in &rep.checks {
-                            ui.label(&c.name);
-                            ui.label(if c.passed {
-                                RichText::new("PASS").color(Color32::LIGHT_GREEN)
-                            } else {
-                                RichText::new("FAIL").color(Color32::RED)
-                            });
-                            ui.label(format!("{:.3} {}", c.measured, c.unit));
-                            ui.label(format!("{:.3} ± {:.3}", c.expected, c.tolerance));
-                            ui.end_row();
-                        }
-                    });
-                }
-
-                if let Some(cal) = &self.last_cal {
-                    ui.separator();
-                    ui.label(format!(
-                        "Calibration CRC-32: {:#010x} (valid={}) | CH1 gain={:.4} | CH2 gain={:.4}",
-                        cal.crc32, cal.valid, cal.ch1_gain_corr, cal.ch2_gain_corr
-                    ));
-                }
-
-                ui.separator();
                 ui.heading("Firmware OTA (MCUboot) & 8 MB QSPI USB Drive");
                 if let Some(fw) = &self.last_fw {
                     ui.label(format!(
@@ -1324,6 +1585,15 @@ impl NearlyBenchApp {
                 } else if ui.button("Query Firmware Info").clicked() {
                     let _ = self.cmd_tx.send(AppCommand::FwGetInfo { reply: None });
                 }
+
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.label("Looking for BIST & Calibration?");
+                    if ui.button("Open Self-Test & Cal Tab").clicked() {
+                        self.active_tab = ActiveTab::SelfTest;
+                        self.shared.update(|s| s.active_tab = ActiveTab::SelfTest);
+                    }
+                });
             });
         });
     }
@@ -1460,8 +1730,8 @@ impl eframe::App for NearlyBenchApp {
                     });
                 }
                 if ui.button("BIST").clicked() {
-                    self.active_tab = ActiveTab::BusPirateBist;
-                    self.shared.update(|s| s.active_tab = ActiveTab::BusPirateBist);
+                    self.active_tab = ActiveTab::SelfTest;
+                    self.shared.update(|s| s.active_tab = ActiveTab::SelfTest);
                     let _ = self.cmd_tx.send(AppCommand::RunBist { reply: None });
                 }
                 if ui
@@ -1469,6 +1739,8 @@ impl eframe::App for NearlyBenchApp {
                     .on_hover_text("Run zero-wire internal VREFINT + DAC->ADC self-calibration")
                     .clicked()
                 {
+                    self.active_tab = ActiveTab::SelfTest;
+                    self.shared.update(|s| s.active_tab = ActiveTab::SelfTest);
                     let _ = self.cmd_tx.send(AppCommand::RunSelfCal { reply: None });
                 }
                 if ui
@@ -1499,7 +1771,8 @@ impl eframe::App for NearlyBenchApp {
                 ui.selectable_value(&mut self.active_tab, ActiveTab::Bode, "Bode Plotter");
                 ui.selectable_value(&mut self.active_tab, ActiveTab::Awg, "AWG (Gen 1/2)");
                 ui.selectable_value(&mut self.active_tab, ActiveTab::PowerDmm, "Power & DMM");
-                ui.selectable_value(&mut self.active_tab, ActiveTab::BusPirateBist, "Bus Pirate & BIST");
+                ui.selectable_value(&mut self.active_tab, ActiveTab::SelfTest, "Self-Test & Cal");
+                ui.selectable_value(&mut self.active_tab, ActiveTab::BusPirateBist, "Bus Pirate & FW");
                 ui.selectable_value(&mut self.active_tab, ActiveTab::Dap, "CMSIS-DAP Probe");
                 if self.connected_info.as_ref().map(|i| i.is_simulator).unwrap_or(true) {
                     ui.selectable_value(&mut self.active_tab, ActiveTab::SimBench, "QEMU Virtual Bench");
@@ -1533,6 +1806,7 @@ impl eframe::App for NearlyBenchApp {
                 ActiveTab::Bode => self.ui_bode_tab(ui),
                 ActiveTab::Awg => self.ui_awg_tab(ui),
                 ActiveTab::PowerDmm => self.ui_power_dmm_tab(ui),
+                ActiveTab::SelfTest => self.ui_self_test_tab(ui),
                 ActiveTab::BusPirateBist => self.ui_bp_bist_tab(ui),
                 ActiveTab::Dap => self.ui_dap_tab(ui),
                 ActiveTab::SimBench => self.ui_sim_tab(ui),
