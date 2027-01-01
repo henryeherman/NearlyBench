@@ -53,24 +53,46 @@ Master NB's `DapService` supports **three software-selectable target modes** ove
 flowchart LR
     A["1. Safe Power-Up\nMaster V_PWR = 5.0V @ 250mA\nINA226 short-circuit screen"] --> B["2. Enter ROM ISP / RV-SWD\nDIO3 BOOT0=HI + DIO2 NRST pulse\n(or 2-wire RV-SWD on DIO0/1)"]
     B --> C["3. Stream Golden Image\nRead nanoch32h417_dual.bin\nfrom Master W25Q64 QSPI\n(or Host RPC) -> Erase/Flash/CRC"]
-    C --> D["4. Boot & Run EOL BIST\nDIO3 BOOT0=LO + NRST release\nDIO4/5 -> 115200 pw_rpc\nRun Self-Cal + 17-Check BIST"]
-    D --> E["5. Log & Verdict\nRecord Target UID + Cal CRC\nto Master QSPI / Host JSON\nLED GREEN (PASS) / RED (FAIL)"]
+    C --> D["4. Boot, Provision FRU & Run EOL BIST\nDIO3 BOOT0=LO + NRST release\nDIO4/5 -> 115200 pw_rpc\nWrite FRU (NB-R1-00XX) + Factory Cal\nto Target W25Q64 SecReg #1/#2\nRun 17-Check BIST"]
+    D --> E["5. Log & Verdict\nRecord Target Serial + UID + Cal CRC\nto Master QSPI / Host JSON\nLED GREEN (PASS) / RED (FAIL)"]
 ```
+
+### No Special Cable Required (3 Simple Bench Options)
+Because `J_PROG` uses a standard **`2.54 mm` (`0.1"`) `2×4` DNP footprint with staggered friction-lock through-holes** (SparkFun-style ±0.1 mm hole offset so an unsoldered header stays snug with zero solder) plus 2 optional alignment tooling holes, you can connect Master NB → Target NB with whichever option fits your workflow:
+1. **Ordinary `2.54 mm` DuPont Jumpers (`\$0`, already on every bench):** Press a loose `2×4` pin header into Target's unpopulated `J_PROG` holes and wire 6–8 standard female-to-female DuPont jumpers from Master NB's rear `2×6` DIO header.
+2. **Off-the-Shelf `2×4` `2.54 mm` Pogo-Pin Clip (`~\$3–\$5`):** Press a standard spring-loaded pogo clothespin clip directly onto the unpopulated `J_PROG` pads — no header insertion at all.
+3. **Tiny Passive Pogo Adapter PCB (`~\$0.30` panelized on the FR4 end-plate order — Best for Qty 25!):** A `~25 × 20 mm` 2-layer passive adapter board with a `2×6` female socket (plugs straight into Master NB's rear DIO header) on one side and `8×` spring-loaded pogo pins + 2 alignment pegs on the other — zero loose wires, zero solder on Boards #2–#25, ~5 seconds per board!
+4. **Powering Target Safely:** Either plug Target's `J3` into any normal USB-C charger, or use standard banana leads from Master NB's `V_PWR` (`5.0 V`, `250 mA` `INA226` current limit) for short-circuit-screened first bring-up.
 
 ### Operator / Student Modes
 - **Host-Assisted CLI (`nb clone`):**
   ```bash
-  # Program & EOL-verify Target NB #2 using Master NB #1 over IPv6 Ethernet:
-  nb --rpc auto dap clone --image firmware/build-ch32h417/nanoch32h417_dual.bin --power-vpwr 5.0 --current-limit-ma 250 --run-eol-bist
+  # Program, provision Serial/FRU & EOL-verify Target NB #2 using Master NB #1 over IPv6 Ethernet:
+  nb --rpc auto dap clone --image firmware/build-ch32h417/nanoch32h417_dual.bin --serial NB-R1-0002 --power-vpwr 5.0 --current-limit-ma 250 --run-eol-bist
   ```
 - **Standalone PC-Free Field Cloning (QSPI Golden Slot):**
   1. Stage a verified `nanoch32h417_dual.bin` into Master NB's `W25Q64` QSPI (`/golden/nb_ch32h417.bin`) via USB MSC or `nb fw update --target qspi`.
-  2. Connect Target NB via the `J_PROG` ribbon cable (+ `V_PWR` pigtail).
-  3. Trigger clone from Master NB's `nb-app` **CMSIS-DAP & Cloner** tab (or hold Master's rear button 3 s when standalone) → Master executes Steps 1–5 autonomously and appends the target UID + BIST summary to `/eol_logs/batch.jsonl` on QSPI!
+  2. Connect Target NB via DuPont wires or a `\$3` `2×4` pogo clip on `J_PROG` (+ power via `V_PWR` or USB-C).
+  3. Trigger clone from Master NB's `nb-app` **CMSIS-DAP & Cloner** tab (or hold Master's rear button 3 s when standalone) → Master executes Steps 1–5 autonomously and appends the target Serial, UID, and BIST summary to `/eol_logs/batch.jsonl` on QSPI!
 
 ---
 
-## 5. Phased Implementation Plan
+## 5. Serial Number & Board FRU Storage Architecture (`\$0.00` Extra BOM)
+
+Every NearlyBench Rev1 board uses the **three hardware OTP-lockable 256-byte Security Registers (`0x1000`, `0x2000`, `0x3000`)** built into the **`W25Q64JVSSIQ`** 8 MB QSPI Flash already on the BOM — completely immune to MCU full-chip erase, SWD reflashing, or formatting the main QSPI USB Mass Storage drive:
+
+| Storage Layer | Location | Mutability | Contents |
+| --- | --- | --- | --- |
+| **1. Immutable Board FRU** | `W25Q64` Security Reg #1 (`0x1000`, 256 B) | Written by Master NB at factory EOL (optional hardware OTP lock `LB1`) | Magic (`"NBFR"`), schema ver, assigned **Serial Number** (`NB-R1-0001`..`0025`), `hw_rev` (`Rev1.0`), `bom_variant` (`CH32H417-POR`), mfg date/batch, factory MAC, MCU 96-bit UID (`0x1FFFF7E8`), IEEE CRC-32 |
+| **2. Factory Golden Cal** | `W25Q64` Security Reg #2 (`0x2000`, 256 B) | Written by Master NB after first EOL self-cal (optional OTP lock `LB2`) | Factory EOL `CalibrationData` baseline (enables PTC / clamp / AFE drift alerts vs. current classroom self-cal) |
+| **3. Working Cal & Logs** | Internal Flash NVS (`storage_partition`) + reserved 64 KB QSPI mirror | Rewritable anytime | Active student `CalibrationData` (CRC-32), calibration drift history, and Master NB `/eol_logs/batch.jsonl` |
+| **4. Unprovisioned Fallback** | `CH32H417` ROM UID (`0x1FFFF7E8`) | Read-only silicon | Auto-generates unique fallback serial `NB-H417-<UID>` (e.g., `NB-H417-AD710128`) prior to factory FRU provisioning |
+
+> *Rev2/Pro Mezzanine Note:* If swappable `J_EXT_ADC` daughterboards (`AD9288` vs. `AD9226`) are built later, placing a `\$0.12` `AT24C02` I2C FRU EEPROM (`0x50`) on the daughterboard allows HAT-style auto-identification without changing the Rev1 mainboard BOM.
+
+---
+
+## 6. Phased Implementation Plan
 
 | Phase | Target Window | Scope & Verification |
 | --- | --- | --- |
