@@ -1,5 +1,16 @@
 # NearlyBench Architecture & QEMU Simulator Design
 
+> For full visual **Mermaid & high-DPI hardware block diagrams** (live `nanoCH32H417` pinout/power map, Rev1 1.5 kV isolated PCB architecture, trigger pipeline, and bring-up roadmap), see [`docs/HARDWARE_DIAGRAMS.md`](HARDWARE_DIAGRAMS.md).
+
+## 0. High-Level System Block Diagram
+
+```mermaid
+flowchart LR
+    A["Desktop GUI (nb-app)\nWebGL2 UI | CLI (nb) | AI MCP"] -->|"JSON-RPC :8090 / SSE"| B["nearlybench-core\nIPv6 Auto | USB Bulk | Serial | QEMU"]
+    B -->|"Pigweed pw_rpc / pw_hdlc"| C["Zephyr 4.5.99 Firmware\nServices + Trigger Engine"]
+    C --> D["nb_hal.h\nQEMU Sim | VirtBus PlantSim\nMCX N947 | CH32H417 Silicon"]
+```
+
 ## 1. Firmware Hardware Abstraction Layer (HAL)
 
 To run identical RPC services, SUMP logic analyzer, Bus Pirate CLI, BIST/self-cal, CMSIS-DAP, and power-budgeting logic across **ARM QEMU (`mps2/an521/cpu0`, both built-in plant and Option A `virtbus`)**, **RISC-V 32 QEMU (`qemu_riscv32`)**, **`native_sim`**, **`frdm_mcxn947`**, **`nanoch32h417`**, and custom **NearlyBench PCBs**, all hardware access goes through `firmware/app/src/hal/nb_hal.h`.

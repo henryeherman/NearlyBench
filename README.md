@@ -90,6 +90,7 @@ Run the entire verification matrix with **`make all && make test`** (all targets
 | [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) | Zero-to-running Docker recreation, CLI examples, `nanoCH32H417` HW bring-up, PulseView/Bus Pirate, HTTP & MCP AI API |
 | [docs/MAKE_TARGETS.md](docs/MAKE_TARGETS.md) | Complete reference of all 51 Make targets, configurable variables (`ARGS`, `SERIAL_DEV`, `BOARD_IP`, ports), and common one-liners |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | HAL boundary, QEMU multi-UART mapping, virtual circuit plant, and Pigweed wire compatibility |
+| [docs/HARDWARE_DIAGRAMS.md](docs/HARDWARE_DIAGRAMS.md) | Visual Mermaid & high-DPI block diagrams for software stack, live `nanoCH32H417` hardware/power map, Rev1 PCB architecture, trigger pipeline, and bring-up roadmap |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Protobuf codegen flow, adding RPCs/DUTs, and FRDM-MCXN947 hardware bring-up plan |
 | [docs/CONCEPT_SPEC.md](docs/CONCEPT_SPEC.md) | Full hardware, protection, power, pinout, BOM, and BIST engineering specification |
 | [docs/PINOUT_MCXN947.md](docs/PINOUT_MCXN947.md) | MCX N947VDF HLQFP-100 pin allocation and pre-layout verification checklist |
