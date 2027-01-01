@@ -2203,6 +2203,7 @@ name = "nearlybench-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "libc",
  "nearlybench-proto",
  "nusb",
  "prost",

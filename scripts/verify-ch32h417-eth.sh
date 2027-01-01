@@ -15,39 +15,53 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BOARD_IP="${1:-${BOARD_IP:-192.168.7.2}}"
 BOARD_RPC_PORT="${2:-${BOARD_RPC_PORT:-4441}}"
 
-echo "=== [1/5] ICMP Ping 100 Mbps Ethernet (${BOARD_IP}) ==="
+echo "=== [1/6] Dual-Stack ICMPv4 Ping (${BOARD_IP}) & Zero-Config IPv6 Link-Local Discovery ==="
 ping -c 3 -W 1 "${BOARD_IP}"
 
-echo "=== [2/5] Live pw_rpc over TCP (${BOARD_IP}:${BOARD_RPC_PORT}) — Info, Ping & Latency ==="
+echo "=== [2/6] Live pw_rpc over Pure IPv6 Link-Local ('--rpc auto') & Dual-Stack IPv4 ==="
 DOCKER_EXTRA_ARGS="--network host" "${ROOT_DIR}/scripts/docker-run.sh" "python3 - << 'PY'
 import json, subprocess, time
 
-def nb(*args):
+def nb_target(target, *args):
     out = subprocess.check_output(
-        ['/workspace/host/rust/target/debug/nb', '--rpc', '${BOARD_IP}:${BOARD_RPC_PORT}', *args],
+        ['/workspace/host/rust/target/debug/nb', '--rpc', target, *args],
         text=True,
     )
     return json.loads(out)
 
+def nb(*args):
+    return nb_target('${BOARD_IP}:${BOARD_RPC_PORT}', *args)
+
+# 2a. Zero-config IPv6 Link-Local auto-discovery (--rpc auto -> [fe80::...%iface]:4441)
+t0 = time.monotonic()
+v6_info = nb_target('auto', 'info')
+v6_dt = (time.monotonic() - t0) * 1000.0
+v6_fw = nb_target('auto', 'fw', 'info')
+print(f'  IPv6 Link-Local Auto-Connect ({v6_dt:.1f} ms): {v6_info[\"firmware_version\"]} {v6_info[\"board_name\"]}')
+print('  IPv6 FirmwareInfo:', v6_fw['status_message'])
+assert v6_info['firmware_version'] == '0.1.0-ch32h417', v6_info
+assert 'V6=fe80::' in v6_fw['status_message'], v6_fw
+assert 'ETH=UP:100M' in v6_fw['status_message'] or 'ETH=UP:10M' in v6_fw['status_message'], v6_fw
+
+# 2b. Verify IPv4 dual-stack endpoint concurrently
 t0 = time.monotonic()
 info = nb('info')
 dt_ms = (time.monotonic() - t0) * 1000.0
-print(f'  DeviceInfo ({dt_ms:.1f} ms): {info[\"firmware_version\"]} {info[\"board_name\"]} {info[\"mcu_name\"]}')
+print(f'  IPv4 Dual-Stack DeviceInfo ({dt_ms:.1f} ms): {info[\"firmware_version\"]} {info[\"board_name\"]} {info[\"mcu_name\"]}')
 assert info['firmware_version'] == '0.1.0-ch32h417', info
 assert info['is_simulator'] is False, info
 
 fw = nb('fw', 'info')
-print('  FirmwareInfo:', fw['status_message'])
-assert 'ETH=UP:100M' in fw['status_message'] or 'ETH=UP:10M' in fw['status_message'], fw
+assert 'V6=fe80::' in fw['status_message'], fw
 
-print('=== [3/5] 8-Check Silicon Hardware BIST & Live Self-Cal over Ethernet ===')
-cal = nb('cal')
+print('=== [3/6] 8-Check Silicon Hardware BIST & Live Self-Cal over IPv6 Link-Local ===')
+cal = nb_target('auto', 'cal')
 assert cal['valid'] is True and cal['crc32'] != 0, cal
-bist = nb('bist')
-print(f'  BIST all_passed={bist[\"all_passed\"]} checks={len(bist[\"checks\"])} ({bist[\"duration_ms\"]} ms)')
+bist = nb_target('auto', 'bist')
+print(f'  BIST over IPv6 all_passed={bist[\"all_passed\"]} checks={len(bist[\"checks\"])} ({bist[\"duration_ms\"]} ms)')
 assert bist['all_passed'] is True and len(bist['checks']) >= 8, bist
 
-print('=== [4/5] Multi-Waveform Loopback + FFT Harmonics + External Mode over Ethernet ===')
+print('=== [4/6] Multi-Waveform Loopback + FFT Harmonics + External Mode over Ethernet ===')
 def peak_near(peaks, target_hz, tol_hz=500.0):
     matches = [p for p in peaks if abs(p['freq_hz'] - target_hz) <= tol_hz]
     return max(matches, key=lambda p: p['magnitude_v']) if matches else None
@@ -75,7 +89,7 @@ print(f'  Ramp 2nd even harmonic: {ramp_f2[\"magnitude_dbv\"] - ramp_f1[\"magnit
 ext = nb('scope', '--rate', '200000', '--samples', '256')
 assert ext['internal_loopback'] is False and ext['ch1_stats']['vpp_v'] < 0.8, ext
 
-print('=== [5/5] Sustained 10-Frame Ethernet Scope Burst Throughput Check ===')
+print('=== [5/6] Sustained 10-Frame Ethernet Scope Burst Throughput Check ===')
 t_start = time.monotonic()
 for _ in range(10):
     fr = nb('scope', '--rate', '200000', '--samples', '512', '--loopback')
@@ -83,9 +97,9 @@ for _ in range(10):
 elapsed = time.monotonic() - t_start
 print(f'  10 full 512-sample dual-channel scope CLI round-trips in {elapsed:.2f}s ({10.0/elapsed:.1f} fps via CLI!)')
 
-# Restore default 1 kHz / 2 kHz waveforms & 100 kSPS internal loopback
-nb('awg', '--ch', '0', '--wave', 'sine', '--freq', '1000', '--vpp', '2.0')
-nb('awg', '--ch', '1', '--wave', 'triangle', '--freq', '2000', '--vpp', '1.0')
-nb('scope', '--rate', '100000', '--samples', '256', '--loopback')
-print('ALL 5 REAL-HARDWARE ETHERNET STAGES PASSED ON PHYSICAL CH32H417QEU6!')
+print('=== [6/6] Restore Default 1 kHz / 2 kHz Waveforms & 100 kSPS Internal Loopback ===')
+nb_target('auto', 'awg', '--ch', '0', '--wave', 'sine', '--freq', '1000', '--vpp', '2.0')
+nb_target('auto', 'awg', '--ch', '1', '--wave', 'triangle', '--freq', '2000', '--vpp', '1.0')
+nb_target('auto', 'scope', '--rate', '100000', '--samples', '256', '--loopback')
+print('ALL 6 DUAL-STACK IPv6 + IPv4 ETHERNET STAGES PASSED ON PHYSICAL CH32H417QEU6!')
 PY"

@@ -166,54 +166,141 @@ K_THREAD_STACK_DEFINE(g_tcp_rpc_stack, 6144);
 struct k_thread g_tcp_rpc_thread;
 pw::hdlc::DecoderBuffer<kFrameBufSize> g_tcp_decoder;
 
-void TcpRpcServerThread(void*, void*, void*) {
-  int srv = zsock_socket(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP);
-  if (srv < 0) {
-    LOG_ERR("TCP pw_rpc socket() failed (%d)", errno);
+#if IS_ENABLED(CONFIG_NET_IPV6)
+K_THREAD_STACK_DEFINE(g_ipv6_disc_stack, 1536);
+struct k_thread g_ipv6_disc_thread;
+
+// Dedicated zero-config IPv6 Link-Local discovery thread on UDP :4442.
+// Runs independently of TCP :4441 so discovery answers even while nb-app holds
+// an active TCP session, and sets sin6_scope_id=1 so cold-NDP replies resolve cleanly.
+void Ipv6DiscoveryThread(void*, void*, void*) {
+  int disc6 = zsock_socket(NET_AF_INET6, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+  if (disc6 < 0) {
     return;
   }
-
   int opt = 1;
-  (void)zsock_setsockopt(srv, ZSOCK_SOL_SOCKET, ZSOCK_SO_REUSEADDR, &opt, sizeof(opt));
-
-  struct net_sockaddr_in addr {};
-  addr.sin_family = NET_AF_INET;
-  addr.sin_port = net_htons(CONFIG_NEARLYBENCH_RPC_TCP_PORT);
-  addr.sin_addr.s_addr = NET_INADDR_ANY;
-
-  if (zsock_bind(srv, reinterpret_cast<struct net_sockaddr*>(&addr), sizeof(addr)) < 0) {
-    LOG_ERR("TCP pw_rpc bind(:%d) failed (%d)", CONFIG_NEARLYBENCH_RPC_TCP_PORT, errno);
-    zsock_close(srv);
-    return;
-  }
-  if (zsock_listen(srv, 2) < 0) {
-    LOG_ERR("TCP pw_rpc listen() failed (%d)", errno);
-    zsock_close(srv);
+  (void)zsock_setsockopt(disc6, ZSOCK_SOL_SOCKET, ZSOCK_SO_REUSEADDR, &opt, sizeof(opt));
+  struct net_sockaddr_in6 daddr {};
+  daddr.sin6_family = NET_AF_INET6;
+  daddr.sin6_port = net_htons(CONFIG_NEARLYBENCH_RPC_TCP_PORT + 1);
+  daddr.sin6_addr = net_in6addr_any;
+  if (zsock_bind(disc6, reinterpret_cast<struct net_sockaddr*>(&daddr), sizeof(daddr)) < 0) {
+    zsock_close(disc6);
     return;
   }
 
-  LOG_INF("Pigweed pw_rpc TCP server listening on :%d", CONFIG_NEARLYBENCH_RPC_TCP_PORT);
+  uint8_t buf[64];
+  while (true) {
+    struct net_sockaddr_in6 peer {};
+    net_socklen_t peer_len = sizeof(peer);
+    ssize_t n = zsock_recvfrom(disc6, buf, sizeof(buf), 0,
+                               reinterpret_cast<struct net_sockaddr*>(&peer), &peer_len);
+    if (n >= 11 && std::memcmp(buf, "NB_DISCOVER", 11) == 0) {
+      if (peer.sin6_scope_id == 0) {
+        peer.sin6_scope_id = 1;
+      }
+      static constexpr char kReply[] = "NEARLYBENCH:4441:nanoch32h417";
+      (void)zsock_sendto(disc6, kReply, sizeof(kReply) - 1, 0,
+                         reinterpret_cast<const struct net_sockaddr*>(&peer), peer_len);
+      // If peer was not yet in Zephyr's IPv6 neighbor cache, first send triggers NDP NS/NA;
+      // repeat once after 20 ms so cold-boot zero-config discovery succeeds on the first probe.
+      k_msleep(20);
+      (void)zsock_sendto(disc6, kReply, sizeof(kReply) - 1, 0,
+                         reinterpret_cast<const struct net_sockaddr*>(&peer), peer_len);
+    }
+  }
+}
+#endif
+
+void TcpRpcServerThread(void*, void*, void*) {
+  struct zsock_pollfd pfds[2];
+  int nfds = 0;
+
+#if IS_ENABLED(CONFIG_NET_IPV6)
+  int srv6 = zsock_socket(NET_AF_INET6, NET_SOCK_STREAM, NET_IPPROTO_TCP);
+  if (srv6 >= 0) {
+    int opt = 1;
+    (void)zsock_setsockopt(srv6, ZSOCK_SOL_SOCKET, ZSOCK_SO_REUSEADDR, &opt, sizeof(opt));
+#if defined(NET_IPV6_V6ONLY)
+    (void)zsock_setsockopt(srv6, NET_IPPROTO_IPV6, NET_IPV6_V6ONLY, &opt, sizeof(opt));
+#endif
+    struct net_sockaddr_in6 addr6 {};
+    addr6.sin6_family = NET_AF_INET6;
+    addr6.sin6_port = net_htons(CONFIG_NEARLYBENCH_RPC_TCP_PORT);
+    addr6.sin6_addr = net_in6addr_any;
+    if (zsock_bind(srv6, reinterpret_cast<struct net_sockaddr*>(&addr6), sizeof(addr6)) == 0 &&
+        zsock_listen(srv6, 2) == 0) {
+      pfds[nfds].fd = srv6;
+      pfds[nfds].events = ZSOCK_POLLIN;
+      pfds[nfds].revents = 0;
+      nfds++;
+    } else {
+      LOG_ERR("TCPv6 pw_rpc bind/listen(:%d) failed (%d)", CONFIG_NEARLYBENCH_RPC_TCP_PORT, errno);
+      zsock_close(srv6);
+    }
+  }
+#endif
+
+#if IS_ENABLED(CONFIG_NET_IPV4)
+  int srv4 = zsock_socket(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP);
+  if (srv4 >= 0) {
+    int opt = 1;
+    (void)zsock_setsockopt(srv4, ZSOCK_SOL_SOCKET, ZSOCK_SO_REUSEADDR, &opt, sizeof(opt));
+    struct net_sockaddr_in addr4 {};
+    addr4.sin_family = NET_AF_INET;
+    addr4.sin_port = net_htons(CONFIG_NEARLYBENCH_RPC_TCP_PORT);
+    addr4.sin_addr.s_addr = NET_INADDR_ANY;
+    if (zsock_bind(srv4, reinterpret_cast<struct net_sockaddr*>(&addr4), sizeof(addr4)) == 0 &&
+        zsock_listen(srv4, 2) == 0) {
+      pfds[nfds].fd = srv4;
+      pfds[nfds].events = ZSOCK_POLLIN;
+      pfds[nfds].revents = 0;
+      nfds++;
+    } else {
+      LOG_ERR("TCPv4 pw_rpc bind/listen(:%d) failed (%d)", CONFIG_NEARLYBENCH_RPC_TCP_PORT, errno);
+      zsock_close(srv4);
+    }
+  }
+#endif
+
+  if (nfds == 0) {
+    LOG_ERR("No TCP pw_rpc listening sockets available");
+    return;
+  }
+
+  LOG_INF("Pigweed pw_rpc dual-stack TCP server listening on :%d (%d sockets)",
+          CONFIG_NEARLYBENCH_RPC_TCP_PORT, nfds);
 
   uint8_t rx_buf[512];
   while (true) {
-    int client = zsock_accept(srv, nullptr, nullptr);
-    if (client < 0) {
-      k_msleep(20);
+    int rc = zsock_poll(pfds, nfds, 500);
+    if (rc <= 0) {
       continue;
     }
-
-    int nodelay = 1;
-    (void)zsock_setsockopt(client, NET_IPPROTO_TCP, ZSOCK_TCP_NODELAY, &nodelay, sizeof(nodelay));
-    g_tcp_decoder.Clear();
-
-    while (true) {
-      ssize_t n = zsock_recv(client, rx_buf, sizeof(rx_buf), 0);
-      if (n <= 0) {
-        break;
+    for (int i = 0; i < nfds; ++i) {
+      if (!(pfds[i].revents & ZSOCK_POLLIN)) {
+        continue;
       }
-      DispatchBytesForClient(g_tcp_decoder, client, rx_buf, static_cast<size_t>(n));
+      pfds[i].revents = 0;
+
+      int client = zsock_accept(pfds[i].fd, nullptr, nullptr);
+      if (client < 0) {
+        continue;
+      }
+
+      int nodelay = 1;
+      (void)zsock_setsockopt(client, NET_IPPROTO_TCP, ZSOCK_TCP_NODELAY, &nodelay, sizeof(nodelay));
+      g_tcp_decoder.Clear();
+
+      while (true) {
+        ssize_t n = zsock_recv(client, rx_buf, sizeof(rx_buf), 0);
+        if (n <= 0) {
+          break;
+        }
+        DispatchBytesForClient(g_tcp_decoder, client, rx_buf, static_cast<size_t>(n));
+      }
+      zsock_close(client);
     }
-    zsock_close(client);
   }
 }
 #endif
@@ -229,6 +316,13 @@ void TcpRpcServerThread(void*, void*, void*) {
                   TcpRpcServerThread, nullptr, nullptr, nullptr,
                   K_PRIO_PREEMPT(5), 0, K_NO_WAIT);
   k_thread_name_set(&g_tcp_rpc_thread, "nb_tcp_rpc");
+#if IS_ENABLED(CONFIG_NET_IPV6)
+  k_thread_create(&g_ipv6_disc_thread, g_ipv6_disc_stack,
+                  K_THREAD_STACK_SIZEOF(g_ipv6_disc_stack),
+                  Ipv6DiscoveryThread, nullptr, nullptr, nullptr,
+                  K_PRIO_PREEMPT(6), 0, K_NO_WAIT);
+  k_thread_name_set(&g_ipv6_disc_thread, "nb_ipv6_disc");
+#endif
 #endif
 
 #if IS_ENABLED(CONFIG_NEARLYBENCH_RPC_OVER_WEBUSB)

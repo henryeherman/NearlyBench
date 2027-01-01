@@ -31,7 +31,8 @@ run_in_docker() {
 
 echo "=== [1/6] WCH-LinkE SWD Probe & Reset ==="
 run_in_docker "wlink status | grep -E 'Connected to WCH-Link|Attached chip|Chip ESIG' && wlink reset"
-sleep 1.5
+# Wait for 100M Ethernet PHY auto-negotiation + IPv6 DAD settle before polled UART RPC
+sleep 2.8
 
 echo "=== [2/6] Live pw_rpc SystemService.GetDeviceInfo & Ping ==="
 run_in_docker "python3 - << 'PY'

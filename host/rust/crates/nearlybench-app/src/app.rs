@@ -25,16 +25,17 @@ const COLOR_VPLUS: Color32 = Color32::from_rgb(239, 83, 80);  // Red Banana Jack
 const COLOR_VMINUS: Color32 = Color32::from_rgb(66, 165, 245); // Blue Banana Jack
 const COLOR_VPWR: Color32 = Color32::from_rgb(255, 167, 38);  // Orange Banana Jack
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct EthLinkInfo {
     link_up: bool,
     speed_mbps: u32,
     rx_packets: u32,
     tx_packets: u32,
+    ipv6_ll: Option<String>,
 }
 
-/// Parses live Ethernet PHY link state embedded in `FirmwareInfo.status_message`
-/// (e.g. `"H417 480MHz/120MHz BRR=1042 VREF=1.21V ETH=UP:100M(17/16)"`).
+/// Parses live Ethernet PHY link state & IPv6 link-local address embedded in
+/// `FirmwareInfo.status_message` (e.g. `"H417 ... ETH=UP:100M(17/16) V6=fe80::52f8:adff:fe71:128"`).
 fn parse_eth_status(status_msg: &str) -> Option<EthLinkInfo> {
     let idx = status_msg.find("ETH=")?;
     let rest = &status_msg[idx + 4..];
@@ -52,11 +53,17 @@ fn parse_eth_status(status_msg: &str) -> Option<EthLinkInfo> {
         .and_then(|s| s.split_once('/'))
         .and_then(|(rx, tx)| Some((rx.parse::<u32>().ok()?, tx.parse::<u32>().ok()?)))
         .unwrap_or((0, 0));
+    let ipv6_ll = status_msg
+        .find("V6=")
+        .and_then(|i| status_msg[i + 3..].split_whitespace().next())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string());
     Some(EthLinkInfo {
         link_up,
         speed_mbps,
         rx_packets,
         tx_packets,
+        ipv6_ll,
     })
 }
 
@@ -269,6 +276,7 @@ impl NearlyBenchApp {
         while let Ok(evt) = self.evt_rx.try_recv() {
             match evt {
                 AppEvent::Connected { addr, info } => {
+                    self.rpc_addr = addr.clone();
                     self.status_line = format!(
                         "Connected to {} ({}) @ {}",
                         info.serial_number, info.board_name, addr
@@ -1818,6 +1826,16 @@ impl NearlyBenchApp {
                                     .color(Color32::from_gray(215)),
                                 );
                             });
+                            if let Some(v6) = &eth.ipv6_ll {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(RichText::new("IPv6 Link-Local:").strong());
+                                    ui.label(
+                                        RichText::new(format!("{v6}  (mDNS: nearlybench.local)"))
+                                            .monospace()
+                                            .color(Color32::from_rgb(140, 235, 195)),
+                                    );
+                                });
+                            }
                         }
                         ui.label(
                             RichText::new(&fw.status_message)
@@ -2034,11 +2052,21 @@ impl eframe::App for NearlyBenchApp {
                 ui.label("Device:");
                 ui.add(
                     egui::TextEdit::singleline(&mut self.rpc_addr)
-                        .desired_width(135.0)
-                        .hint_text("127.0.0.1:4441 or usb"),
+                        .desired_width(210.0)
+                        .hint_text("auto, [fe80::...%eth]:4441, or 192.168.7.2:4441"),
                 );
                 if ui.button("Connect").clicked() {
                     let _ = self.cmd_tx.send(AppCommand::Connect(self.rpc_addr.clone()));
+                }
+                if ui
+                    .button("Auto IPv6")
+                    .on_hover_text(
+                        "Zero-config IPv6 Link-Local discovery across all UP Ethernet interfaces (no static IPv4 needed)",
+                    )
+                    .clicked()
+                {
+                    self.rpc_addr = "auto".to_string();
+                    let _ = self.cmd_tx.send(AppCommand::Connect("auto".to_string()));
                 }
 
                 let conn_badge = if self.connected_info.is_some() {
@@ -2053,13 +2081,18 @@ impl eframe::App for NearlyBenchApp {
                     .as_ref()
                     .and_then(|fw| parse_eth_status(&fw.status_message))
                 {
+                    let v6_line = eth
+                        .ipv6_ll
+                        .as_deref()
+                        .map(|v| format!("\nIPv6 Link-Local: {v} (nearlybench.local)"))
+                        .unwrap_or_default();
                     let (eth_text, eth_tip) = if eth.link_up {
                         (
                             RichText::new(format!("● ETH {}M", eth.speed_mbps))
                                 .strong()
                                 .color(Color32::from_rgb(90, 225, 145)),
                             format!(
-                                "On-board 10/100M Ethernet UP ({} Mbps)\nRX: {} packets | TX: {} packets\nClick to inspect Board & Link Health.",
+                                "On-board 10/100M Ethernet UP ({} Mbps){v6_line}\nRX: {} packets | TX: {} packets\nClick to inspect Board & Link Health.",
                                 eth.speed_mbps, eth.rx_packets, eth.tx_packets
                             ),
                         )
@@ -2069,7 +2102,7 @@ impl eframe::App for NearlyBenchApp {
                                 .strong()
                                 .color(Color32::from_rgb(255, 193, 7)),
                             format!(
-                                "On-board Ethernet Link DOWN (0 Mbps)\nRX: {} packets | TX: {} packets\nPlug RJ45 cable into J11 or inspect Link Health.",
+                                "On-board Ethernet Link DOWN (0 Mbps){v6_line}\nRX: {} packets | TX: {} packets\nPlug RJ45 cable into J11 or inspect Link Health.",
                                 eth.rx_packets, eth.tx_packets
                             ),
                         )
@@ -2191,12 +2224,15 @@ mod tests {
     #[test]
     fn parses_ch32h417_eth_link_status() {
         assert_eq!(
-            parse_eth_status("H417 480MHz/120MHz BRR=1042 VREF=1.21V ETH=UP:100M(17/16)"),
+            parse_eth_status(
+                "H417 480MHz/120MHz BRR=1042 VREF=1.21V ETH=UP:100M(17/16) V6=fe80::52f8:adff:fe71:128"
+            ),
             Some(EthLinkInfo {
                 link_up: true,
                 speed_mbps: 100,
                 rx_packets: 17,
                 tx_packets: 16,
+                ipv6_ll: Some("fe80::52f8:adff:fe71:128".to_string()),
             })
         );
         assert_eq!(
@@ -2206,6 +2242,7 @@ mod tests {
                 speed_mbps: 0,
                 rx_packets: 0,
                 tx_packets: 0,
+                ipv6_ll: None,
             })
         );
         assert_eq!(parse_eth_status("QEMU simulator ready"), None);

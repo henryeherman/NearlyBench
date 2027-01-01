@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+libc = "0.2"
 nearlybench-proto = { path = "../nearlybench-proto" }
 nusb = "0.1"
 prost.workspace = true

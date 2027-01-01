@@ -1174,18 +1174,40 @@ async fn try_connect(
     shared: &SharedState,
     emit: &impl Fn(AppEvent),
 ) {
-    match NearlyBenchClient::connect(addr).await {
+    let resolved_addr = if addr.trim().eq_ignore_ascii_case("auto")
+        || addr.trim().eq_ignore_ascii_case("ipv6")
+    {
+        match nearlybench_core::transport::discover_ipv6_nearlybench(4441).await {
+            Ok(found) => found,
+            Err(e) => {
+                *client_slot = None;
+                let msg = format!("IPv6 discovery failed: {e}");
+                shared.update(|s| {
+                    s.connected = false;
+                    s.status_line = msg.clone();
+                });
+                emit(AppEvent::Disconnected(msg));
+                return;
+            }
+        }
+    } else {
+        addr.to_string()
+    };
+
+    match NearlyBenchClient::connect(&resolved_addr).await {
         Ok(c) => match c.get_device_info().await {
             Ok(info) => {
                 shared.update(|s| {
                     s.connected = true;
-                    s.rpc_addr = addr.to_string();
+                    s.rpc_addr = resolved_addr.clone();
                     s.device_info = Some(info.clone());
-                    s.status_line =
-                        format!("Connected to {} ({}) @ {}", info.serial_number, info.board_name, addr);
+                    s.status_line = format!(
+                        "Connected to {} ({}) @ {}",
+                        info.serial_number, info.board_name, resolved_addr
+                    );
                 });
                 emit(AppEvent::Connected {
-                    addr: addr.to_string(),
+                    addr: resolved_addr.clone(),
                     info: info.clone(),
                 });
                 if let Ok(awg) = c.awg_get_state().await {

@@ -21,6 +21,7 @@ typedef struct {
   uint32_t tx_packets;
   uint32_t rx_errors;
   uint8_t mac[6];
+  char ipv6_ll[48];
 } nb_eth_ch32h417_info_t;
 
 void nb_eth_ch32h417_get_info(nb_eth_ch32h417_info_t* out);

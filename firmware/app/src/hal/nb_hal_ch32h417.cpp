@@ -780,12 +780,22 @@ void FwGetInfo(nearlybench_v1_FirmwareInfo* info) {
 #if IS_ENABLED(CONFIG_NEARLYBENCH_ETH_CH32H417)
   nb_eth_ch32h417_info_t eth{};
   nb_eth_ch32h417_get_info(&eth);
-  std::snprintf(info->status_message, sizeof(info->status_message),
-                "%.40s ETH=%s%uM(%u/%u)", g_fw.status_message,
-                eth.link_up ? "UP:" : "DN:",
-                static_cast<unsigned>(eth.speed_mbps),
-                static_cast<unsigned>(eth.rx_packets),
-                static_cast<unsigned>(eth.tx_packets));
+  if (eth.ipv6_ll[0] != '\0') {
+    std::snprintf(info->status_message, sizeof(info->status_message),
+                  "%.38s ETH=%s%uM(%u/%u) V6=%s", g_fw.status_message,
+                  eth.link_up ? "UP:" : "DN:",
+                  static_cast<unsigned>(eth.speed_mbps),
+                  static_cast<unsigned>(eth.rx_packets),
+                  static_cast<unsigned>(eth.tx_packets),
+                  eth.ipv6_ll);
+  } else {
+    std::snprintf(info->status_message, sizeof(info->status_message),
+                  "%.40s ETH=%s%uM(%u/%u)", g_fw.status_message,
+                  eth.link_up ? "UP:" : "DN:",
+                  static_cast<unsigned>(eth.speed_mbps),
+                  static_cast<unsigned>(eth.rx_packets),
+                  static_cast<unsigned>(eth.tx_packets));
+  }
 #else
   std::strncpy(info->status_message, g_fw.status_message,
                sizeof(info->status_message) - 1);

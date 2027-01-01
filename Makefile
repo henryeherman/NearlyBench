@@ -5,7 +5,7 @@ IMAGE ?= nearlybench-dev:latest
 DOCKER_RUN := ./scripts/docker-run.sh
 ARGS ?= --help
 
-.PHONY: help setup docker-build west-init fw-qemu fw-qemu-virtbus fw-qemu-riscv fw-frdm fw-ch32h417 probe-ch32h417 reset-ch32h417 flash-ch32h417 nb-ch32h417 app-ch32h417 verify-ch32h417-hw nb-eth app-eth verify-ch32h417-eth fw-native fw-test spice-test spice-plots rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up sim-up-virtbus sim-up-riscv app mcp-app teach-demo nb mcp verify-e2e verify-virtbus verify-riscv test-integration test coverage eol-check clean distclean all shell
+.PHONY: help setup docker-build west-init fw-qemu fw-qemu-virtbus fw-qemu-riscv fw-frdm fw-ch32h417 probe-ch32h417 reset-ch32h417 flash-ch32h417 nb-ch32h417 app-ch32h417 verify-ch32h417-hw nb-eth app-eth nb-ipv6 app-ipv6 verify-ch32h417-eth fw-native fw-test spice-test spice-plots rust-build rust-test rust-lint web-install web-build web-test web-coverage web-dev sim-up sim-up-virtbus sim-up-riscv app mcp-app teach-demo nb mcp verify-e2e verify-virtbus verify-riscv test-integration test coverage eol-check clean distclean all shell
 
 help:
 	@echo "NearlyBench Docker-backed build, simulation, test & hardware targets (see docs/MAKE_TARGETS.md):"
@@ -36,7 +36,9 @@ help:
 	@echo "  make verify-ch32h417-hw - Run 6-stage automated real-silicon HIL acceptance suite on connected nanoCH32H417"
 	@echo "  make nb-eth ARGS='info' - Run CLI pw_rpc over 100M Ethernet ($(BOARD_IP):$(BOARD_RPC_PORT))"
 	@echo "  make app-eth          - Launch desktop GUI (nb-app) over 100M Ethernet ($(BOARD_IP):$(BOARD_RPC_PORT))"
-	@echo "  make verify-ch32h417-eth - Run 5-stage 100M Ethernet ping + TCP pw_rpc + burst test against $(BOARD_IP)"
+	@echo "  make nb-ipv6 ARGS='info' - Run CLI pw_rpc via zero-config IPv6 Link-Local discovery (no static IPv4 needed)"
+	@echo "  make app-ipv6         - Launch desktop GUI (nb-app) via zero-config IPv6 Link-Local auto-discovery"
+	@echo "  make verify-ch32h417-eth - Run 6-stage dual-stack IPv6 Link-Local + IPv4 100M Ethernet test suite"
 	@echo ""
 	@echo "Host Builds (Rust & WebGL2/WebUSB):"
 	@echo "  make rust-build       - Build Rust workspace (proto, core, plantsim, sim, cli, agent, desktop app)"
@@ -150,6 +152,12 @@ nb-eth:
 
 app-eth:
 	DOCKER_EXTRA_ARGS="--network host -e DISPLAY=$${DISPLAY:-:0} -v /tmp/.X11-unix:/tmp/.X11-unix" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb-app --rpc $(BOARD_IP):$(BOARD_RPC_PORT) --control-http 127.0.0.1:$(APP_RPC_PORT)'
+
+nb-ipv6:
+	DOCKER_EXTRA_ARGS="--network host" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb --rpc auto $(ARGS)'
+
+app-ipv6:
+	DOCKER_EXTRA_ARGS="--network host -e DISPLAY=$${DISPLAY:-:0} -v /tmp/.X11-unix:/tmp/.X11-unix" $(DOCKER_RUN) '/workspace/host/rust/target/debug/nb-app --rpc auto --control-http 127.0.0.1:$(APP_RPC_PORT)'
 
 verify-ch32h417-eth:
 	BOARD_IP=$(BOARD_IP) BOARD_RPC_PORT=$(BOARD_RPC_PORT) ./scripts/verify-ch32h417-eth.sh

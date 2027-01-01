@@ -19,7 +19,11 @@
 #include <zephyr/kernel.h>
 #include <zephyr/net/ethernet.h>
 #include <zephyr/net/net_if.h>
+#include <zephyr/net/net_ip.h>
 #include <zephyr/net/net_pkt.h>
+#if IS_ENABLED(CONFIG_DNS_SD)
+#include <zephyr/net/dns_sd.h>
+#endif
 
 #include <hal_ch32fun.h>
 
@@ -544,8 +548,25 @@ void nb_eth_ch32h417_get_info(nb_eth_ch32h417_info_t *out)
 {
 	if (out != NULL) {
 		*out = g_eth.info;
+		out->ipv6_ll[0] = '\0';
+#if IS_ENABLED(CONFIG_NET_IPV6)
+		if (g_eth.iface != NULL) {
+			const struct net_in6_addr *ll =
+				net_if_ipv6_get_ll(g_eth.iface, NET_ADDR_ANY_STATE);
+			if (ll != NULL) {
+				(void)net_addr_ntop(NET_AF_INET6, ll, out->ipv6_ll,
+						    sizeof(out->ipv6_ll));
+			}
+		}
+#endif
 	}
 }
+
+#if IS_ENABLED(CONFIG_DNS_SD)
+DNS_SD_REGISTER_TCP_SERVICE(nearlybench_rpc, CONFIG_NET_HOSTNAME,
+			    "_nearlybench", "local", DNS_SD_EMPTY_TXT,
+			    CONFIG_NEARLYBENCH_RPC_TCP_PORT);
+#endif
 
 static DEVICE_API(ethernet, eth_h417_api) = {
 	.iface_api.init = eth_h417_iface_init,
