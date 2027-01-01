@@ -297,7 +297,7 @@ kicad-drc:
 	$(KICAD_RUN) 'mkdir -p /workspace/hardware/kicad/out && kicad-cli pcb drc --exit-code-violations --output /workspace/hardware/kicad/out/drc.rpt $(KICAD_PCB) && cat /workspace/hardware/kicad/out/drc.rpt'
 
 kicad-render:
-	$(KICAD_RUN) 'mkdir -p /workspace/hardware/kicad/out/svg /workspace/hardware/kicad/out/png && kicad-cli sch export svg --output /workspace/hardware/kicad/out/svg $(KICAD_SCH) && python3 -c "import glob, os, cairosvg; [cairosvg.svg2png(url=f, write_to=f\"/workspace/hardware/kicad/out/png/{os.path.basename(f)[:-4]}.png\", scale=1.5) for f in sorted(glob.glob(\"/workspace/hardware/kicad/out/svg/*.svg\"))]; print(\"Rendered\", len(glob.glob(\"/workspace/hardware/kicad/out/png/*.png\")), \"PNG sheets\")"'
+	$(KICAD_RUN) 'rm -rf /workspace/hardware/kicad/out/svg /workspace/hardware/kicad/out/png && mkdir -p /workspace/hardware/kicad/out/svg /workspace/hardware/kicad/out/png && kicad-cli sch export svg --output /workspace/hardware/kicad/out/svg $(KICAD_SCH) && python3 -c "import glob, os, cairosvg; [cairosvg.svg2png(url=f, write_to=f\"/workspace/hardware/kicad/out/png/{os.path.basename(f)[:-4]}.png\", scale=1.5) for f in sorted(glob.glob(\"/workspace/hardware/kicad/out/svg/*.svg\"))]; print(\"Rendered\", len(glob.glob(\"/workspace/hardware/kicad/out/png/*.png\")), \"PNG sheets\")"'
 
 kicad-gui:
 	DOCKER_EXTRA_ARGS="--network host -e DISPLAY=$${DISPLAY:-:0} -v /tmp/.X11-unix:/tmp/.X11-unix" $(KICAD_RUN) 'kicad $(KICAD_PROJ)'
