@@ -68,7 +68,7 @@ MCU_PIN_MAP: dict[str, str] = {
     "26": "SCOPE_HSADC0",        # PC0 (20 MSPS HSADC0 — guard w/ L1 GND!)
     "27": "LED_GRN",             # PC1
     "28": "LED_RED",             # PC2
-    "29": "NC",                  # PC3 (spare)
+    "29": "DMM_CAL_EN",          # PC3 (isolates CAL_BUS from DMM_EXC_NODE)
     "30": "3V3_DIG",             # VDDIO
     "31": "GND",                 # VSSA
     "32": "VREFP_ANA",           # VREFP (RC-filtered 3V3_ANA — SI-01)
@@ -84,7 +84,7 @@ MCU_PIN_MAP: dict[str, str] = {
     "42": "SCOPE_ADC2",          # PA7
     "43": "VBUS_5V_ADC",         # PC4 (11:1 USB1 sense)
     "44": "VBUS_PD_ADC",         # PC5 (11:1 J3 PD sense)
-    "45": "AFE_CH2_SEL1",        # PB0
+    "45": "DMM_OHM_EN_N",        # PB0 (active-LOW enables 2.500V Ohms excitation)
     "46": "CAL_MUX_S0",          # PB1
     "47": "QSPI_CLK",            # PB2
     "48": "DIO_DIR3",            # PF11
