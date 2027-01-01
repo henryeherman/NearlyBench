@@ -1,7 +1,7 @@
 # NearlyBench Rev1 KiCad Schematic Capture & Pre-Layout Checklist (`WCH CH32H417QEU6` POR)
 
 > **Plan of Record (POR):** **WCH `CH32H417QEU6`** (QFN-128, dual RISC-V QingKe V5F @ 480 MHz + V3F @ 120 MHz)
-> **Target Qty 25 BOM:** **~\$29.90** ([`hardware/bom/bom_qty25.csv`](../hardware/bom/bom_qty25.csv)) — *external Class II 30W–65W USB-C PD wall brick is user-supplied and excluded from the BOM.*
+> **Target Qty 25 BOM:** **~\$30.30** ([`hardware/bom/bom_qty25.csv`](../hardware/bom/bom_qty25.csv)) — *external Class II 30W–65W USB-C PD wall brick is user-supplied and excluded from the BOM.*
 > **Rev1 Scope ADC Architecture:** **Internal `20 MSPS` 10-bit `HSADC0` (`PC0`) + dual synchronized 12-bit `ADC1`/`ADC2` (`PA4–PA7`)** (already verified live on `nanoCH32H417` silicon). An external dual ADC (e.g., `AD9288BSTZ-40` or faster on the 32-bit `UHSIF` bus) is explicitly **deferred to Rev2/Pro** for simultaneous dual-channel `>10 MSPS/ch` streaming.
 > **Legacy Archive:** Earlier NXP `MCX N947` 1.5 kV USB-isolated BOM and pinout are preserved in [`hardware/bom/bom_mcxn947_legacy.csv`](../hardware/bom/bom_mcxn947_legacy.csv) and [`docs/PINOUT_MCXN947.md`](PINOUT_MCXN947.md).
 
@@ -45,6 +45,8 @@ Use this checklist as a hard gate before freezing the Rev1 KiCad schematic and s
   - Place `SMBJ24CA` (bidirectional 24V TVS) immediately at `J3` `VBUS` entry (`<5 mm` from connector) to clamp hot-plug inductive cable ringing.
   - Follow with an `AO3401A` (or 30V/4A P-FET rated for `Vds ≥ 30V`, `Vgs` clamped with `12V` Zener + `100 kΩ` / `100 nF` RC gate network) soft-start switch to limit bulk capacitor inrush current (`<500 mA` peak) per USB-C PD spec.
 - [ ] **Floating Operation Note (Excluded Brick):** Document on the schematic & rear FR4 end-plate silkscreen: *"Power via Class II (double-insulated, 2-prong) 30W–65W USB-C PD wall brick on `J3` + Ethernet on `J11` for 1.5 kVrms floating measurements."*
+- [ ] **`VBUS_5V` (`USB1`) & `VBUS_PD` (`J3`) 11:1 ADC Sense Dividers (`PC4`/`PC5`):**
+  - Place matched `100 kΩ / 10 kΩ` (`1%`, `0402`) dividers + `100 nF` filter caps from `USB1` `VBUS` → **`PC4`** and `J3` `VBUS` → **`PC5`** (`20 V → 1.82 V`, safe up to `36 V`) to independently verify negotiated PD tier (`5/9/12/15/20 V`), select `POWER_MODE_USB_5V_REDUCED`, and measure cable/charger voltage sag under the `10 Ω` BIST pulse.
 
 ---
 
@@ -73,8 +75,12 @@ Use this checklist as a hard gate before freezing the Rev1 KiCad schematic and s
 - [ ] **High-Side Telemetry (`3× INA219/INA226`) & Digipot Steering (`MCP4251`):**
   - Verify distinct I2C addresses on `V+`, `V-`, and `V_PWR` `INA219`/`INA226` monitors (`0x40`, `0x41`, `0x44`) with Kelvin-routed shunt sense pairs (`0.1 Ω 1%` on `V+`/`V-`, `0.05 Ω 1%` on `V_PWR`).
   - Confirm `V_PWR` buck feedback divider + `MCP4251` defaults to a **safe low output voltage (`≤1.2 V`)** at cold boot before MCU initialization.
-- [ ] **Thermal Pad Coupling to Extruded Aluminum Enclosure:**
+- [ ] **Thermal Pad Coupling to Extruded Aluminum Enclosure & `TMP102`/`LM75A` Sensor:**
   - Place `OPA2544T` (`V+`/`V-` linear stage, up to ~3–4W worst-case dissipation during short-circuit foldback) and the `V_PWR` 3A buck + inductor along a clear top-side thermal zone with exposed copper/thermal vias sized for **`1–2 mm` electrically insulating silicone thermal pads** pressed firmly against the extruded aluminum enclosure wall/ceiling.
+  - Place a **`TMP102` or `LM75A`** I2C temperature sensor (`0x48`, sharing the `INA219`/`INA226` I2C bus — 0 extra pins) `<5 mm` from `OPA2544T` / `V_PWR` for real closed-loop thermal derating (`>70 °C` throttle, `>85 °C` cutoff) and EOL missing-thermal-pad soak detection.
+- [ ] **Switched BIST Pulse Dummy Loads (`PE0` `100 Ω`, `PE1` `10 Ω` w/ Hardware RC Pulse Guard):**
+  - `V+`/`V-` dummy load: `100 Ω` (`0.5W` `1206`) switched by `2N7002` on **`PE0`** (`50 mA` @ `5.0 V` = `0.25 W`) to verify closed-loop `INA219` shunt & regulation under load.
+  - `V_PWR` high-current pulse load: `10 Ω` (`2W` `2512` pulse-rated) switched by `AO3400A` on **`PE1`** through a **mandatory AC-coupled hardware RC one-shot (`1 µF` + `47 kΩ` to GND, max ~30–50 ms hardware pulse)** — pulsed strictly at `V_PWR = 5.0 V` (`0.50 A`, `~50 mJ` per 20 ms pulse) so a firmware crash or SWD breakpoint can **never** latch `10 Ω` on continuously!
 
 ---
 
@@ -90,8 +96,8 @@ Use this checklist as a hard gate before freezing the Rev1 KiCad schematic and s
   - Follow each `LMH6643MA` AWG line driver with a **`50 Ω` resistor rated `≥1W`** (single `2512` 1W or `2× 100 Ω` `1206` 0.5W in parallel) so a student shorting AWG1/AWG2 continuously to `GND` or `±15V` cannot smoke the termination resistor (verified in PySpice `test_analog_circuits.py`).
 - [ ] **DMM ±30V Protection & Excitation `BAT54S` Negative Clamp:**
   - Include the `220 Ω` `0603` resettable PTC + blocking diode on the DMM Ω-mode current excitation rail AND the **`BAT54S` negative-voltage clamp** directly on the DMM sense/excitation node so applying `-30V` in Ω mode clamps cleanly above `-0.4 V` at `PA3` (`ADC` input) without reverse-biasing the excitation source or MCU ESD diode.
-- [ ] **BIST & Self-Calibration Mux (`74HC4053D` + `REF3025` + `10.00 kΩ`):**
-  - Route `GND`, `2.500V` (`REF3025AIDBZR`), `10.00 kΩ ±0.1%` golden load, and AWG/PSU loopback taps through `74HC4053D` for 100% zero-wire BIST and CRC-32 self-calibration.
+- [ ] **8:1 BIST & Self-Calibration Mux (`74HC4051D`/`TMUX1108`), 3-Decade DMM Cal Resistors & Fast-Edge Step Injection (`PA8`):**
+  - Upgrade the internal calibration mux to an **8:1 analog mux (`74HC4051D` or `TMUX1108`)** routing: (0) `GND`, (1) `2.500V` (`REF3025AIDBZR`), (2) **`100 Ω ±0.1%`** (catches `220 Ω` PTC / mux `R_on` drift), (3) **`10.00 kΩ ±0.1%`** (mid-range Ohm slope), (4) **`100 kΩ ±0.1%`** (catches flux / `BAT54S` leakage), (5) `AWG1/2` loopback, (6) `PSU` / `VREF_OUT` sense tap, and (7) **`PA8` (`TIM1_CH1`) fast-edge CMOS step** via `1 kΩ` / `1.0 Vpp` divider (verifies `15 pF/135 pF` Scope AFE 1×/10× compensation and `20 MSPS` `HSADC0` step settling via `rise_time_ms` & `deriv_ch1`). Keep `PA8` driven LOW/idle outside BIST! See [`docs/SELF_TEST_AND_CALIBRATION.md`](SELF_TEST_AND_CALIBRATION.md) for the complete self-test architecture.
 
 ---
 
