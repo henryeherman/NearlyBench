@@ -99,14 +99,14 @@ float ConfigureTimerTrgo(TIM_TypeDef* tim, uint32_t tim_clk_hz, float target_hz)
     if (arr > 0xFFFFu) arr = 0xFFFFu;
   }
 
-  tim->CTLR1 = 0;
+  tim->CTLR1 = (1u << 2);  // URS = 1: only counter overflow generates TRGO (not SWEVGR UG)
   tim->PSC = static_cast<uint16_t>(psc);
   tim->ATRLR = static_cast<uint16_t>(arr);
   tim->CNT = 0;
   tim->CTLR2 = 0x0020u;  // MMS = 010: Update event selected as TRGO
-  tim->SWEVGR = 0x0001u;  // UG: latch PSC/ATRLR immediately
+  tim->SWEVGR = 0x0001u;  // UG: latch PSC/ATRLR immediately without triggering TRGO
   tim->INTFR = 0;
-  tim->CTLR1 = 0x0001u;  // CEN = 1
+  tim->CTLR1 = (1u << 2) | 0x0001u;  // URS = 1 | CEN = 1
 
   return static_cast<float>(tim_clk_hz) /
          (static_cast<float>(psc + 1u) * static_cast<float>(arr + 1u));
@@ -358,18 +358,25 @@ bool CaptureHsadcBurst(uint32_t sample_rate_hz, uint32_t num_samples,
   const uint32_t actual_hz = 480000000u / (clk_div + 1u);
 
   const uint32_t n = std::clamp(num_samples, 16u, static_cast<uint32_t>(kMaxScopeSamples));
+  // Discard initial pipeline/reference settling samples after HSADC power-up.
+  // g_hsadc_buf0 spans 0x20154000..0x20154FFF (2048 16-bit samples), plenty for 512 + 32.
+  constexpr uint32_t kHsadcDiscard = 32u;
+  const uint32_t total = n + kHsadcDiscard;
 
   HSADC->CFGR = 0;
   HSADC->STATR = HSADC_EOCIF | HSADC_DMAIF | HSADC_BURSTIF;
   HSADC->ADDR0 = reinterpret_cast<uint32_t>(g_hsadc_buf0);
   HSADC->ADDR1 = reinterpret_cast<uint32_t>(g_hsadc_buf1);
 
-  // Single burst transfer of `n` 16-bit words into g_hsadc_buf0
-  HSADC->CTLR2 = (n & 0xFFFFu);  // BurstMode_DMA_LastTransferLen = n, BurstMode_TransferLen = 0
-  // DMA_LEN = n - 1, BURST_EN = 1, PPMODE = 0, CLKDIV, 16-bit width (0), CHSEL = 0 (PC0), DMAEN = 1
-  HSADC->CFGR = (((n - 1u) & 0xFFFFu) << 16) | HSADC_BURST_EN |
-                ((clk_div & 0x3Fu) << 8) | HSADC_DMAEN;
+  // Single burst transfer of `total` 16-bit words into g_hsadc_buf0
+  HSADC->CTLR2 = (total & 0xFFFFu);  // BurstMode_DMA_LastTransferLen = total, TransferLen = 0
+  // DMA_LEN = total - 1, BURST_EN = 1, PPMODE = 0, CLKDIV, 16-bit width (0),
+  // First_Conversion_Cycle_11 (0x60), CHSEL = 0 (PC0), DMAEN = 1
+  HSADC->CFGR = (((total - 1u) & 0xFFFFu) << 16) | HSADC_BURST_EN |
+                ((clk_div & 0x3Fu) << 8) | 0x00000060u | HSADC_DMAEN;
   HSADC->CFGR |= HSADC_EN;
+  // Let internal HSADC reference and S&H bias stabilize before starting burst
+  k_busy_wait(25);
   HSADC->CTLR1 = HSADC_BURSTEND;
   HSADC->CTLR1 |= HSADC_START;
 
@@ -389,7 +396,7 @@ bool CaptureHsadcBurst(uint32_t sample_rate_hz, uint32_t num_samples,
 
   const float ch2_dc = ReadAdc2Volts(5, 4) - kMidscaleVolts;
   for (uint32_t i = 0; i < n; ++i) {
-    const uint16_t raw10 = g_hsadc_buf0[i] & 0x03FFu;
+    const uint16_t raw10 = g_hsadc_buf0[kHsadcDiscard + i] & 0x03FFu;
     if (ch1_v) ch1_v[i] = (static_cast<float>(raw10) / 1023.0f) * kVddaVolts - kMidscaleVolts;
     if (ch2_v) ch2_v[i] = ch2_dc;
   }
@@ -428,6 +435,12 @@ bool CaptureScopeDual(uint32_t sample_rate_hz, uint32_t num_samples,
   ADC2->RSQR1 = 0;
   ADC2->RSQR3 = 5u;  // PA5 (DAC2 / Scope CH2)
 
+  // Clear any stale EOC/data left by prior single-shot DMM/VREFINT reads
+  (void)ADC1->RDATAR;
+  (void)ADC2->RDATAR;
+  ADC1->STATR = 0;
+  ADC2->STATR = 0;
+
   // Configure Dual Regular Simultaneous mode on ADC1 + ADC2
   ADC1->CTLR1 = kAdcModeRegSimult;
   ADC2->CTLR1 = kAdcModeRegSimult;
@@ -436,10 +449,15 @@ bool CaptureScopeDual(uint32_t sample_rate_hz, uint32_t num_samples,
   // ADC1 triggered on TIM3 TRGO, with DMA enabled
   ADC1->CTLR2 = ADC_ADON | ADC_TSVREFE | (1u << 8) | ADC_EXTTRIG | kAdcTrigT3Trgo | (1u << 7);
 
+  // Discard first 2 conversions after channel/mode switch so mux S&H settling
+  // never contaminates sample[0]. g_adc_dual_buf spans 0x20151000..0x20153FFF (3072 words).
+  constexpr uint32_t kAdcDualDiscard = 2u;
+  const uint32_t total = n + kAdcDualDiscard;
+
   // Configure DMA1_Channel1: 32-bit periph (&ADC1->RDATAR) -> 32-bit shared SRAM, one-shot
   DMA1_Channel1->PADDR = reinterpret_cast<uint32_t>(&ADC1->RDATAR);
   DMA1_Channel1->MADDR = reinterpret_cast<uint32_t>(g_adc_dual_buf);
-  DMA1_Channel1->CNTR = n;
+  DMA1_Channel1->CNTR = total;
   // DIR=0(P2M), CIRC=0, MINC=1(bit7), PSIZE=32b(2<<8), MSIZE=32b(2<<10), PL=VeryHigh(3<<12)
   DMA1_Channel1->CFGR = (1u << 7) | (2u << 8) | (2u << 10) | (3u << 12);
   SetDmaMux(0, kDmaReqAdc1);  // DMA_MuxChannel1 (0-indexed 0) -> ADC1
@@ -448,7 +466,8 @@ bool CaptureScopeDual(uint32_t sample_rate_hz, uint32_t num_samples,
   const float actual_hz = ConfigureTimerTrgo(TIM3, g_diag.hclk_hz, static_cast<float>(target_rate));
 
   // Wait for DMA1 Channel 1 Transfer Complete (TCIF1 = bit 1)
-  const int64_t deadline = k_uptime_get() + static_cast<int64_t>((n * 1000u) / target_rate) + 250;
+  const int64_t deadline =
+      k_uptime_get() + static_cast<int64_t>((total * 1000u) / target_rate) + 250;
   bool ok = false;
   while (k_uptime_get() <= deadline) {
     if (DMA1->INTFR & (1u << 1)) {
@@ -472,7 +491,7 @@ bool CaptureScopeDual(uint32_t sample_rate_hz, uint32_t num_samples,
   if (!ok) return false;
 
   for (uint32_t i = 0; i < n; ++i) {
-    const uint32_t packed = g_adc_dual_buf[i];
+    const uint32_t packed = g_adc_dual_buf[kAdcDualDiscard + i];
     const uint16_t raw1 = static_cast<uint16_t>(packed & 0x0FFFu);
     const uint16_t raw2 = static_cast<uint16_t>((packed >> 16) & 0x0FFFu);
     if (ch1_v) ch1_v[i] = AdcCodeToVolts(raw1) - kMidscaleVolts;

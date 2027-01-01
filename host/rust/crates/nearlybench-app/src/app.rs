@@ -255,6 +255,9 @@ impl NearlyBenchApp {
                     }
                 }
                 AppEvent::ScopeData(snap) => {
+                    if snap.frame.sample_rate_hz > 0 {
+                        self.scope_rate_hz = snap.frame.sample_rate_hz;
+                    }
                     self.last_scope = Some(snap);
                 }
                 AppEvent::AwgState(st) => {
@@ -658,15 +661,39 @@ impl NearlyBenchApp {
         ui.add_space(6.0);
     }
 
+    fn format_sample_rate(hz: u32) -> String {
+        if hz >= 1_000_000 && hz.is_multiple_of(1_000_000) {
+            format!("{} MSPS", hz / 1_000_000)
+        } else if hz >= 1_000_000 {
+            format!("{:.2} MSPS", (hz as f64) / 1_000_000.0)
+        } else if hz >= 1_000 {
+            format!("{} kSPS", hz / 1_000)
+        } else {
+            format!("{hz} SPS")
+        }
+    }
+
     fn ui_scope_tab(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label("Sample Rate:");
             egui::ComboBox::from_id_salt("scope_rate")
-                .selected_text(format!("{} kSPS", self.scope_rate_hz / 1000))
+                .selected_text(Self::format_sample_rate(self.scope_rate_hz))
                 .show_ui(ui, |ui| {
-                    for &r in &[10_000u32, 50_000, 100_000, 250_000, 1_000_000, 10_000_000] {
+                    for &r in &[
+                        10_000u32,
+                        50_000,
+                        100_000,
+                        250_000,
+                        1_000_000,
+                        10_000_000,
+                        20_000_000,
+                    ] {
                         if ui
-                            .selectable_value(&mut self.scope_rate_hz, r, format!("{} kSPS", r / 1000))
+                            .selectable_value(
+                                &mut self.scope_rate_hz,
+                                r,
+                                Self::format_sample_rate(r),
+                            )
                             .clicked()
                         {
                             self.send_scope_config();

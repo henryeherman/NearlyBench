@@ -31,7 +31,7 @@ run_in_docker() {
 
 echo "=== [1/6] WCH-LinkE SWD Probe & Reset ==="
 run_in_docker "wlink status | grep -E 'Connected to WCH-Link|Attached chip|Chip ESIG' && wlink reset"
-sleep 0.3
+sleep 1.5
 
 echo "=== [2/6] Live pw_rpc SystemService.GetDeviceInfo & Ping ==="
 run_in_docker "python3 - << 'PY'
@@ -87,12 +87,24 @@ assert 4750.0 <= ch2['freq_hz'] <= 5250.0, ch2
 assert 1.60 <= ch2['vpp_v'] <= 2.00, ch2
 
 hs = nb('scope', '--rate', '20000000', '--samples', '256')
-print(f'  HSADC Burst: rate={hs[\"sample_rate_hz\"]}Hz frame_id={hs[\"frame_id\"]} ch1_vmean={hs[\"ch1_stats\"][\"vmean_v\"]:.3f}V')
+print(f'  HSADC Burst: rate={hs[\"sample_rate_hz\"]}Hz frame_id={hs[\"frame_id\"]} '
+      f'ch1_vmean={hs[\"ch1_stats\"][\"vmean_v\"]:.3f}V vpp={hs[\"ch1_stats\"][\"vpp_v\"]:.3f}V')
 assert hs['sample_rate_hz'] == 20000000, hs
+assert hs['ch1_stats']['vpp_v'] < 0.12, f'HSADC startup/settling transient too large: {hs[\"ch1_stats\"]}'
 
-# Restore default 1 kHz / 2 kHz boot tones
+# Verify zero sample-0 glitch on 100 kSPS dual ADC1/ADC2 with flat DC setpoints
+nb('awg', '--ch', '0', '--wave', 'dc', '--offset', '0.5')
+nb('awg', '--ch', '1', '--wave', 'dc', '--offset', '-0.5')
+dc = nb('scope', '--rate', '100000', '--samples', '256')
+print(f'  DC Flatness 100kSPS: CH1={dc[\"ch1_stats\"][\"vmean_v\"]:.3f}V ({dc[\"ch1_stats\"][\"vpp_v\"]:.4f}Vpp), '
+      f'CH2={dc[\"ch2_stats\"][\"vmean_v\"]:.3f}V ({dc[\"ch2_stats\"][\"vpp_v\"]:.4f}Vpp)')
+assert dc['ch1_stats']['vpp_v'] < 0.05, dc['ch1_stats']
+assert dc['ch2_stats']['vpp_v'] < 0.05, dc['ch2_stats']
+
+# Restore default 1 kHz / 2 kHz boot tones & 100 kSPS scope rate
 nb('awg', '--ch', '0', '--wave', 'sine', '--freq', '1000', '--vpp', '2.0')
 nb('awg', '--ch', '1', '--wave', 'triangle', '--freq', '2000', '--vpp', '1.0')
+nb('scope', '--rate', '100000', '--samples', '256')
 
 print('=== [6/6] DMM, PSU Telemetry, Calibration CRC & CMSIS-DAP Status ===')
 dmm = nb('dmm', '--mode', 'volts_dc')

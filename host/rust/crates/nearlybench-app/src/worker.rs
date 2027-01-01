@@ -456,7 +456,12 @@ pub async fn run_worker_async(
                                     obj.insert("ch2_volts".to_string(), json!(ch2_v));
                                 }
                             }
-                            shared.update(|s| s.last_scope = Some(snap.summary.clone()));
+                            shared.update(|s| {
+                                if snap.summary.sample_rate_hz > 0 {
+                                    s.scope_rate_hz = snap.summary.sample_rate_hz;
+                                }
+                                s.last_scope = Some(snap.summary.clone());
+                            });
                             emit(AppEvent::ScopeData(snap));
                             reply_ok(reply, summary_val);
                         }
@@ -1018,7 +1023,12 @@ pub async fn run_worker_async(
                 {
                     Ok(frame) => {
                         let snap = build_scope_snapshot(frame);
-                        shared.update(|s| s.last_scope = Some(snap.summary.clone()));
+                        shared.update(|s| {
+                                if snap.summary.sample_rate_hz > 0 {
+                                    s.scope_rate_hz = snap.summary.sample_rate_hz;
+                                }
+                                s.last_scope = Some(snap.summary.clone());
+                            });
                         emit(AppEvent::ScopeData(snap));
                     }
                     Err(e) => {

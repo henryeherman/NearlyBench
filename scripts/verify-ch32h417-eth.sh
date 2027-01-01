@@ -63,8 +63,9 @@ for _ in range(10):
 elapsed = time.monotonic() - t_start
 print(f'  10 full 512-sample dual-channel scope CLI round-trips in {elapsed:.2f}s ({10.0/elapsed:.1f} fps via CLI!)')
 
-# Restore default 1 kHz / 2 kHz waveforms
+# Restore default 1 kHz / 2 kHz waveforms & 100 kSPS scope rate
 nb('awg', '--ch', '0', '--wave', 'sine', '--freq', '1000', '--vpp', '2.0')
 nb('awg', '--ch', '1', '--wave', 'triangle', '--freq', '2000', '--vpp', '1.0')
+nb('scope', '--rate', '100000', '--samples', '256')
 print('ALL 5 REAL-HARDWARE ETHERNET STAGES PASSED ON PHYSICAL CH32H417QEU6!')
 PY"
