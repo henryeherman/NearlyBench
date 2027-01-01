@@ -37,9 +37,7 @@ All symbols and footprints are strictly audited via `make kicad-verify-libs` ([`
 ### Two Real-World BOM Catches Found During Live JLCPCB Verification!
 Before starting schematic capture, our live JLCPCB database audit caught two critical part-number traps:
 1. **`USB1` (5 Gbps USB 3.0) vs. `J3` (Power-Only USB-C PD):** `TYPE-C-31-M-12` (`C165948`, 367k in stock) is a **16-pin USB 2.0/PD receptacle** (ideal for `J3`), whereas **`USB1` SuperSpeed requires a 24-pin receptacle** — we fetched and verified **`TYPE-C 24P QT` (`C2681555`, 74k in stock, 27 pads incl. shield)** for `USB1`!
-2. **`DIO 0–7` Level Shifter (`SN74LVC4T245` does not exist!):** TI's `4T245` is **`SN74AVC4T245` (max `3.6 V` — NOT `5.0 V` tolerant!)**. For full `1.8V / 3.3V / 5.0V` `VREF_OUT` support, we verified two real high-stock `1.65V–5.5V` TI options in our library:
-   - **Recommended (`8× SN74LVC1T45DBVR`, `C7843`, 349k in stock, `~\$0.40` total):** True per-pin `DIR` (handles simultaneous UART TX+RX, SPI MOSI+MISO, SWDIO turnaround, and 8-ch Logic Analyzer), plus automatic **`I_off` Hi-Z** on both A & B ports whenever `VREF_OUT` is switched to `0 V` during zero-wire A-side BIST!
-   - **Alternative (`SN74LVC8T245PWR`, `C27643`, 40k in stock):** Single 8-ch IC with `OE#` (shared `DIR`, requires separate `1T45`s for full-duplex UART/SPI).
+2. **`DIO 0–7` Level Shifter (Locked to `8× SN74LVC1T45DBVR`, `C7843`):** TI's `4T245` is **`SN74AVC4T245` (max `3.6 V` — NOT `5.0 V` tolerant!)**. Locked Rev1 to **`8× SN74LVC1T45DBVR`** (`C7843`, 349k in stock, `1.65V–5.5V`, `~\$0.40` total — drops BOM from `\$30.30` → **`\$30.00`**!) with true per-pin `DIR[0..7]` (`PE4`, `PE5`, `PF10–PF15`) and automatic **`I_off` Hi-Z** when `VREF_OUT = 0 V` for zero-wire A-side BIST!
 
 ---
 
@@ -55,7 +53,7 @@ The Rev1 project ([`hardware/kicad/nearlybench_rev1/`](../hardware/kicad/nearlyb
 | **Phase 4 (Scope AFE & Cal)** | `04_scope_afe_and_bist_mux.kicad_sch` | `CH1`/`CH2` BNCs, `1 MΩ \|\| 15 pF` ±15V dividers, `BAT54S`, `OPA2350UA` buffers, **post-buffer** `74HC4051D` AC/DC + 1×/10× mux, charge-bucket RC to `ADC1`/`ADC2`/`HSADC0` (`PC0`), `REF3025`, 8:1 BIST/Cal mux + `PA8` (`TIM1_CH1`) fast-edge step |
 | **Phase 5 (AWG & DMM)** | `05_awg_and_dmm.kicad_sch` | `DAC1`/`DAC2` 250 kHz Sallen-Key LPF, `LMH6643MA`, `≥1W` `50 Ω` terminations to `AWG1`/`AWG2` BNCs; DMM banana jack, ±30V divider, `220 Ω` PTC + blocking diode + `BAT54S` negative clamp, `100 Ω / 10.00 kΩ / 100 kΩ` 0.1% cal resistors |
 | **Phase 6 (Programmable PSU)** | `06_prog_psu_and_thermal.kicad_sch` | `TPS54302DDCR` `V_PWR` 3A buck + `MCP4251` digipot + `LM74700QDBVRQ1` back-to-back N-FET ideal diode + `SMBJ18CA`; `TPS5430DDAR` `-12V`; `OPA2544T` `±10V` `V+`/`V-` + `SMBJ12CA`; `3× INA219/226`; `TMP102` (`0x48`); `PE0` `100 Ω` & `PE1` RC-one-shot `10 Ω` pulse loads |
-| **Phase 7 (Protected DIO)** | `07_protected_dio_and_dap.kicad_sch` | `DIO 0–7` level shifters (`1.8/3.3/5.0 V`), `AO3401A`-gated `4.7 kΩ` `VREF_OUT` pull-ups, `100 kΩ` weak B-side PDs, `8× 220 Ω` PTCs, `4× BAT54S`, rear `2×6` shrouded header |
+| **Phase 7 (Protected DIO)** | `07_protected_dio_and_dap.kicad_sch` | `8× SN74LVC1T45DBVR` (`C7843`, `1.65–5.5V`, per-pin `DIR0..7` on `PE4/PE5/PF10–15`, `I_off` Hi-Z when `VREF_OUT=0V`), `AO3401A`-gated `4.7 kΩ` `VREF_OUT` pull-ups, `100 kΩ` weak B-side PDs, `8× 220 Ω` PTCs, `4× BAT54S`, rear `2×6` shrouded header |
 | **Phase 8 (Rev2 Expansion)** | `08_ext_adc_uhsif_dnp.kicad_sch` | DNP 50-mil `2×14` `J_EXT_ADC` (`UHSIF` 16-bit `{PD10–15, PF0–2, PC6–9, PA13–15}`, `PD9` w/ `22 Ω` series, `PB10`, `SPI3`, DNP `0 Ω` post-`OPA2350` taps) |
 
 ### Mandatory Per-Sheet Done Gate (Headless + Visual Discipline)

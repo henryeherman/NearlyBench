@@ -1,7 +1,7 @@
 # NearlyBench Rev1 KiCad Schematic Capture & Pre-Layout Checklist (`WCH CH32H417QEU6` POR)
 
 > **Plan of Record (POR):** **WCH `CH32H417QEU6`** (QFN-128, dual RISC-V QingKe V5F @ 480 MHz + V3F @ 120 MHz)
-> **Target Qty 25 BOM:** **~\$30.30** ([`hardware/bom/bom_qty25.csv`](../hardware/bom/bom_qty25.csv)) — *external Class II 30W–65W USB-C PD wall brick is user-supplied and excluded from the BOM.*
+> **Target Qty 25 BOM:** **~\$30.00** ([`hardware/bom/bom_qty25.csv`](../hardware/bom/bom_qty25.csv)) — *external Class II 30W–65W USB-C PD wall brick is user-supplied and excluded from the BOM.*
 > **Rev1 Scope ADC Architecture:** **Internal `20 MSPS` 10-bit `HSADC0` (`PC0`) + dual synchronized 12-bit `ADC1`/`ADC2` (`PA4–PA7`)** (already verified live on `nanoCH32H417` silicon). An external dual ADC (e.g., `AD9288BSTZ-40` or faster on the 32-bit `UHSIF` bus) is explicitly **deferred to Rev2/Pro** for simultaneous dual-channel `>10 MSPS/ch` streaming.
 > **Legacy Archive:** Earlier NXP `MCX N947` 1.5 kV USB-isolated BOM and pinout are preserved in [`hardware/bom/bom_mcxn947_legacy.csv`](../hardware/bom/bom_mcxn947_legacy.csv) and [`docs/PINOUT_MCXN947.md`](PINOUT_MCXN947.md).
 
@@ -104,12 +104,12 @@ Use this checklist as a hard gate before freezing the Rev1 KiCad schematic and s
 
 ---
 
-## 7. Protected Digital I/O (`DIO 0–7`: `SN74LVC4T245` + Switchable Pull-Ups)
+## 7. Protected Digital I/O (`DIO 0–7`: `8× SN74LVC1T45DBVR` + Switchable Pull-Ups)
 
-- [ ] **Dual `SN74LVC4T245PWR` Direction & `OE#` Tri-State Control:**
-  - Replace the legacy auto-direction `TXS0108E` completely with **`2× SN74LVC4T245PWR`** covering all 8 channels (`DIO 0–7`) with independent `VCCA = 3.3V` and `VCCB = VREF_OUT` (`1.8V / 3.3V / 5.0V` selectable).
-  - Connect dedicated MCU `SWDIO_DIR` control for clean 4–10 MHz **CMSIS-DAP v2 SWD** turnaround on `DIO 0–3` and bus direction control for Bus Pirate SPI/I2C/UART.
-  - Connect **`OE#`** (`10 kΩ` pull-up to `3.3V` so outputs stay safely Hi-Z during reset!) to an MCU GPIO so firmware can tri-state the B-side and run zero-wire **A-side PU/PD/Walking-1/0 BIST** (`RunLevelShifterBist()` in `firmware/app/src/hal/gpio_bist.cpp`).
+- [ ] **`8× SN74LVC1T45DBVR` (`C7843`) Per-Pin Direction & `I_off` Tri-State Control:**
+  - Use **`8× SN74LVC1T45DBVR`** (`SOT-23-6`, `1.65V–5.5V`, 420 Mbps, 349k in stock on JLCPCB — replaces both legacy `TXS0108E` and non-existent `SN74LVC4T245`, since TI's `SN74AVC4T245` is only `3.6V` max!) covering `DIO 0–7` with `VCCA = 3.3V` and `VCCB = VREF_OUT` (`1.8V / 3.3V / 5.0V` MCU-switched).
+  - Route true per-pin direction control **`DIR0..7`** (`PE4`, `PE5`/`SWDIO_DIR`, `PF10–PF15`) with `100 kΩ` pull-downs so every pin defaults safely to input (`B→A`) at reset while enabling full-duplex UART (`DIO 4/5`), SPI (`SCK/MOSI/MISO`), and 4–10 MHz **CMSIS-DAP v2 / WCH RV-SWD** turnaround (`DIO 1`).
+  - For zero-wire **A-side PU/PD/Walking-1/0 BIST** (`RunGpioBist()`), switch `VREF_OUT = 0V` (with a bleed pull-down) so all 8 `SN74LVC1T45DBVR` devices enter automatic **`I_off` High-Z** isolation on both A and B sides!
 - [ ] **Switchable B-Side `4.7 kΩ` Pull-Ups & `100 kΩ` Pull-Downs:**
   - Place `100 kΩ` weak pull-down resistors on all 8 B-side lines (`DIO 0–7`) plus a P-FET (`AO3401A`) gated bank of **`8× 4.7 kΩ`** pull-ups to `VREF_OUT`.
   - Dual purpose: provides authentic **Bus Pirate `P` command** switchable I2C/1-Wire pull-ups AND enables 100% zero-wire end-to-end **B-side open-PTC / solder-bridge BIST** (verified in `test_gpio_bist_clean_stuck_bridge_tristate_and_level_shifter`).

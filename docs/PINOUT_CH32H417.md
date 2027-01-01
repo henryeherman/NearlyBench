@@ -20,7 +20,7 @@
 
 ---
 
-## 2. Conflict-Free `CH32H417QEU6` (QFN-128) Allocation Table (89 Signals, 0 Conflicts)
+## 2. Conflict-Free `CH32H417QEU6` (QFN-128) Allocation Table (95 Signals, 0 Conflicts)
 
 | Subsystem | Peripheral / Function | Pin Count | Assigned `CH32H417QEU6` Pins | Notes |
 | --- | --- | --- | --- | --- |
@@ -31,14 +31,14 @@
 | **Rev1 Scope / AWG / DMM** | `DAC1/2`, `ADC1/2`, `HSADC0`, `DMM` | 6 | `PA4` (`DAC1`), `PA5` (`DAC2`), `PA6` (`ADC1` CH1), `PA7` (`ADC2` CH2), `PC0` (`HSADC0` 20 MSPS), `PA3` (`DMM`) | Dedicated `3.3VA` LDO + ferrite bead + L1 GND guards around `PC0` (`SI-01`) |
 | **Rev1 BIST & Power Sense** | Step Injection, Dummy Loads, `VBUS` ADC | 5 | **`PA8`** (`TIM1_CH1` fast-edge step), **`PE0`** (`LOAD_100R_EN`), **`PE1`** (`LOAD_10R_PULSE`), **`PC4`** (`VBUS_5V_ADC`), **`PC5`** (`VBUS_PD_ADC`) | `PA8` idle LOW outside BIST; `PE1` AC-coupled RC one-shot (`<=50 ms` HW guard); `PC4`/`PC5` 11:1 dividers safe to 36V |
 | **8 MB QSPI Flash** | `W25Q64JVSSIQ` (`QSPI`) | 6 | `PB2` (`CLK`), `PB6` (`CS#`), `PF8` (`IO0`), `PF9` (`IO1`), `PF7` (`IO2`), `PF6` (`IO3`) | Exact WCH `QSPI_FLASH` EVT pinout (`AF9`/`AF10`); USB MSC staging + cal backup |
-| **Protected `DIO 0–7`** | `SN74LVC4T245` + Pull-Ups | 11 | `PD0–PD7` (`DIO 0–7`), `PE4` (`OE#`), `PE5` (`SWDIO_DIR`), `PE6` (`PU_4K7_EN#`) | Zero overlap with 16-bit `UHSIF`; supports Logic Analyzer, Bus Pirate, CMSIS-DAP SWD, & zero-wire GPIO BIST |
+| **Protected `DIO 0–7`** | `8× SN74LVC1T45DBVR` (`C7843`) + Pull-Ups | 17 | `PD0–PD7` (`DIO 0–7`), `PE4` (`DIR0`), `PE5` (`DIR1`/`SWDIO_DIR`), **`PF10–PF15`** (`DIR2–DIR7`), `PE6` (`PU_4K7_EN#`) | Zero overlap with 16-bit `UHSIF`; full `1.65V–5.5V` true per-pin `DIR` for simultaneous UART TX/RX, SPI, CMSIS-DAP SWD, & Logic Analyzer; `VREF_OUT=0V` puts all 8 channels in `I_off` Hi-Z for zero-wire A-side BIST |
 | **`J_EXT_ADC` (`UHSIF` 16-bit DNP)** | 125 MHz `UHSIF` (`DATA[0..15]`) | 16 | `PD10–PD15`, `PF0–PF2`, `PC6–PC9`, `PA13–PA15` | Exact 16-bit slice from WCH `libUHSIF.a`; `PC6` needs `SWPMI_SWP_TBYP` |
 | **`J_EXT_ADC` Clock & Strobe** | `UHSIF_CLK` (`CLKREMAP3`) + `PINREMAP0` | 10 | `PD9` (`UHSIF_CLK` / `ADC_CLK_OUT`), `PB10–PB14` + `PE10/12/13/14` (`UHSIF` handshake; primary strobe routed to `J_EXT_ADC`) | `22–33 Ω` series damping on `PD9` near `U1`; `PB10`/`PB11–14` provide `WRNF/RDNE/CS#/WR#/RD#/OE#` |
 | **SPI Control (`MCP4251` + `J_EXT_ADC` + `J_SD` DNP)** | `SPI3` | 7 | `PC10` (`SCK`), `PC11` (`MISO`), `PC12` (`MOSI`), `PE7` (`CS_MCP4251#`), `PE11` (`CS_EXT_ADC#`), **`PE15`** (`CS_SD#`), **`PC13`** (`SD_CD#`) | Shared config SPI bus for PSU digipot, Rev2 external ADC config, and **DNP SPI-mode microSD slot (`J_SD`)** for Master Auto-Flasher & offline logging (`22 Ω` series on `PC10` near `U1`) |
 | **I2C Telemetry (`3× INA219/226` + `TMP102`)** | `I2C1` / `I2C3` / `I2C4` | 2 | Free non-analog pair (e.g. `PB7`/`PB15` or spare `PE`/`PF` — lock exact AF from `CH32H417DS0.PDF`) | `INA219/226` (`0x40`, `0x41`, `0x44`) + **`TMP102`/`LM75A` (`0x48`)** near `OPA2544`; avoid `PC0`/`PC1` (`SI-01`) |
 | **AFE & 8:1 Cal Mux Control** | `74HC4051` (AFE) + `74HC4051`/`TMUX1108` (Cal) + Power Good | 10 | `PA0`, `PA1`, `PA2`, `PB0`, `PB1`, `PB5`, `PD8`, `PF3`, `PF4`, `PF5` | AC/DC coupling, 1×/10× gain, 8:1 BIST/Cal mux (`S0..S2`), `V_PWR` enable/fault, `VREF_OUT` select |
 
-**Remaining Spare GPIOs (15 free pins for future expansion or alternate I2C/SPI routing):** `PA11`, `PA12`, `PC1–PC3`, `PC14–PC15`, `PE8–PE9`, `PF10–PF15`.
+**Remaining Spare GPIOs (9 free pins for future expansion or alternate I2C/SPI routing):** `PA11`, `PA12`, `PC1–PC3`, `PC14–PC15`, `PE8–PE9`.
 
 ---
 
