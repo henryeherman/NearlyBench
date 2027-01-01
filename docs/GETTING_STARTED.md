@@ -2,7 +2,7 @@
 
 This guide walks through recreating the entire **NearlyBench** build, ARM & RISC-V QEMU simulators, PySpice verification, physical **MuseLab `nanoCH32H417`** hardware bring-up, and Rust CLI / Desktop GUI / AI-Agent stack from a fresh clone on any Linux (or WSL2 / macOS) machine with Docker.
 
-For a complete table of all **43 Make targets** and override variables, see [docs/MAKE_TARGETS.md](MAKE_TARGETS.md) (or run `make help`).
+For a complete table of all **46 Make targets** and override variables, see [docs/MAKE_TARGETS.md](MAKE_TARGETS.md) (or run `make help`).
 
 ---
 

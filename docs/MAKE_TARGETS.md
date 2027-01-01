@@ -1,6 +1,6 @@
 # NearlyBench Make Targets Reference
 
-Complete reference for all **43 targets** and configurable variables in [`Makefile`](../Makefile). Every build, simulator, SPICE verification, Rust/Web test, and WCH-LinkE hardware flash command runs reproducibly inside Docker via [`scripts/docker-run.sh`](../scripts/docker-run.sh).
+Complete reference for all **46 targets** and configurable variables in [`Makefile`](../Makefile). Every build, simulator, SPICE verification, Rust/Web test, and WCH-LinkE hardware flash command runs reproducibly inside Docker via [`scripts/docker-run.sh`](../scripts/docker-run.sh).
 
 Run `make help` anytime for the quick CLI summary.
 
