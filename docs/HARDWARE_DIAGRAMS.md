@@ -1,6 +1,6 @@
 # NearlyBench — Hardware Power Tree, Communication Bus & System Diagrams (CH32H417 POR)
 
-Visual engineering diagrams structured specifically for **KiCad schematic capture** and **live hardware inspection** under the **Plan of Record (POR): WCH CH32H417QEU6** (simpler, lower-BOM ~$25–$32 at Qty 25, 480 MHz dual RISC-V, 5 Gbps USB 3.0 + 1.5 kV isolated 10/100M Ethernet + on-chip USB-PD + DAC/ADC/20 MSPS HSADC). The earlier **NXP MCX N947** 1.5 kV USB-isolated architecture is preserved as the **Alternative Design**.
+Visual engineering diagrams structured specifically for **KiCad schematic capture** and **live hardware inspection** under the **Plan of Record (POR): WCH CH32H417QEU6** (simpler, lower-BOM ~\$29.90 est. in [`hardware/bom/bom_qty25.csv`](../hardware/bom/bom_qty25.csv) @ Qty 25 — user-supplied Class II 30W–65W USB-C PD wall brick excluded; 480 MHz dual RISC-V, 5 Gbps USB 3.0 + 1.5 kV isolated 10/100M Ethernet + on-chip USB-PD + internal dual 12-bit DAC/ADC + 20 MSPS HSADC). Rev1 locks the Scope ADC to the internal `20 MSPS` `HSADC0` + dual `ADC1`/`ADC2` (external dual `AD9288`/UHSIF `>10 MSPS/ch` simultaneous ADC is deferred to Rev2/Pro). See [`docs/SCHEMATIC_CHECKLIST_CH32H417.md`](SCHEMATIC_CHECKLIST_CH32H417.md) for the pre-layout KiCad gate. The earlier **NXP MCX N947** 1.5 kV USB-isolated architecture is preserved as the **Alternative Design** ([`hardware/bom/bom_mcxn947_legacy.csv`](../hardware/bom/bom_mcxn947_legacy.csv)).
 
 1. **Power-Only Diagram** (`CH32H417` POR direct USB-C PD power tree, 5V-USB reduced-power mode, `VREF_OUT` switchable pull-ups, 1.5 kV Ethernet isolation strategy, and live `nanoCH32H417` USB-A↔A VBUS safety).
 2. **Communication Bus & Signal Routing Diagram (Grouped by Power Domain)** (`CH32H417QEU6` QFN-128 exact buses, speeds, protocols, shared AXI SRAM DMA map, `SN74LVC4T245` + switchable `4.7 kΩ` / `100 kΩ` B-side pull-up/pull-down BIST, plus the `MCX N947` Alternative Design summary).
@@ -86,7 +86,7 @@ flowchart LR
     end
 
     subgraph ANA["Domain: ±6V_ANA / VBUS_HV (Front BNC & Banana)"]
-        SCOPE["2-Ch Scope AFE (CH1/CH2 BNC, ±15V Safe)\n1M||15pF -> OPA2350 -> Post-Buf Mux\n-> ADC1/2 (12b) & HSADC (20 MSPS)\n(Opt. Rev2: AD9288 40M via 32-bit UHSIF)"]
+        SCOPE["2-Ch Scope AFE (CH1/CH2 BNC, ±15V Safe)\n1M||15pF -> OPA2350 -> Post-Buf 74HC4051\n-> Rev1 Internal ADC1/2 (12b) & HSADC (20M)\n(Deferred Rev2/Pro: AD9288/UHSIF >10M/ch)"]
         AWGDMM["Dual AWG, ±30V DMM & BIST Loopback\nDAC1/2 -> 250kHz LPF -> ±5V 50R BNC\nPA3 -> ±30V DMM (220R PTC + BAT54S)\nTMUX1108 + REF3025 + 10.00 kOhm Ref"]
     end
 

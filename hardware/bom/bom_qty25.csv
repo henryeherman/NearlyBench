@@ -1,30 +1,28 @@
 subsystem,part_name,recommended_mpn,qty,est_unit_usd,notes
-Isolated Power & USB,USB-C PD Sink Controller,HUSB238,1,0.55,I2C address 0x08; Adafruit PID 5807/5991 reference
-Isolated Power & USB,I2C Digital Isolator,ISO1640BDR,1,1.65,1.5kV+ bidirectional I2C across moat
-Isolated Power & USB,HS USB 2.0 Isolator,ADuM3165BRSZ,1,4.80,480 Mbps isolated USB; clocked by dedicated 24 MHz crystal/oscillator
-Isolated Power & USB,ADuM3165 24 MHz Clock,24MHz-XTAL-3225 (or 24MHz CMOS Osc),1,0.35,Dedicated 24 MHz external clock crystal (+ load caps) or CMOS oscillator for ADuM3165BRSZ
-Isolated Power & USB,30W Isolated DC-DC Brick (1"x1" DIP),URB2424YMD-30WR3 (15W opt: URB2424YMD-15WR3),1,11.50,Mornsun 1"x1" (25.4x25.4x11.7mm) 9-36V->+24V_ISO 89-90% eff 1.5kV iso (pin-compat w/ 15W/20W & SKMW30F-24; LCSC ~$9-15; 15W drop-in ~$6.50); thermal pad to Al case
-Isolated Power & USB,Brick EMI Filter & Safety Cap,10uH-Choke + 100uF + Y1/Y2-2.2nF-2kV,1,0.45,Input LC EMI filter on VBUS + Class Y1/Y2 safety cap across 2.5-3.0mm moat per Mornsun datasheet
-Isolated Power & USB,Aux 5V Isolated Logic Supply,MP2315GJ + B0505S-2WR3,1,1.80,Host-side 4.5-28V->5V pre-reg + 2W 1.5kV isolated 5V->+5V_ISO OR-diode rail so 5V-only laptops power MCU/Scope/DMM/DIO/DAP/FW updates (reduced power mode)
-Isolated Power & USB,USB ESD & VBUS Protection,USBLC6-2SC6 + SMBJ24CA + AO3401A,1,0.40,Inrush limit <500mA + TVS
-MCU & ADC,Core Microcontroller,MCXN947VNL (HLQFP-100),1,5.20,HLQFP-100 dual Cortex-M33 @ 150MHz + USB1 HS PHY (FRDM-MCXN947 dev kit uses VFBGA-184 MCXN947VDF)
-MCU & ADC,8 MB QSPI NOR Flash,W25Q64JVSSIQ,1,0.45,FLEXSPI0_A (PIO3_0/6/7/8-11 pin-identical to FRDM-MCXN947); USB MSC drag-and-drop firmware staging + capture storage + cal backup
-MCU & ADC,Dual 8-bit 40 MSPS ADC,AD9288BSTZ-40,1,2.80,Parallel 16-bit bus into FlexIO0/SmartDMA
-MCU & ADC,System Crystal & Passives,24MHz-XTAL,1,0.30,Main PLL clock + decoupling
-Power Stage,Inverting Regulator (-12V),TPS5430DDAR,1,0.95,-12V_ISO analog rail
-Power Stage,Logic Buck (+3.3V/+12V),TPS54302DDCR,2,0.85,Step-down from +24V_ISO
-Power Stage,High-Power Buck (V_PWR),MP2315GJ / TPS54302,1,1.10,0.8V-18V up to 2.5A (~24W-25W continuous cap via 30W isolated brick) with P-FET load switch
-Power Stage,Bipolar Power Op-Amp,OPA2544T,1,2.20,V+/V- linear ±10V @ 300mA foldback stage
-Power Stage,Digital Potentiometer,MCP4251-103E,1,0.75,SPI setpoint steering for PSU rails (LPSPI4 on HLQFP-100)
-Power Stage,Current/Power Monitors,INA219AIDCNR / INA226,3,1.35,High-side telemetry on V+ V- V_PWR (LPI2C2 on HLQFP-100)
-AFE AWG DIO,Scope Input Buffer,OPA2350UA,1,1.40,Rail-to-rail high-speed buffer after 1M divider
-AFE AWG DIO,AWG Line Driver,LMH6643MA,1,1.10,50-ohm short-circuit safe output driver
-AFE AWG DIO,Analog Muxes (AFE),74HC4051D,2,0.40,AC/DC coupling and 1x/10x attenuation select
-AFE AWG DIO,Level Translator (DIO 0-3 SWD/High-Speed),SN74LVC4T245PWR,1,0.40,1.65V-5.5V direction-controlled (PIO1_5 SWDIO_DIR) for clean 4-10 MHz CMSIS-DAP SWD & SPI
-AFE AWG DIO,Level Translator (DIO 4-7 General/I2C),TXS0108EPWR,1,0.45,1.8V/3.3V/5.0V auto-direction translator for DIO 4-7 & Bus Pirate I2C/UART
-AFE AWG DIO,Student-Proof Protection,BAT54S + 0603-220R-PTC,1,1.45,Input clamps and resettable polyfuses
-BIST & Self-Cal,Precision 2.500V Reference,REF3025AIDBZR,1,0.60,0.1% golden voltage standard
-BIST & Self-Cal,Internal Calibration Mux,TMUX1108 / 74HC4053,1,0.35,Routes GND/2.5V/AWG/PSU into CH1/CH2/DMM
-BIST & Self-Cal,Precision Reference Resistor,10.00k-0.1%-25ppm,1,0.20,Golden load for DMM Ohm calibration
-BIST & Self-Cal,Loopback & Test Load,1k-ISO + 100R-NFET,1,0.10,AWG->CH and DIO loopback + 50mA PSU load check
-Mechanics & PCB,Connectors & 4L PCBA + Enclosure,4xBNC + 5xBanana + 2x6Hdr + 4L-PCB + Al-Case,1,6.80,~140-160x90-100mm 4L PCB + FR4 end-plates in extruded Al enclosure (160x100x35-40mm) @ Qty 25 JLCPCB
+MCU & Clocks,Core Microcontroller (POR),CH32H417QEU6 (QFN-128),1,4.05,Dual RISC-V V5F 480MHz + V3F 120MHz; on-chip 5 Gbps USBSS + 100M ETH MAC/PHY + USB-PD (PB3/PB4) + dual 12-bit DAC/ADC + 20 MSPS HSADC0
+MCU & Clocks,System HSE Crystal & Passives,25MHz-XTAL-3225 (±50ppm) + 32.768kHz,1,0.30,25 MHz HSE (±50ppm) required for CH32H417 integrated 100M ETH PHY & 480 MHz PLL (replaces legacy 24 MHz XTAL) + load caps & decoupling
+MCU & Clocks,8 MB QSPI NOR Flash,W25Q64JVSSIQ,1,0.45,USB MSC drag-and-drop firmware staging + MCUboot backup + deep offline capture & calibration storage
+USB 3.0 & PD Power,USB 3.0 SuperSpeed Data Port (USB1),TYPE-C-31-M-12 (24P) + ESD + 100nF TX Caps,1,0.75,5 Gbps USBSS-only 90-ohm diff routing (preserves PB8/PB9 SWD); Pin 1 VBUS gated/isolated from J3 PD power rail to prevent A-to-A/host back-feed
+USB 3.0 & PD Power,Power-Only USB-C PD Sink Port (J3),TYPE-C-16P (CC1/CC2 -> PB3/PB4),1,0.35,Direct to CH32H417 on-chip USB-PD BMC PHY (PB3/PB4); external AC wall brick EXCLUDED from BOM — user-supplied Class II 30W-65W USB-C PD brick required for floating operation
+USB 3.0 & PD Power,VBUS TVS & Soft-Start Switch,SMBJ24CA + AO3401A + RC,1,0.35,24V surge clamp + P-FET soft-start inrush limiter on J3 VBUS input
+USB 3.0 & PD Power,Logic & Low-Noise Analog Rails,MP2315GJ (5V/3.3V) + LP5907-3.3 + BLM18PG121SN1,1,0.95,Digital 5V/3.3V buck plus dedicated low-noise 3.3VA LDO + ferrite bead for VDDA/VREFP (SI-01 HSADC/ETH rail isolation)
+Isolated 100M Ethernet,1.5 kV Isolated 10/100M RJ45 MagJack (J11),HR911105A + 49.9R-1% + Bob-Smith 1nF/2kV,1,1.60,1500 Vrms galvanic isolation over LAN (MDIT±/MDIR± pins 12-15; PF0/PF2 LEDs); pair with user-supplied Class II USB-C PD wall brick for floating bench operation
+Scope AWG & DMM AFE,Scope Input Buffer (CH1/CH2),OPA2350UA,1,1.40,Dual rail-to-rail high-speed buffer after 1M||15pF ±15V divider feeding internal ADC1/ADC2 (12b) + 20 MSPS HSADC0 (Rev1 POR; external AD9288/UHSIF deferred to Rev2/Pro)
+Scope AWG & DMM AFE,AWG Dual Line Driver (AWG1/AWG2),LMH6643MA,1,1.10,Short-circuit safe dual op-amp output driver after DAC1/DAC2 250 kHz Sallen-Key LPF
+Scope AWG & DMM AFE,Scope Post-Buffer Attenuation/Coupling Mux,74HC4051D,1,0.40,Placed post-buffer (low-Z side of OPA2350) for AC/DC coupling & 1x/10x range selection without degrading 1M||15pF input node
+Scope AWG & DMM AFE,Internal BIST & Self-Cal Calibration Mux,74HC4053D,1,0.35,Zero-wire loopback & self-cal routing (GND/2.500V REF3025/AWG/PSU into CH1/CH2/DMM)
+Scope AWG & DMM AFE,Precision 2.500V Voltage Reference,REF3025AIDBZR,1,0.60,0.1% golden voltage standard for ADC/DAC/DMM self-calibration
+Scope AWG & DMM AFE,Golden DMM Calibration Resistor,10.00k-0.1%-25ppm,1,0.20,Precision 10.00 kOhm reference load for Ohm-mode self-cal
+Scope AWG & DMM AFE,AWG 50-Ohm Output Terminations (>=1W),50R-1W-2512 (or 2x100R 0.5W),2,0.20,Continuous short-to-±15V student-fault-tolerant 50-ohm output resistors on AWG1 & AWG2
+Scope AWG & DMM AFE,DMM ±30V Protection & Negative Clamp,BAT54S + 0603-220R-PTC + BAV99 + 1M Dividers,1,0.45,DMM excitation negative-voltage BAT54S clamp + 220R PTC + blocking diode + precision Scope 1M||15pF input networks
+Programmable Power Rails,V_PWR 3A Buck & Setpoint Digipot,TPS54302DDCR / MP2315GJ + 10uH + MCP4251-103E,1,1.35,0.8V-18V up to 3A direct from PD VBUS (dynamically capped to PD contract; automatic 5V-USB reduced mode); thermal pad to aluminum enclosure
+Programmable Power Rails,V_PWR Ideal Diode & Rail TVS Clamps,LM74700QDBVRQ1 + 2x N-FET + SMBJ18CA/SMBJ12CA,1,1.15,LM74700-Q1 ideal diode controller with back-to-back N-FETs blocking external battery/rail back-feed + SMBJ18CA (V_PWR) & SMBJ12CA (V+/V-) clamps
+Programmable Power Rails,Inverting Analog Rail Regulator (-12V),TPS5430DDAR,1,0.65,Generates -12V analog rail for bipolar V- supply and ±5V AWG swing
+Programmable Power Rails,Bipolar Linear Power Op-Amp (V+/V-),OPA2544T,1,1.45,±10V @ 300 mA linear foldback stage; thermal pad coupled to extruded aluminum enclosure
+Programmable Power Rails,High-Side Current/Power Monitors,INA219AIDCNR / INA226,3,0.40,Real-time I2C voltage/current/power telemetry & foldback sensing on V+ V- and V_PWR
+Protected DIO (0-7),8-Ch Bidirectional Level Shifters (DIO 0-7),SN74LVC4T245PWR,2,0.35,1.65V-5.5V direction-controlled (SWDIO_DIR + OE# tri-state) for 4-10 MHz CMSIS-DAP SWD / SPI / Logic Analyzer / Bus Pirate + zero-wire A-side PU/PD BIST
+Protected DIO (0-7),Switchable B-Side Pull-Up / Pull-Down Bank,AO3401A + 8x 4.7k + 8x 100k,1,0.35,P-FET-gated 4.7 kOhm VREF_OUT pull-ups (Bus Pirate P I2C/1-Wire pull-ups + B-side BIST) and 100 kOhm weak B-side pull-downs
+Protected DIO (0-7),DIO Student-Proof Fault Protection,8x 0603-220R-PTC + 4x BAT54S,1,0.85,Resettable 220-ohm PTC polyfuses and dual Schottky rail clamps on DIO 0-7
+PCB Case & Jacks,Front & Rear Panel Connectors,4xBNC + 5xBanana + 2x6Hdr + SWD-1x4,1,2.90,4x right-angle BNC + 5x 4mm shrouded banana jacks + 2x6 0.1" shrouded DIO header + preserved PB8/PB9 SWD header for wlink flashing
+PCB Case & Jacks,4-Layer PCB & FR4 End-Plates,~140x95mm 4L PCB + 2x FR4 End-Plates,1,2.40,4-layer impedance-controlled PCB (Sig/GND/PWR/Sig) + custom silkscreened front/rear FR4 end-plates @ Qty 25 JLCPCB
+PCB Case & Jacks,Extruded Aluminum Enclosure & Thermal Pads,140-160x100x35mm Al Case + Silicone Pads,1,3.20,Extruded aluminum EMI-shielded chassis + silicone thermal pads coupling OPA2544 and V_PWR buck to enclosure wall

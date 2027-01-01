@@ -42,11 +42,13 @@ The in-firmware simulator models the complete analog/digital bench so host apps,
   - Inject ±15V / ±30V student wiring mistakes on DMM Ω mode or Scope inputs.
   - Simulate USB-C PD charger tiers (15W / 30W / 45W / 65W) to verify `V_PWR` power-cap behavior against both PD contract and the 30W isolated DC-DC brick ceiling.
 
-## 3. Scope Acquisition Modes (AD9288 Bandwidth Alignment)
+## 3. Scope Acquisition Modes (Rev1 Internal ADC Lock vs. Rev2/Pro)
 
-Because AD9288-40 dual 8-bit @ 40 MSPS produces 80 MB/s (exceeding the ~35–42 MB/s practical USB 2.0 HS bulk ceiling):
-- **Triggered Burst Mode (`MODE_BURST`):** Up to 40 MSPS into SRAM capture buffers, then read out as `ScopeFrame` chunks.
-- **Continuous Stream Mode (`MODE_STREAM`):** Decimated streaming up to 15 MSPS dual-channel (or 30 MSPS single-channel) for live roll/FFT view.
+- **Rev1 POR (`WCH CH32H417QEU6` — Locked for ~\$25–\$32 BOM):**
+  - **Dual-Channel Synchronized Mode:** Uses on-chip simultaneous 12-bit **`ADC1`/`ADC2`** (`PA6`/`PA7` external probe or `PA4`/`PA5` internal DAC loopback) paced by `TIM3` TRGO + `DMA1_Channel1` (up to `800 kSPS` dual-channel, verified live on `nanoCH32H417` silicon).
+  - **High-Speed Single-Channel Burst Mode (`MODE_BURST`):** Uses on-chip 10-bit **`20 MSPS` `HSADC0`** (`PC0`) via dedicated burst DMA into shared AXI SRAM (`0x20154000`), verified live on `nanoCH32H417`.
+- **Rev2 / Pro Expansion (Deferred):** True simultaneous dual-channel `>10 MSPS/ch` capture (e.g., external **`AD9288BSTZ-40`** or faster dual ADC over the CH32H417's **32-bit `UHSIF`** parallel bus + 5 Gbps `USBSS` continuous streaming) is deferred to a future Rev2/Pro variant so Rev1 hits the ~\$29.90 BOM target.
+- **Alternative Design (`NXP MCX N947` Legacy):** Separates `AD9288-40` Burst Mode (up to 40 MSPS into SRAM) from Stream Mode (up to 15 MSPS dual-channel over 480 Mbps USB-HS Bulk).
 
 ## 4. Wire Protocol Compatibility
 

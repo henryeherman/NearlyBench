@@ -1,0 +1,116 @@
+# NearlyBench Rev1 KiCad Schematic Capture & Pre-Layout Checklist (`WCH CH32H417QEU6` POR)
+
+> **Plan of Record (POR):** **WCH `CH32H417QEU6`** (QFN-128, dual RISC-V QingKe V5F @ 480 MHz + V3F @ 120 MHz)
+> **Target Qty 25 BOM:** **~\$29.90** ([`hardware/bom/bom_qty25.csv`](../hardware/bom/bom_qty25.csv)) — *external Class II 30W–65W USB-C PD wall brick is user-supplied and excluded from the BOM.*
+> **Rev1 Scope ADC Architecture:** **Internal `20 MSPS` 10-bit `HSADC0` (`PC0`) + dual synchronized 12-bit `ADC1`/`ADC2` (`PA4–PA7`)** (already verified live on `nanoCH32H417` silicon). An external dual ADC (e.g., `AD9288BSTZ-40` or faster on the 32-bit `UHSIF` bus) is explicitly **deferred to Rev2/Pro** for simultaneous dual-channel `>10 MSPS/ch` streaming.
+> **Legacy Archive:** Earlier NXP `MCX N947` 1.5 kV USB-isolated BOM and pinout are preserved in [`hardware/bom/bom_mcxn947_legacy.csv`](../hardware/bom/bom_mcxn947_legacy.csv) and [`docs/PINOUT_MCXN947.md`](PINOUT_MCXN947.md).
+
+Use this checklist as a hard gate before freezing the Rev1 KiCad schematic and starting 4-layer PCB routing (`~140 × 95 mm`, `Sig / GND / PWR / Sig`).
+
+---
+
+## 1. MCU Core, Clocks, Flash & Preserved SWD (`U1`: `CH32H417QEU6`)
+
+- [ ] **HSE Crystal = `25 MHz ±50 ppm` (NOT 24 MHz!):** Verify `X2` on `XI`/`XO` is **`25.000 MHz`** (`±50 ppm` or better, with matched load capacitors) — mandatory for the `CH32H417` integrated 100M Ethernet PHY reference (`HSE_VALUE = 25000000`) and 480 MHz V5F / USBSS PLL. *(Legacy 24 MHz crystal belonged to MCX N947 / ADuM3165.)*
+- [ ] **Dedicated Low-Noise Analog Rail (`3.3VA` / `VDDA` & `VREFP`) — `SI-01` Mitigation:** Do **not** short `VDD_3.3A` (`VDDA`) or `VREFP` directly to noisy digital `3V3` with `0 Ω` jumpers (root cause of `SI-01` on `nanoCH32H417`). Feed `VDD_3.3A` from a dedicated ultra-low-noise LDO (`LP5907-3.3` or `TPS7A2033`) + `BLM18PG121SN1` ferrite bead + local `10 µF + 100 nF + 1 nF` at `VDD_3.3A`/`VSSA`; filter `VREFP` cleanly (`REF3033` or RC-filtered `3.3VA`).
+- [ ] **Preserved `PB8`/`PB9` SWD Header for `wlink` Flashing:**
+  - Expose a dedicated 4-pin `0.1"` SWD header (`SWCLK = PB8`, `SWDIO = PB9`, `GND`, `3V3_SENSE`) plus `NRST` and `BOOT0` jumper/test-pad so `WCH-LinkE` (`make flash-ch32h417` / `wlink`) works out of the box on every assembled board.
+  - Keep `USBHS` (`USB 2.0` D+/D- muxed onto `PB8`/`PB9`) **unconnected** on `USB1` — run **`USBSS`-only (5 Gbps SuperSpeed)** so SWD is never hijacked or shorted by USB traffic.
+- [ ] **8 MB `W25Q64JVSSIQ` QSPI NOR Flash:** Connect to `CH32H417` QSPI pins with `10 kΩ` pull-up on `CS#`, `WP#`, and `HOLD#` for USB MSC drag-and-drop firmware staging, MCUboot backup, and offline waveform/calibration storage.
+- [ ] **Decoupling & Exposed Pad:** Place `100 nF` C0G/X7R capacitors `<2 mm` from every `VDDIO`, `VDD33`, `VDD12`, and `VDD1.2A` pin; stitch the QFN-128 center thermal ground pad with a `4×4` via array to L2 `GND`.
+
+---
+
+## 2. `USB1` SuperSpeed (5 Gbps) Data Port & Pin 1 `VBUS` Safety Rule
+
+- [ ] **90 Ω ±10% Differential Routing (`USBSS`):**
+  - Route `SSTX_P`/`SSTX_N` (pins 124/123) and `SSRX_P`/`SSRX_N` (pins 127/126) as tightly coupled **`90 Ω ±10%`** differential pairs over a continuous, unbroken L2 `GND` reference plane.
+  - Match intra-pair skew `<0.15 mm` (`<5 mil`); minimize layer transitions (place paired `GND` return vias adjacent to any differential via pair); keep ESD diode stubs `<1.5 mm` using flow-through ultra-low-capacitance (`<0.3 pF`) SuperSpeed ESD arrays.
+- [ ] **Mandatory TX AC-Coupling Capacitors:** Place `100 nF` (`0402` X7R) series AC-coupling capacitors on `SSTX_P` and `SSTX_N` close to the `USB1` receptacle (matching `C39`/`C40` on `nanoCH32H417`).
+- [ ] **Pin 1 `VBUS` Safety Rule (Zero Host Back-Feed):**
+  - **Never** tie `USB1` `VBUS` directly to the `J3` PD `VBUS` rail or board `5V` rail (critical hazard observed on `nanoCH32H417` with USB-A↔USB-A SuperSpeed cables and when `J3` negotiates 15V–20V PD!).
+  - Gate `USB1` `VBUS` through an ideal-diode / reverse-blocking ORing path (`VBUS_SENSE` divider to MCU + reverse-blocking P-FET/Schottky to `5V_LOGIC` only when `J3` is unplugged) so:
+    1. Connecting `J3` (PD wall brick) + `USB1` (laptop) never back-feeds power into the laptop USB port.
+    2. Running laptop-only on `USB1` (5V/500 mA–900 mA) cleanly powers logic/Scope/DMM/DIO/DAP in `POWER_MODE_USB_5V_REDUCED` while locking out high-power `V_PWR`.
+
+---
+
+## 3. `J3` Power-Only USB-C PD Sink (`PB3`/`PB4`) + Surge & Soft-Start
+
+- [ ] **Direct On-Chip USB-PD PHY (`PB3` = `CC1`, `PB4` = `CC2`):**
+  - Route `J3` `CC1`/`CC2` directly to `CH32H417` `PB3`/`PB4` (internal BMC USB-PD PHY — **no external `HUSB238` IC required**).
+  - Add `5.1 kΩ` fallback `Rd` resistors (or verify internal `CH32H417` `Rd` enable behavior at cold boot so dead-battery 5V negotiation always succeeds before firmware boots).
+  - Add low-capacitance ESD protection (`<10 pF`, 24V-rated) on `CC1`/`CC2` so 20V VBUS short-to-CC pin faults on a crooked USB-C plug do not destroy `PB3`/`PB4`.
+- [ ] **`SMBJ24CA` Surge Clamp & `AO3401A` Soft-Start:**
+  - Place `SMBJ24CA` (bidirectional 24V TVS) immediately at `J3` `VBUS` entry (`<5 mm` from connector) to clamp hot-plug inductive cable ringing.
+  - Follow with an `AO3401A` (or 30V/4A P-FET rated for `Vds ≥ 30V`, `Vgs` clamped with `12V` Zener + `100 kΩ` / `100 nF` RC gate network) soft-start switch to limit bulk capacitor inrush current (`<500 mA` peak) per USB-C PD spec.
+- [ ] **Floating Operation Note (Excluded Brick):** Document on the schematic & rear FR4 end-plate silkscreen: *"Power via Class II (double-insulated, 2-prong) 30W–65W USB-C PD wall brick on `J3` + Ethernet on `J11` for 1.5 kVrms floating measurements."*
+
+---
+
+## 4. `J11` `HR911105A` 1.5 kV Isolated 10/100M Ethernet (`PF0`/`PF2` LEDs)
+
+- [ ] **Differential Pair & Termination Network:**
+  - Route `MDIT_P`/`MDIT_N` (pins 15/14) and `MDIR_P`/`MDIR_N` (pins 13/12) as **`100 Ω ±10%`** differential pairs directly outward/left toward `J11` (`HR911105A`).
+  - Place `49.9 Ω 1%` termination resistors and center-tap `100 nF` bypass capacitors tightly at `J11` transformer primary pins; place the `1 nF / 2 kV` Bob Smith isolation capacitor on the cable-side shield/common termination.
+- [ ] **1.5 kV Isolation Boundary around `J11`:**
+  - Maintain a clean **`≥2.5 mm`** copper keepout across all 4 PCB layers between the RJ45 cable-side (`CHASSIS/MAG_SEC`) pins/shield and board `GND`. Do **not** bridge `J11` metal shell directly to `GND` (couple only via `1 nF / 2 kV` safety cap or leave isolated on FR4 rear end-plate).
+- [ ] **PHY Status LEDs (`PF0`/`PF2`):**
+  - Connect `HR911105A` Link/Activity LEDs to `PF2` (`LED0`) and `PF0` (`LED1`) (AF10 hardware PHY LED drive, already live in [`ch32h417_eth.c`](../firmware/app/src/hal/drivers/ch32h417_eth.c)) with `1 kΩ` current-limiting resistors to `3V3`.
+- [ ] **`SI-01` Analog Separation Check:** Keep `MDIT±`/`MDIR±` traces physically routed **away** from `PC0` (`HSADC0`) and `VREFP`; place stitched L1 `GND` guard traces between the Ethernet edge (pins 12–15) and `PC0–PC3` (see [`docs/HARDWARE_DIAGRAMS.md`](HARDWARE_DIAGRAMS.md) Section 4).
+
+---
+
+## 5. Programmable Power Rails (`V_PWR`, `V+`, `V-`) & Reverse-Bias Protection
+
+- [ ] **`V_PWR` (0.8V–18V @ up to 3A) `LM74700-Q1` Ideal-Diode Reverse-Bias Protection:**
+  - Place an **`LM74700QDBVRQ1`** ideal-diode controller driving **back-to-back N-channel MOSFETs** (`Vds ≥ 30V`, low `Rds(on)`) on the `V_PWR` output path between the buck converter and banana jack.
+  - Purpose: blocks reverse current when a student accidentally hooks an external battery, charged bulk capacitor, or higher-voltage supply to `V_PWR` (even when `V_PWR` is disabled or unpowered!) and provides fast electronic load-switch disconnect on over-current/over-power fault.
+- [ ] **Rail Output TVS Clamps (`SMBJ18CA` & `SMBJ12CA`):**
+  - Place **`SMBJ18CA`** on the `V_PWR` banana output (clamping external inductive kickback / >18V student faults).
+  - Place **`SMBJ12CA`** on both `V+` (`0..+10V`) and `V-` (`0..-10V`) banana outputs before the `OPA2544T` linear foldback stage.
+- [ ] **High-Side Telemetry (`3× INA219/INA226`) & Digipot Steering (`MCP4251`):**
+  - Verify distinct I2C addresses on `V+`, `V-`, and `V_PWR` `INA219`/`INA226` monitors (`0x40`, `0x41`, `0x44`) with Kelvin-routed shunt sense pairs (`0.1 Ω 1%` on `V+`/`V-`, `0.05 Ω 1%` on `V_PWR`).
+  - Confirm `V_PWR` buck feedback divider + `MCP4251` defaults to a **safe low output voltage (`≤1.2 V`)** at cold boot before MCU initialization.
+- [ ] **Thermal Pad Coupling to Extruded Aluminum Enclosure:**
+  - Place `OPA2544T` (`V+`/`V-` linear stage, up to ~3–4W worst-case dissipation during short-circuit foldback) and the `V_PWR` 3A buck + inductor along a clear top-side thermal zone with exposed copper/thermal vias sized for **`1–2 mm` electrically insulating silicone thermal pads** pressed firmly against the extruded aluminum enclosure wall/ceiling.
+
+---
+
+## 6. Scope, AWG & DMM Analog Front-End (`Rev1` Internal ADC Architecture)
+
+- [ ] **Rev1 Locked ADC Routing (No External `AD9288` on Rev1):**
+  - Route buffered CH1/CH2 signals into `CH32H417` internal **`ADC1`/`ADC2`** (`PA6`/`PA7`, 12-bit simultaneous DMA) and **`HSADC0`** (`PC0`, 10-bit 20 MSPS burst DMA) via a tight charge-bucket anti-aliasing RC (`22–47 Ω + 47–100 pF` C0G `<3 mm` from QFN-128 pins).
+  - Keep `PA4`/`PA5` (`DAC1`/`DAC2`) routed to both the AWG reconstruction filters and internal ADC loopback capability. *(External `AD9288BSTZ-40` or higher-speed ADC via 32-bit `UHSIF` is reserved for Rev2/Pro.)*
+- [ ] **Post-Buffer `74HC4051` Mux Placement on Scope AFE:**
+  - Place the `1 MΩ || 15 pF` ±15V-tolerant resistive divider + `BAT54S` clamp **directly into the `OPA2350UA` high-impedance unity-gain buffer first**.
+  - Place the **`74HC4051D`** coupling/attenuation mux **strictly post-buffer (low-impedance output side of `OPA2350`)** so mux `R_on` (`~60–100 Ω`) and stray capacitance (`~10 pF`) never load the `1 MΩ` probe node or distort 10× probe compensation (validated in `make spice-test`).
+- [ ] **AWG ≥1W `50 Ω` Output Termination:**
+  - Follow each `LMH6643MA` AWG line driver with a **`50 Ω` resistor rated `≥1W`** (single `2512` 1W or `2× 100 Ω` `1206` 0.5W in parallel) so a student shorting AWG1/AWG2 continuously to `GND` or `±15V` cannot smoke the termination resistor (verified in PySpice `test_analog_circuits.py`).
+- [ ] **DMM ±30V Protection & Excitation `BAT54S` Negative Clamp:**
+  - Include the `220 Ω` `0603` resettable PTC + blocking diode on the DMM Ω-mode current excitation rail AND the **`BAT54S` negative-voltage clamp** directly on the DMM sense/excitation node so applying `-30V` in Ω mode clamps cleanly above `-0.4 V` at `PA3` (`ADC` input) without reverse-biasing the excitation source or MCU ESD diode.
+- [ ] **BIST & Self-Calibration Mux (`74HC4053D` + `REF3025` + `10.00 kΩ`):**
+  - Route `GND`, `2.500V` (`REF3025AIDBZR`), `10.00 kΩ ±0.1%` golden load, and AWG/PSU loopback taps through `74HC4053D` for 100% zero-wire BIST and CRC-32 self-calibration.
+
+---
+
+## 7. Protected Digital I/O (`DIO 0–7`: `SN74LVC4T245` + Switchable Pull-Ups)
+
+- [ ] **Dual `SN74LVC4T245PWR` Direction & `OE#` Tri-State Control:**
+  - Replace the legacy auto-direction `TXS0108E` completely with **`2× SN74LVC4T245PWR`** covering all 8 channels (`DIO 0–7`) with independent `VCCA = 3.3V` and `VCCB = VREF_OUT` (`1.8V / 3.3V / 5.0V` selectable).
+  - Connect dedicated MCU `SWDIO_DIR` control for clean 4–10 MHz **CMSIS-DAP v2 SWD** turnaround on `DIO 0–3` and bus direction control for Bus Pirate SPI/I2C/UART.
+  - Connect **`OE#`** (`10 kΩ` pull-up to `3.3V` so outputs stay safely Hi-Z during reset!) to an MCU GPIO so firmware can tri-state the B-side and run zero-wire **A-side PU/PD/Walking-1/0 BIST** (`RunLevelShifterBist()` in `firmware/app/src/hal/gpio_bist.cpp`).
+- [ ] **Switchable B-Side `4.7 kΩ` Pull-Ups & `100 kΩ` Pull-Downs:**
+  - Place `100 kΩ` weak pull-down resistors on all 8 B-side lines (`DIO 0–7`) plus a P-FET (`AO3401A`) gated bank of **`8× 4.7 kΩ`** pull-ups to `VREF_OUT`.
+  - Dual purpose: provides authentic **Bus Pirate `P` command** switchable I2C/1-Wire pull-ups AND enables 100% zero-wire end-to-end **B-side open-PTC / solder-bridge BIST** (verified in `test_gpio_bist_clean_stuck_bridge_tristate_and_level_shifter`).
+- [ ] **Student-Proof Fault Protection:**
+  - Place **`8× 220 Ω` (`0603`) resettable PTC polyfuses** + **`4× BAT54S`** dual Schottky clamps (to `VREF_OUT` / `GND`) between the `SN74LVC4T245` B-side pins and the `2×6` rear shrouded header.
+
+---
+
+## 8. Mechanical, Connector Partitioning & Pre-Tapeout Verification
+
+- [ ] **Front Panel (Analog):** 4× right-angle BNC (`CH1`, `CH2`, `AWG1`, `AWG2`, `~15–19 mm` pitch) + 5× 4 mm shrouded banana jacks (`V+`, `V-`, `V_PWR`, `GND`, `DMM`).
+- [ ] **Rear Panel (Digital & Power):** `USB1` (USB 3.0 Type-C data), `J3` (power-only USB-C PD sink), `J11` (`HR911105A` 1.5 kV RJ45 Ethernet), `2×6` `0.1"` shrouded `DIO 0–7` header (Logic Analyzer / Bus Pirate / CMSIS-DAP SWD), plus internal/service `PB8`/`PB9` SWD header.
+- [ ] **Enclosure Grounding:** Tie the extruded aluminum case to board `GND` at a single clean mounting point; maintain `≥2.5 mm` clearance around the `J11` RJ45 metal shield cutout in the rear FR4 end-plate so the 1.5 kV Ethernet isolation barrier is never bypassed by the chassis.
+- [ ] **Pre-Freeze Bench Gate:** Run `SI_BURSTS=50 SI_STRICT=1 make verify-si-hsadc` with `PA4 → 100 Ω → PC0` to verify `SI-01` drops below `<2 LSB` (`<7 mVpp`) at low source impedance before freezing the KiCad layout.

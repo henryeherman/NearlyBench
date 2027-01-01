@@ -62,6 +62,6 @@ Auditing the initial draft pin table against NXP's `MCXN947VNL-pinctrl.h` reveal
 2. **Item 2 — 30W Isolated DC-DC Brick vs. 45W `V_PWR` Rating:** **RESOLVED.** Retain the 30W isolated DC-DC brick (~26W net at ~87% efficiency) and enforce the firmware dynamic power cap `min(PD_contract, 26W - rail_overhead)` (yielding ~24W–25W continuous on `V_PWR`, verified across 15W/30W/45W/65W PD contracts in `ztest` and HIL suites).
 3. **Item 3 — AD9288 40 MSPS vs. USB-HS Bandwidth:** **RESOLVED.** `ScopeService` explicitly separates **Burst Mode** (`ACQ_MODE_BURST`, up to 40 MSPS dual-channel into on-chip SRAM) from **Stream Mode** (`ACQ_MODE_STREAM`, up to 15 MSPS dual-channel continuous over 480 Mbps USB-HS Bulk).
 4. **Item 4 — ADuM3165 Clocking & MCUXpresso Config Tools Pinmux Freeze:** **IN PROGRESS (Ready for Final Sign-Off).**
-   - [x] Explicit **24 MHz crystal/oscillator** for `ADuM3165BRSZ` added to `hardware/bom/bom_qty25.csv` (+$0.35).
+   - [x] Explicit **24 MHz crystal/oscillator** for `ADuM3165BRSZ` archived in `hardware/bom/bom_mcxn947_legacy.csv` (+$0.35).
    - [x] Programmatic 52-signal audit completed against NXP's `MCXN947VNL-pinctrl.h` (all 7 draft-spec conflicts resolved above).
    - [ ] Final import into **MCUXpresso Config Tools** for `MCXN947VNL` (HLQFP-100) to lock physical pin numbers and verify KiCad schematic symbols + 2.5–3.0 mm 4-layer isolation moat DRC before ordering Qty 25 PCBA.

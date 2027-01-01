@@ -4,7 +4,7 @@ An open-source, student-proof, at-cost (**~$25–$32 target BOM @ Qty 25**) USB 
 
 ## Features
 
-- **2-Channel Oscilloscope (CH1, CH2) with Full Trigger Engine:** 1 MΩ || 15 pF, ±15V continuous fault tolerance, dual 12-bit synchronized ADC + 20 MSPS HSADC (optional 40 MSPS external AD9288 via 32-bit UHSIF), internal AWG→Scope loopback vs. external probe input, and hardware/firmware **Auto / Normal / Single** + **Rising / Falling / Either** triggers with Schmitt hysteresis, 25% pre-trigger, and burst holdoff.
+- **2-Channel Oscilloscope (CH1, CH2) with Full Trigger Engine & Math Mode:** 1 MΩ || 15 pF, ±15V continuous fault tolerance, Rev1 POR locked to internal dual 12-bit synchronized `ADC1`/`ADC2` + `20 MSPS` `HSADC0` (external dual `AD9288`/UHSIF >10 MSPS/ch simultaneous ADC deferred to Rev2/Pro), internal AWG→Scope loopback vs. external probe input, hardware/firmware **Auto / Normal / Single** + **Rising / Falling / Either** triggers with Schmitt hysteresis/25% pre-trigger/holdoff, plus 10-operation **Math Mode**, Math FFT, and single/rolling waveform statistics.
 - **2-Channel Arbitrary Waveform Generator (AWG1, AWG2):** 50 Ω output, ±5V Hi-Z, short-circuit safe (dual 12-bit DMA DAC1/2 on CH32H417, 250 kHz Sallen-Key LPF, Sine/Square/Triangle/Ramp/Arbitrary/Morse).
 - **Triple Programmable Power Supply:**
   - `V+`: 0V to +10V @ 300 mA (linear, 330 mA foldback protected)
@@ -90,11 +90,12 @@ Run the entire verification matrix with **`make all && make test`** (all targets
 | [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) | Zero-to-running Docker recreation, CLI examples, `nanoCH32H417` HW bring-up, PulseView/Bus Pirate, HTTP & MCP AI API |
 | [docs/MAKE_TARGETS.md](docs/MAKE_TARGETS.md) | Complete reference of all 51 Make targets, configurable variables (`ARGS`, `SERIAL_DEV`, `BOARD_IP`, ports), and common one-liners |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | HAL boundary, QEMU multi-UART mapping, virtual circuit plant, and Pigweed wire compatibility |
-| [docs/HARDWARE_DIAGRAMS.md](docs/HARDWARE_DIAGRAMS.md) | Visual Mermaid & high-DPI block diagrams for software stack, live `nanoCH32H417` hardware/power map, Rev1 PCB architecture, trigger pipeline, and bring-up roadmap |
+| [docs/HARDWARE_DIAGRAMS.md](docs/HARDWARE_DIAGRAMS.md) | Visual Mermaid & high-DPI block diagrams for software stack, live `nanoCH32H417` hardware/power map, Rev1 PCB architecture, trigger pipeline, SI-01 watchlist, and bring-up roadmap |
+| [docs/SCHEMATIC_CHECKLIST_CH32H417.md](docs/SCHEMATIC_CHECKLIST_CH32H417.md) | **Rev1 KiCad Schematic Capture & Pre-Layout Checklist** (`CH32H417QEU6` POR: USBSS 90 Ω, J3 PD, J11 ETH, LM74700-Q1 ideal diode, post-buffer AFE, SN74LVC4T245 DIO, SWD & thermals) |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Protobuf codegen flow, adding RPCs/DUTs, and FRDM-MCXN947 hardware bring-up plan |
 | [docs/CONCEPT_SPEC.md](docs/CONCEPT_SPEC.md) | Full hardware, protection, power, pinout, BOM, and BIST engineering specification |
 | [docs/PINOUT_MCXN947.md](docs/PINOUT_MCXN947.md) | **Alternative Design (Legacy):** NXP MCX N947VNL HLQFP-100 62-pin audit (preserved for optional 1.5 kV USB-isolated variant) |
-| [hardware/README.md](hardware/README.md) | PCB layout guardrails and [Qty 25 BOM CSV](hardware/bom/bom_qty25.csv) |
+| [hardware/README.md](hardware/README.md) | PCB layout guardrails, [CH32H417 POR Qty 25 BOM (~\$29.90)](hardware/bom/bom_qty25.csv), and [Archived Legacy MCX N947 BOM](hardware/bom/bom_mcxn947_legacy.csv) |
 
 ## Repository Structure
 
