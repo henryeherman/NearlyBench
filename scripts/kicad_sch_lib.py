@@ -142,24 +142,28 @@ def load_flattened_symbol(lib_id: str) -> tuple[str, list[dict]]:
         count=1,
     )
 
-    # Parse pins (number, name, x, y, angle, type)
+    # Parse pins per subsymbol so multi-unit symbols (e.g. OPA2544T) know each pin's unit
     pins: list[dict] = []
-    for m in re.finditer(
-        r'\(pin\s+(\w+)\s+\w+\s+\(at\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)\).*?'
-        r'\(name\s+"([^"]*)".*?\(number\s+"([^"]+)"',
-        prefixed,
-        re.S,
-    ):
-        pins.append(
-            {
-                "type": m.group(1),
-                "x": float(m.group(2)),
-                "y": float(m.group(3)),
-                "angle": int(m.group(4)),
-                "name": m.group(5),
-                "number": m.group(6),
-            }
-        )
+    for sub in _extract_subsymbols(prefixed):
+        m_u = re.match(r'\(symbol\s+"[^"]+_(\d+)_\d+"', sub)
+        u_num = int(m_u.group(1)) if m_u else 0
+        for m in re.finditer(
+            r'\(pin\s+(\w+)\s+\w+\s+\(at\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)\).*?'
+            r'\(name\s+"([^"]*)".*?\(number\s+"([^"]+)"',
+            sub,
+            re.S,
+        ):
+            pins.append(
+                {
+                    "type": m.group(1),
+                    "x": float(m.group(2)),
+                    "y": float(m.group(3)),
+                    "angle": int(m.group(4)),
+                    "name": m.group(5),
+                    "number": m.group(6),
+                    "unit": u_num,
+                }
+            )
     return prefixed, pins
 
 
@@ -263,12 +267,15 @@ class SheetBuilder:
         val_offset: tuple[float, float] = (0.0, 3.5),
         hide_val: bool = False,
         hide_ref: bool = False,
+        unit: int = 1,
     ) -> Comp:
-        pins = self._ensure_lib(lib_id)
+        all_pins = self._ensure_lib(lib_id)
+        has_multi = any(p.get("unit", 0) > 1 for p in all_pins)
+        pins = [p for p in all_pins if p.get("unit", 0) in (0, unit)] if has_multi else all_pins
         comp = Comp(lib_id, ref, val, x, y, rot, mirror, pins)
         for pt in comp.pin_map.values():
             self._split_pts.add(pt)
-        u = self._uid(f"sym_{ref}")
+        u = self._uid(f"sym_{ref}_u{unit}")
         mir_line = f"\n    (mirror {mirror})" if mirror else ""
         # Pick default footprint from library definition if fp is None
         if fp is None:
@@ -288,7 +295,7 @@ class SheetBuilder:
       (effects (font (size 1.0 1.0)) (hide yes))
     )"""
         pin_uuids = "\n".join(
-            f'    (pin "{p["number"]}" (uuid "{self._uid("pin_" + ref + "_" + p["number"])}"))'
+            f'    (pin "{p["number"]}" (uuid "{self._uid("pin_" + ref + "_u" + str(unit) + "_" + p["number"])}"))'
             for p in pins
         )
         in_bom = "no" if (dnp or lib_id.startswith("power:")) else "yes"
@@ -297,7 +304,7 @@ class SheetBuilder:
         blk = f"""  (symbol
     (lib_id "{lib_id}")
     (at {x:.2f} {y:.2f} {rot}){mir_line}
-    (unit 1)
+    (unit {unit})
     (exclude_from_sim no)
     (in_bom {in_bom})
     (on_board {on_board})
@@ -324,7 +331,7 @@ class SheetBuilder:
       (project "nearlybench_rev1"
         (path "/{self.root_uuid}/{self.sheet_box_uuid}"
           (reference "{ref}")
-          (unit 1)
+          (unit {unit})
         )
       )
     )
