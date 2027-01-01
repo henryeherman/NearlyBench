@@ -1,0 +1,67 @@
+# WCH `CH32H417QEU6` (QFN-128) Plan-of-Record Pinout & `UHSIF` Audit
+
+> **Status:** **Plan of Record (POR)** — Audited programmatically against WCH's official `openwch-ch32h417` EVT SDK (`libUHSIF.a` disassembly of `UHSIF_GPIO_Init`, `CH32H417 UHSIF Development Reference Manual-EN.pdf`, `ch32h417.h`, `QSPI_FLASH` / `ETH` examples) and the live `nanoCH32H417 v1.0` schematic.
+> **Legacy Alternative:** NXP `MCXN947VNL` (HLQFP-100) pinout is archived in [`docs/PINOUT_MCXN947.md`](PINOUT_MCXN947.md).
+
+---
+
+## 1. Critical Findings from the `UHSIF` + Rev1 Conflict Audit
+
+| # | Audited Signal / Bus | Finding (Verified from `libUHSIF.a` & `nanoCH32H417` Schematic) | Mandatory Rev1 Resolution |
+| --- | --- | --- | --- |
+| 1 | **`UHSIF` 16-bit Data Bus (`DATA[0..15]`) vs. `J11` ETH LEDs** | `UHSIF_GPIO_Init(..., DEF_UHSIF_DATA_BIT16)` maps the 16-bit data bus to **exact pins `{PD10–PD15, PF0–PF2, PC6–PC9, PA13–PA15}`** (lower 8 bits: `PD10–PD15` + `PF0, PF1`; upper 8 bits: `PF2` + `PC6–PC9` + `PA13–PA15`). On `nanoCH32H417`, `J11` Ethernet hardware LEDs sit on **`PF0` and `PF2`** — directly colliding with `UHSIF`! | **Move `J11` Link/Activity LEDs off `PF0`/`PF2` onto free software-driven GPIOs (`PE2`/`PE3`)** driven by `ch32h417_eth.c`'s existing PHY monitor loop, leaving `PF0–PF2` 100% unloaded for `125 MHz` `UHSIF`. |
+| 2 | **`UHSIF_CLK` (`CLKREMAP 0..3`) vs. `HSADC0`** | Hardware `UHSIF_CLK` remap options decoded from `libUHSIF.a`: `CLKREMAP0 = PF11`, `CLKREMAP1 = PC0`, `CLKREMAP2 = PF14`, `CLKREMAP3 = PD9`. **`CLKREMAP1 = PC0` collides with Rev1 `20 MSPS` `HSADC0`!** | **Lock `UHSIF_CLK` / `ADC_CLK_OUT` to `PD9` (`CLKREMAP3`)** (physically adjacent to `PD10–PD15` on QFN-128 for tight length matching). Backup: `PF11` (`CLKREMAP0`). Never use `CLKREMAP1` (`PC0`). |
+| 3 | **`UHSIF` Control (`PINREMAP 0..2`) vs. Analog & `DIO 0–7`** | `PINREMAP1` touches analog `PC1–PC3` (avoid). **`PINREMAP0` (default)** uses `PB10–PB14` + `PE10, PE12, PE13, PE14` (plus `PE8`/`PE9` for `SEL[1:0]`, which are optional if only `Line0` is used). `DIO 0–7` (`PD0–PD7`) are **only used by 24/32-bit `UHSIF`**, so **16-bit `UHSIF` has ZERO conflict with `DIO 0–7`!** | Lock `UHSIF` control to **`PINREMAP0`** (`PB10–PB14`, `PE10/12/13/14`). Keep `DIO 0–7` cleanly on `PD0–PD7`. |
+| 4 | **`PC6` `SWPMI` Transceiver Bypass Quirk** | WCH's `EVT/EXAM/UHSIF/UHSIF_SLAVE/Common/hardware.c` requires `RCC_HB1PeriphClockCmd(RCC_HB1Periph_SWPMI, ENABLE); SWPMI->OR |= SWPMI_SWP_TBYP;` before `PC6` functions as a `UHSIF` data pin. | Documented for Rev2 `UHSIF` driver init. |
+| 5 | **`PB8`/`PB9` SWD Preservation (`USBSS`-Only)** | WCH's UHSIF demo calls `GPIO_Remap_SWJ_Disable` only because it enables `USBHS` (muxed on `PB8`/`PB9`). `UHSIF` 16-bit data (`PA13–PA15`, `PC6–PC9`, `PD10–PD15`, `PF0–PF2`) does **not** touch `PB8`/`PB9`! | Run **`USBSS`-only** on `USB1` and never disable SWD — `PB8`/`PB9` stay 100% live for `wlink`. |
+| 6 | **I2C (`INA219`/`INA226`) & SPI (`MCP4251` + `J_EXT_ADC`)** | WCH's `I2C2` example uses `PC0`/`PC1` (collides with `HSADC0`!) and `SPI2` uses `PB13`/`PC1`/`PC2` (collides with `UHSIF` ctrl!). | Route `SPI` on **`SPI3` (`PC10` SCK, `PC11` MISO, `PC12` MOSI)** + `PE7`/`PE11` CS lines, and route `I2C` (`3× INA219/226`) on non-colliding `I2C1`/`I2C3`/`I2C4` pins (verify exact AF in `CH32H417DS0.PDF` Chapter 4 before schematic lock). |
+| 7 | **HSE Crystal = `25 MHz ±50 ppm`** | `ch32h417.h` defines `HSE_VALUE = 25000000` (matching `X2` on `nanoCH32H417`), required for the integrated 100M Ethernet PHY and 480 MHz V5F / USBSS PLL. | Use **`25.000 MHz ±50 ppm`** on `XI`/`XO` (replaces legacy 24 MHz MCX N947 crystal). |
+
+---
+
+## 2. Conflict-Free `CH32H417QEU6` (QFN-128) Allocation Table (82 Signals, 0 Conflicts)
+
+| Subsystem | Peripheral / Function | Pin Count | Assigned `CH32H417QEU6` Pins | Notes |
+| --- | --- | --- | --- | --- |
+| **USB 3.0 SuperSpeed (`USB1`)** | On-Chip 5 Gbps `USBSS` PHY | 4 | `SSTX_P/N` (124/123), `SSRX_P/N` (127/126) | `USBSS`-only (100 nF AC caps on `SSTX±`); Pin 1 `VBUS` reverse-blocked from `J3` |
+| **USB-C PD Sink (`J3`)** | On-Chip BMC USB-PD PHY | 2 | `PB3` (`CC1`), `PB4` (`CC2`) | Power-only PD sink (`SMBJ24CA` + `AO3401A` soft-start); 5.1 kΩ Rd fallback |
+| **1.5 kV 100M Ethernet (`J11`)** | On-Chip 100M MAC + PHY | 6 | `MDIT_P/N` (15/14), `MDIR_P/N` (13/12), **`PE2`/`PE3`** (SW LEDs) | `HR911105A` MagJack; LEDs moved off `PF0`/`PF2` to preserve `UHSIF` |
+| **SWD & Debug UART** | `wlink` SWD + `USART1` | 4 | `PB8` (`SWCLK`), `PB9` (`SWDIO`), `PA9` (`TX`), `PA10` (`RX`) | Preserved 4-pin SWD header; never enable `USBHS` on `PB8`/`PB9` |
+| **Rev1 Scope / AWG / DMM** | `DAC1/2`, `ADC1/2`, `HSADC0`, `DMM` | 6 | `PA4` (`DAC1`), `PA5` (`DAC2`), `PA6` (`ADC1` CH1), `PA7` (`ADC2` CH2), `PC0` (`HSADC0` 20 MSPS), `PA3` (`DMM`) | Dedicated `3.3VA` LDO + ferrite bead + L1 GND guards around `PC0` (`SI-01`) |
+| **8 MB QSPI Flash** | `W25Q64JVSSIQ` (`QSPI`) | 6 | `PB2` (`CLK`), `PB6` (`CS#`), `PF8` (`IO0`), `PF9` (`IO1`), `PF7` (`IO2`), `PF6` (`IO3`) | Exact WCH `QSPI_FLASH` EVT pinout (`AF9`/`AF10`); USB MSC staging + cal backup |
+| **Protected `DIO 0–7`** | `SN74LVC4T245` + Pull-Ups | 11 | `PD0–PD7` (`DIO 0–7`), `PE4` (`OE#`), `PE5` (`SWDIO_DIR`), `PE6` (`PU_4K7_EN#`) | Zero overlap with 16-bit `UHSIF`; supports Logic Analyzer, Bus Pirate, CMSIS-DAP SWD, & zero-wire GPIO BIST |
+| **`J_EXT_ADC` (`UHSIF` 16-bit DNP)** | 125 MHz `UHSIF` (`DATA[0..15]`) | 16 | `PD10–PD15`, `PF0–PF2`, `PC6–PC9`, `PA13–PA15` | Exact 16-bit slice from WCH `libUHSIF.a`; `PC6` needs `SWPMI_SWP_TBYP` |
+| **`J_EXT_ADC` Clock & Strobe** | `UHSIF_CLK` (`CLKREMAP3`) + `PINREMAP0` | 10 | `PD9` (`UHSIF_CLK` / `ADC_CLK_OUT`), `PB10–PB14` + `PE10/12/13/14` (`UHSIF` handshake; primary strobe routed to `J_EXT_ADC`) | `22–33 Ω` series damping on `PD9` near `U1`; `PB10`/`PB11–14` provide `WRNF/RDNE/CS#/WR#/RD#/OE#` |
+| **SPI Control (`MCP4251` + `J_EXT_ADC`)** | `SPI3` | 5 | `PC10` (`SCK`), `PC11` (`MISO`), `PC12` (`MOSI`), `PE7` (`CS_MCP4251#`), `PE11` (`CS_EXT_ADC#`) | Shared config SPI bus for PSU digipot & optional Rev2 external ADC config |
+| **I2C Telemetry (`3× INA219/226`)** | `I2C1` / `I2C3` / `I2C4` | 2 | Free non-analog pair (e.g. `PB7`/`PB15` or spare `PE`/`PF` — lock exact AF from `CH32H417DS0.PDF`) | Avoid `PC0`/`PC1` (`HSADC0` & `SI-01` zone) |
+| **AFE & Cal Mux Control** | `74HC4051` + `74HC4053` + Power Good | 10 | `PA0`, `PA1`, `PA2`, `PB0`, `PB1`, `PB5`, `PD8`, `PF3`, `PF4`, `PF5` | AC/DC coupling, 1×/10× gain, BIST/Cal mux, `V_PWR` enable/fault, `VREF_OUT` select |
+
+**Remaining Spare GPIOs (22 free pins for future expansion or alternate I2C/SPI routing):** `PA8`, `PA11`, `PA12`, `PC1–PC5`, `PC13–PC15`, `PE0–PE1`, `PE8–PE9`, `PE15`, `PF10–PF15`.
+
+---
+
+## 3. `J_EXT_ADC` (DNP) 50-Mil (`1.27 mm`) 28-Pin External ADC Expansion Header Pinout
+
+- **Footprint:** **50 mil (`1.27 mm` pitch) `2×14` (28-pin) DNP SMD/THT header** (~`18 × 4 mm`, `$0` BOM on Rev1; optional `2×15` 30-pin adds `+3.3V_A` / `GND` on pins 29–30).
+- **Zero Rev1 Stub Capacitance:** `CH1_BUF_TAP` and `CH2_BUF_TAP` (Pins 27–28) branch from post-`OPA2350` unity buffers through **DNP `0 Ω` jumpers** placed `<2 mm` from the op-amp outputs so unpopulated Rev1 traces add zero capacitive load.
+- **Clock Integrity:** Place a **`22–33 Ω` (`0402`) series damping resistor footprint** on `PD9` (`ADC_CLK_OUT` / `UHSIF_CLK`) adjacent to `U1`.
+- **Note on Exact Bit-to-Pin Ordering:** All 16 pins `{PD10–PD15, PF0–PF2, PC6–PC9, PA13–PA15}` are verified from WCH's `libUHSIF.a` (`DEF_UHSIF_DATA_BIT16`), with `{PD10–PD15, PF0, PF1}` forming the lower byte (`DATA[0..7]`) and `{PF2, PC6–PC9, PA13–PA15}` forming the upper byte (`DATA[8..15]`). Confirm the exact 1-to-1 bit order (`UHSIF_PORT16..31`) in `CH32H417DS0.PDF` Chapter 4 before freezing the Rev1 netlist!
+
+| Pin | Odd (Row A) | Assigned `CH32H417` Pin | Even (Row B) | Assigned `CH32H417` Pin |
+| --- | --- | --- | --- | --- |
+| **1–2** | `+3.3V_D` | Power | `GND` | Ground |
+| **3–4** | `UHSIF_D0` | `PD10` *(lower byte)* | `UHSIF_D1` | `PD11` *(lower byte)* |
+| **5–6** | `UHSIF_D2` | `PD12` *(lower byte)* | `UHSIF_D3` | `PD13` *(lower byte)* |
+| **7–8** | `GND` | Ground | `ADC_CLK_OUT` (`UHSIF_CLK`) | **`PD9`** (`CLKREMAP3`, 22–33 Ω series) |
+| **9–10** | `UHSIF_D4` | `PD14` *(lower byte)* | `UHSIF_D5` | `PD15` *(lower byte)* |
+| **11–12** | `UHSIF_D6` | `PF0` *(lower byte)* | `UHSIF_D7` | `PF1` *(lower byte)* |
+| **13–14** | `UHSIF_D8` | `PF2` *(upper byte)* | `UHSIF_D9` | `PC6` *(upper byte; `SWPMI_SWP_TBYP`)* |
+| **15–16** | `UHSIF_D10` | `PC7` *(upper byte)* | `UHSIF_D11` | `PC8` *(upper byte)* |
+| **17–18** | `GND` | Ground | `UHSIF_WR_RDY` (`PINREMAP0`) | `PB10` *(or `PB11..14` ctrl; verify bit map)* |
+| **19–20** | `UHSIF_D12` | `PC9` *(upper byte)* | `UHSIF_D13` | `PA13` *(upper byte)* |
+| **21–22** | `UHSIF_D14` | `PA14` *(upper byte)* | `UHSIF_D15` | `PA15` *(upper byte)* |
+| **23–24** | `SPI_SCK` | `PC10` (`SPI3_SCK`) | `SPI_MOSI` | `PC12` (`SPI3_MOSI`) |
+| **25–26** | `SPI_CS_N` | `PE11` (`CS_EXT_ADC#`) | `GND` | Ground |
+| **27–28** | `CH1_BUF_TAP` | Post-`OPA2350` CH1 (via DNP `0 Ω`) | `CH2_BUF_TAP` | Post-`OPA2350` CH2 (via DNP `0 Ω`) |
+
+> **Optional 30-Pin (`2×15`, 50 mil) Upgrade:** Add Pins 29–30 for `+3.3V_A` / `GND` (or extra `UHSIF` `CS#`/`WR#` handshake pins from `PB11–PB14` if connecting a direct synchronous FIFO/FPGA ADC mezzanine without tie-low straps).

@@ -55,8 +55,9 @@ Use this checklist as a hard gate before freezing the Rev1 KiCad schematic and s
   - Place `49.9 Ω 1%` termination resistors and center-tap `100 nF` bypass capacitors tightly at `J11` transformer primary pins; place the `1 nF / 2 kV` Bob Smith isolation capacitor on the cable-side shield/common termination.
 - [ ] **1.5 kV Isolation Boundary around `J11`:**
   - Maintain a clean **`≥2.5 mm`** copper keepout across all 4 PCB layers between the RJ45 cable-side (`CHASSIS/MAG_SEC`) pins/shield and board `GND`. Do **not** bridge `J11` metal shell directly to `GND` (couple only via `1 nF / 2 kV` safety cap or leave isolated on FR4 rear end-plate).
-- [ ] **PHY Status LEDs (`PF0`/`PF2`):**
-  - Connect `HR911105A` Link/Activity LEDs to `PF2` (`LED0`) and `PF0` (`LED1`) (AF10 hardware PHY LED drive, already live in [`ch32h417_eth.c`](../firmware/app/src/hal/drivers/ch32h417_eth.c)) with `1 kΩ` current-limiting resistors to `3V3`.
+- [ ] **PHY Status LEDs (`PE2`/`PE3` SW-Driven to Preserve `UHSIF`):**
+  - **Pin Conflict Catch (Audited in [`docs/PINOUT_CH32H417.md`](PINOUT_CH32H417.md)):** On `nanoCH32H417`, `J11` Ethernet hardware LEDs sit on `PF0`/`PF2`, which are hard-wired **`UHSIF` 16-bit data pins (`DATA[6]`/`DATA[8]`)**!
+  - On Rev1 PCB, connect `HR911105A` Link/Activity LEDs to free GPIOs **`PE2`/`PE3`** (with `1 kΩ` series resistors to `3V3`, toggled in `ch32h417_eth.c`'s existing PHY poll loop) so `PF0–PF2` remain 100% unloaded for `125 MHz` `UHSIF` expansion on `J_EXT_ADC`.
 - [ ] **`SI-01` Analog Separation Check:** Keep `MDIT±`/`MDIR±` traces physically routed **away** from `PC0` (`HSADC0`) and `VREFP`; place stitched L1 `GND` guard traces between the Ethernet edge (pins 12–15) and `PC0–PC3` (see [`docs/HARDWARE_DIAGRAMS.md`](HARDWARE_DIAGRAMS.md) Section 4).
 
 ---
@@ -113,4 +114,9 @@ Use this checklist as a hard gate before freezing the Rev1 KiCad schematic and s
 - [ ] **Front Panel (Analog):** 4× right-angle BNC (`CH1`, `CH2`, `AWG1`, `AWG2`, `~15–19 mm` pitch) + 5× 4 mm shrouded banana jacks (`V+`, `V-`, `V_PWR`, `GND`, `DMM`).
 - [ ] **Rear Panel (Digital & Power):** `USB1` (USB 3.0 Type-C data), `J3` (power-only USB-C PD sink), `J11` (`HR911105A` 1.5 kV RJ45 Ethernet), `2×6` `0.1"` shrouded `DIO 0–7` header (Logic Analyzer / Bus Pirate / CMSIS-DAP SWD), plus internal/service `PB8`/`PB9` SWD header.
 - [ ] **Enclosure Grounding:** Tie the extruded aluminum case to board `GND` at a single clean mounting point; maintain `≥2.5 mm` clearance around the `J11` RJ45 metal shield cutout in the rear FR4 end-plate so the 1.5 kV Ethernet isolation barrier is never bypassed by the chassis.
+- [ ] **DNP `J_EXT_ADC` 50-Mil (`1.27 mm`) 28-Pin (`2×14`) External ADC Expansion Header (`\$0` BOM for Rev2):**
+  - Place an unpopulated **50-mil (`1.27 mm` pitch) `2×14`** header (or `2×15` 30-pin with `+3.3V_A`/`GND`) routing the audited conflict-free 16-bit `UHSIF` slice **`{PD10–PD15, PF0–PF2, PC6–PC9, PA13–PA15}`** (`DATA[0..15]`), **`PD9`** (`CLKREMAP3` `UHSIF_CLK` / `ADC_CLK_OUT` — **never `PC0`/`CLKREMAP1`**!), `UHSIF_WR_RDY` (`PINREMAP0`), `SPI3` (`PC10`/`PC12`/`PE11`), `+3.3V_D`, and ≥4 interleaved `GND` pins (see full pinout & conflict audit in [`docs/PINOUT_CH32H417.md`](PINOUT_CH32H417.md)).
+  - Place a **`22–33 Ω` series damping resistor footprint** on `PD9` (`ADC_CLK_OUT`) near `U1`.
+  - Tap `CH1_BUF_TAP` / `CH2_BUF_TAP` (Pins 27–28) from post-`OPA2350` unity buffers through **DNP `0 Ω` jumpers `<2 mm` from `OPA2350`** so Rev1 sees zero stub capacitance.
+  - Final netlist check: verify exact 1-to-1 `UHSIF_PORT16..31` bit ordering and `I2C` AF pin selection in `CH32H417DS0.PDF` Chapter 4; note `PC6` requires `SWPMI->OR |= SWPMI_SWP_TBYP` in Rev2 firmware.
 - [ ] **Pre-Freeze Bench Gate:** Run `SI_BURSTS=50 SI_STRICT=1 make verify-si-hsadc` with `PA4 → 100 Ω → PC0` to verify `SI-01` drops below `<2 LSB` (`<7 mVpp`) at low source impedance before freezing the KiCad layout.

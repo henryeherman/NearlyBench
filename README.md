@@ -91,7 +91,8 @@ Run the entire verification matrix with **`make all && make test`** (all targets
 | [docs/MAKE_TARGETS.md](docs/MAKE_TARGETS.md) | Complete reference of all 51 Make targets, configurable variables (`ARGS`, `SERIAL_DEV`, `BOARD_IP`, ports), and common one-liners |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | HAL boundary, QEMU multi-UART mapping, virtual circuit plant, and Pigweed wire compatibility |
 | [docs/HARDWARE_DIAGRAMS.md](docs/HARDWARE_DIAGRAMS.md) | Visual Mermaid & high-DPI block diagrams for software stack, live `nanoCH32H417` hardware/power map, Rev1 PCB architecture, trigger pipeline, SI-01 watchlist, and bring-up roadmap |
-| [docs/SCHEMATIC_CHECKLIST_CH32H417.md](docs/SCHEMATIC_CHECKLIST_CH32H417.md) | **Rev1 KiCad Schematic Capture & Pre-Layout Checklist** (`CH32H417QEU6` POR: USBSS 90 Ω, J3 PD, J11 ETH, LM74700-Q1 ideal diode, post-buffer AFE, SN74LVC4T245 DIO, SWD & thermals) |
+| [docs/PINOUT_CH32H417.md](docs/PINOUT_CH32H417.md) | **POR Pinout & `UHSIF` Audit:** WCH `CH32H417QEU6` QFN-128 82-signal zero-conflict pinmap + 50-mil (`1.27 mm`) `J_EXT_ADC` DNP 28-pin external ADC header |
+| [docs/SCHEMATIC_CHECKLIST_CH32H417.md](docs/SCHEMATIC_CHECKLIST_CH32H417.md) | **Rev1 KiCad Schematic Capture & Pre-Layout Checklist** (`CH32H417QEU6` POR: USBSS 90 Ω, J3 PD, J11 ETH, LM74700-Q1 ideal diode, post-buffer AFE, SN74LVC4T245 DIO, 50-mil `J_EXT_ADC`, SWD & thermals) |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Protobuf codegen flow, adding RPCs/DUTs, and FRDM-MCXN947 hardware bring-up plan |
 | [docs/CONCEPT_SPEC.md](docs/CONCEPT_SPEC.md) | Full hardware, protection, power, pinout, BOM, and BIST engineering specification |
 | [docs/PINOUT_MCXN947.md](docs/PINOUT_MCXN947.md) | **Alternative Design (Legacy):** NXP MCX N947VNL HLQFP-100 62-pin audit (preserved for optional 1.5 kV USB-isolated variant) |
