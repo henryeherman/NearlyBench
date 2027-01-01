@@ -1,6 +1,8 @@
 # Getting Started & Full Recreation Guide
 
-This guide walks through recreating the entire **NearlyBench** build, QEMU Cortex-M33 simulator, firmware, and Rust CLI / AI-Agent stack from a fresh clone on any Linux (or WSL2 / macOS) machine with Docker.
+This guide walks through recreating the entire **NearlyBench** build, ARM & RISC-V QEMU simulators, PySpice verification, physical **MuseLab `nanoCH32H417`** hardware bring-up, and Rust CLI / Desktop GUI / AI-Agent stack from a fresh clone on any Linux (or WSL2 / macOS) machine with Docker.
+
+For a complete table of all **43 Make targets** and override variables, see [docs/MAKE_TARGETS.md](MAKE_TARGETS.md) (or run `make help`).
 
 ---
 
@@ -27,9 +29,9 @@ docker version
 git clone https://github.com/henryeherman/NearlyBench.git
 cd NearlyBench
 
-# Builds the Docker image, fetches Zephyr v4.4.0 + Pigweed, builds QEMU & FRDM-MCXN947
-# firmware, builds & unit-tests the Rust & Web workspaces, and runs the 9-stage QEMU E2E
-# plus Python Integration/HIL & EOL acceptance suites:
+# Builds the Docker image, fetches Zephyr 4.5.99 + Pigweed, builds ARM/RISC-V QEMU,
+# FRDM-MCXN947 & nanoCH32H417 firmware, builds & unit-tests the Rust & Web workspaces,
+# and runs all automated E2E, SPICE, Virtual Bus, RISC-V, Integration/HIL & EOL suites:
 make setup
 ```
 
@@ -39,13 +41,14 @@ Or run each stage individually:
 # 1. Build reproducible toolchain container (~2-3 min first time; cached afterwards)
 make docker-build
 
-# 2. Fetch Zephyr v4.4.0 + narrow HAL/Nanopb modules + Pigweed (~2-3 min first time)
+# 2. Fetch Zephyr 4.5.99 + narrow HAL/Nanopb modules + Pigweed (~2-3 min first time)
 make west-init
 
-# 3. Build QEMU Cortex-M33 firmware, FRDM-MCXN947 firmware, Rust workspace, and WebGL UI
+# 3. Build all firmware targets (ARM/RISC-V QEMU, virtbus, FRDM-MCXN947, nanoCH32H417), Rust & WebGL UI
 make all
 
-# 4. Run ALL test suites (Firmware ztest ASan+UBSan, Clippy, Rust unit, Web unit, 9-stage QEMU E2E, Integration/HIL + streaming RPCs + EOL)
+# 4. Run ALL test suites (Firmware ztest ASan+UBSan, PySpice+ngspice, Clippy, Rust unit, Web unit,
+#    9-stage ARM QEMU E2E, 5-stage Option A virtbus, 5-stage RISC-V QEMU, Integration/HIL + EOL)
 make test
 
 # 5. Generate code coverage reports (Web V8 + Firmware native_sim gcov/lcov)
@@ -223,11 +226,39 @@ Exposed MCP tools:
 
 ---
 
-## 5. Troubleshooting & Clean Rebuilds
+## 5. Physical Hardware Bring-Up (MuseLab `nanoCH32H417`)
+
+If you have a MuseLab `nanoCH32H417` (`WCH CH32H417QEU6`, 480 MHz V5F + V3F) plugged in via its on-board WCH-LinkE USB-C port (`1a86:8010`), install the one-time Linux udev rule and run:
+
+```bash
+sudo tee /etc/udev/rules.d/99-wch-link.rules <<'EOF'
+SUBSYSTEM=="usb", ATTR{idVendor}=="1a86", ATTR{idProduct}=="8010", MODE="0666"
+SUBSYSTEM=="usb", ATTR{idVendor}=="1a86", ATTR{idProduct}=="8012", MODE="0666"
+EOF
+sudo udevadm control --reload-rules && sudo udevadm trigger
+
+# Build merged V3F+V5F image, flash via Docker wlink, and run the 6-stage real-silicon HIL test:
+make fw-ch32h417 && make flash-ch32h417 && make verify-ch32h417-hw
+
+# Interact directly via CLI (auto-detects WCH-LinkE /dev/ttyACM*):
+make nb-ch32h417 ARGS='info'
+make nb-ch32h417 ARGS='bist'
+make nb-ch32h417 ARGS='awg --ch 0 --wave sine --freq 2500 --vpp 2.4'
+make nb-ch32h417 ARGS='scope --rate 200000 --samples 512 --fft'
+
+# Or launch the live desktop oscilloscope GUI directly on real hardware:
+make app-ch32h417
+```
+
+---
+
+## 6. Troubleshooting & Clean Rebuilds
 
 | Issue | Fix |
 | --- | --- |
+| List all Make targets & variables | `make help` (or see [docs/MAKE_TARGETS.md](MAKE_TARGETS.md)) |
 | Clean firmware & Rust build artifacts | `make clean` |
+| Full clean including west modules, `node_modules`, and Cargo cache | `make distclean` |
 | Force fresh Docker image rebuild (no cache) | `docker build --no-cache -t nearlybench-dev:latest -f docker/Dockerfile .` |
 | Re-sync Zephyr + Pigweed modules | `rm -rf firmware/.west firmware/zephyr firmware/modules firmware/deps && make west-init` |
 | Reset Cargo crate cache volume | `docker volume rm nearlybench-cargo-cache && make docker-build` |

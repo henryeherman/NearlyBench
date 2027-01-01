@@ -43,7 +43,7 @@ make teach-demo
 make web-dev
 ```
 
-See [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) for the complete step-by-step recreation guide, PulseView SUMP bridge, Bus Pirate terminal, and MCP AI-agent setup.
+See [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) for the complete step-by-step recreation guide, and [docs/MAKE_TARGETS.md](docs/MAKE_TARGETS.md) for the full reference of all **43 Make targets** and override variables (or run `make help`).
 
 ## Test Suites, Scripts & Make Targets
 
@@ -84,7 +84,8 @@ Run the entire verification matrix with **`make all && make test`** (all targets
 
 | Document | Contents |
 | --- | --- |
-| [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) | Zero-to-running Docker recreation, CLI examples, PulseView/Bus Pirate, HTTP & MCP AI API |
+| [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) | Zero-to-running Docker recreation, CLI examples, `nanoCH32H417` HW bring-up, PulseView/Bus Pirate, HTTP & MCP AI API |
+| [docs/MAKE_TARGETS.md](docs/MAKE_TARGETS.md) | Complete reference of all 43 Make targets, configurable variables (`ARGS`, `SERIAL_DEV`, ports), and common one-liners |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | HAL boundary, QEMU multi-UART mapping, virtual circuit plant, and Pigweed wire compatibility |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Protobuf codegen flow, adding RPCs/DUTs, and FRDM-MCXN947 hardware bring-up plan |
 | [docs/CONCEPT_SPEC.md](docs/CONCEPT_SPEC.md) | Full hardware, protection, power, pinout, BOM, and BIST engineering specification |
@@ -96,7 +97,7 @@ Run the entire verification matrix with **`make all && make test`** (all targets
 | Path | Description |
 | --- | --- |
 | `proto/` | Protobuf service schemas (`lab_instrument.proto`, `sim_bench.proto`) + Nanopb `.options` |
-| `firmware/` | Zephyr 4.4 + Pigweed (`pw_rpc`, `pw_hdlc`) firmware, HAL (`sim` & `mcxn947`), SUMP, Bus Pirate |
+| `firmware/` | Zephyr 4.5.99 + Pigweed (`pw_rpc`, `pw_hdlc`) firmware, HAL (`sim`, `virtbus`, `mcxn947`, `ch32h417`), SUMP, Bus Pirate |
 | `host/rust/` | Rust workspace (`nearlybench-proto`, `nearlybench-core` with TCP + `nusb` USB Bulk, `nearlybench-sim`, `nearlybench-cli`, `nearlybench-agent`, `nearlybench-app`) |
 | `host/web/` | TypeScript + Vite + WebGL2 + WebUSB browser instrument UI (`make web-dev`, `make web-build`, `make web-test`) |
 | `tests/` | Python Integration / HIL test suite (`test_instrument_hil.py`) and Qty-25 EOL manufacturing acceptance runner (`eol_acceptance.py`) |
