@@ -123,7 +123,7 @@
       )
     )
   )
-  (text "• USB1 24P SuperSpeed (C2681555)"
+  (text "• USB1: 5G USBSS + 12M USBFS/wchisp (PA11/12)"
     (exclude_from_sim no)
     (at 22.80 126.50 0)
     (effects (font (size 1.25 1.25) (color 35 45 65 1)) (justify left))
@@ -135,7 +135,7 @@
     (effects (font (size 1.25 1.25) (color 35 45 65 1)) (justify left))
     (uuid "989132bd-72c8-5c0f-8232-39fc7e318aa0")
   )
-  (text "• USBHS Unconnected (PB8/PB9 SWD Live)"
+  (text "• USBHS NC (PB8/PB9 SWD Live) + SW203 BOOT"
     (exclude_from_sim no)
     (at 22.80 134.90 0)
     (effects (font (size 1.25 1.25) (color 35 45 65 1)) (justify left))

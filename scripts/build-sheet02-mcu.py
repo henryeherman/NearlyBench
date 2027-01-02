@@ -130,8 +130,8 @@ MCU_PIN_MAP: dict[str, str] = {
     "87": "BIST_STEP_PWM",       # PA8 (TIM1_CH1 fast-edge step)
     "88": "USART1_TX",           # PA9
     "89": "USART1_RX",           # PA10
-    "90": "OTG_DM_PD",           # PA11 (10k PD for USB ISP)
-    "91": "BOOT_ISP",            # PA12 (10k PD; HI across NRST -> ROM ISP)
+    "90": "USBFS_DM",            # PA11 (USB1 12Mbps FS D- & ROM ISP; 100k PD)
+    "91": "USBFS_DP",            # PA12 (USB1 12Mbps FS D+ & ROM ISP; 100k PD; HI via 1k across NRST -> ISP)
     "92": "UHSIF_D13",           # PA13
     "93": "3V3_DIG",             # VDD33
     "94": "UHSIF_D14",           # PA14
@@ -381,18 +381,39 @@ def build_sheet02() -> None:
     sb.wire(j_prog.pin("8"), (snap(j_prog.pin("8")[0] + 5.08), j_prog.pin("8")[1]))
     sb.gnd((snap(j_prog.pin("8")[0] + 5.08), j_prog.pin("8")[1]), dy=5.08)
 
-    # 10k pull-downs on BOOT_ISP (PA12) and OTG_DM_PD (PA11)
-    r206 = sb.place("Device:R", "R206", "10k", 243.84, 198.12, fp=FP_R0402, lcsc="C25744",
-                    ref_offset=(3.5, -1.2), val_offset=(3.5, 1.2))
-    sb.glabel("BOOT_ISP", r206.pin("1"), angle=180, dx=-2.54)
-    sb.gnd(r206.pin("2"), dy=2.54)
+    # Recessed BOOT_ISP tactile switch (SW203 -> 3V3_DIG) + 1k stub-isolation R215 (<2mm from PA12)
+    sw203 = sb.place("Switch:SW_Push", "SW203", "BOOT_ISP", 248.92, 193.04,
+                     fp=FP_SW_TACT, lcsc="C318884", ref_offset=(0.0, -3.5), val_offset=(0.0, 3.5))
+    sb.glabel("3V3_DIG", sw203.pin("1"), angle=180, dx=-2.54)
+    sb.wire(sw203.pin("2"), (264.16, 193.04))
+    sb.wire((261.62, 193.04), (261.62, 185.42))
+    sb.glabel("BOOT_ISP", (261.62, 185.42), angle=0, dx=2.54)
+    sb.junction((261.62, 193.04))
+    r215 = sb.place("Device:R", "R215", "1k", 271.78, 193.04, rot=90, fp=FP_R0402, lcsc="C11702",
+                    ref_offset=(0.0, -2.5), val_offset=(0.0, 2.5))
+    sb.wire((264.16, 193.04), r215.pin("1"))
+    sb.glabel("USBFS_DP", r215.pin("2"), angle=0, dx=5.08)
 
-    r207 = sb.place("Device:R", "R207", "10k", 281.94, 198.12, fp=FP_R0402, lcsc="C25744",
-                    ref_offset=(3.5, -1.2), val_offset=(3.5, 1.2))
-    sb.glabel("OTG_DM_PD", r207.pin("1"), angle=180, dx=-2.54)
-    sb.gnd(r207.pin("2"), dy=2.54)
+    # Weak 100k pull-downs on USBFS_DP (PA12) & USBFS_DM (PA11) — keeps unplugged boot LOW without loading USBFS!
+    r206 = sb.place("Device:R", "R206", "100k", 248.92, 204.47, fp=FP_R0402, lcsc="C25741",
+                    ref_offset=(4.8, -1.2), val_offset=(4.8, 1.2))
+    sb.glabel("USBFS_DP", r206.pin("1"), angle=180, dx=-2.54)
+    sb.wire(r206.pin("2"), (snap(r206.pin("2")[0] + 2.54), r206.pin("2")[1]))
+    sb._pwr_idx += 1
+    sb.place("power:GND", f"#PWR03{sb._pwr_idx:02d}", "GND",
+             snap(r206.pin("2")[0] + 2.54), r206.pin("2")[1],
+             rot=90, fp="", hide_ref=True, hide_val=True)
 
-    sb.note("PA12=HI & PA11=LO across NRST -> WCH ROM ISP.", 223.52, 214.0, size=1.05)
+    r207 = sb.place("Device:R", "R207", "100k", 284.48, 204.47, fp=FP_R0402, lcsc="C25741",
+                    ref_offset=(4.8, -1.2), val_offset=(4.8, 1.2))
+    sb.glabel("USBFS_DM", r207.pin("1"), angle=180, dx=-2.54)
+    sb.wire(r207.pin("2"), (snap(r207.pin("2")[0] + 2.54), r207.pin("2")[1]))
+    sb._pwr_idx += 1
+    sb.place("power:GND", f"#PWR03{sb._pwr_idx:02d}", "GND",
+             snap(r207.pin("2")[0] + 2.54), r207.pin("2")[1],
+             rot=90, fp="", hide_ref=True, hide_val=True)
+
+    sb.note("Hold SW203 (or J201 P4=HI) + NRST -> wchisp USB1 / UART ISP.", 223.52, 217.5, size=1.00)
 
     # =========================================================================
     # SECTION 5: J_SD (DNP TF-01A SPI3 MicroSD Slot — Master Auto-Flasher)

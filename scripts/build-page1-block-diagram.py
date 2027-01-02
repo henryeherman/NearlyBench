@@ -141,9 +141,9 @@ def build_page1() -> str:
         "03_usb3_and_eth_1500v", "P4: 03 USB 3.0 (5G) & 1.5kV ETH", 4,
         20, 108, 92, 58, "232 248 255 1",
         [
-            "• USB1 24P SuperSpeed (C2681555)",
+            "• USB1: 5G USBSS + 12M USBFS/wchisp (PA11/12)",
             "• 90R Diff SSTX/SSRX + 100nF TX AC Caps",
-            "• USBHS Unconnected (PB8/PB9 SWD Live)",
+            "• USBHS NC (PB8/PB9 SWD Live) + SW203 BOOT",
             "• J11 HR911105A 1.5kV 10/100M MagJack",
             "• 100R Diff + 49.9R + 1nF/2kV Bob Smith",
             "• PE2/PE3 SW LEDs | >=2.5mm Keepout",

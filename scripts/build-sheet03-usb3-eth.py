@@ -27,6 +27,7 @@ FP_C0402 = "Capacitor_SMD:C_0402_1005Metric"
 FP_C0603 = "Capacitor_SMD:C_0603_1608Metric"
 FP_C1206 = "Capacitor_SMD:C_1206_3216Metric"
 FP_SMB = "Diode_SMD:D_SMB"
+FP_SOD323 = "Diode_SMD:D_SOD-323"
 
 
 def uid(key: str) -> str:
@@ -47,9 +48,9 @@ def build_sheet03() -> None:
     # =========================================================================
     # SECTION 1: USB1 (J301) 5 Gbps USB 3.0 SuperSpeed Data Port
     # =========================================================================
-    sb.section_box(17.78, 17.78, 203.20, 276.86, "1. USB1 (J301) 5 Gbps USB 3.0 SUPERSPEED PORT (90R DIFF, USBSS-ONLY)")
-    sb.note("USB2 D+/D- intentionally NC so PB8/PB9 SWD stays 100% live (never disabled).", 20.32, 24.5, size=1.12)
-    sb.note("Pin 1 Safety: USB1_VBUS_5V feeds Page 2 Schottky D104 ONLY (zero host back-feed).", 20.32, 29.0, size=1.12)
+    sb.section_box(17.78, 17.78, 203.20, 276.86, "1. USB1 (J301) 5 Gbps USB 3.0 SUPERSPEED + 12 Mbps USBFS/wchisp PORT")
+    sb.note("USBFS (PA11/PA12) gives reversible USB 2.0 fallback + wchisp ROM ISP; USBHS (PB8/PB9) stays NC for SWD!", 20.32, 24.5, size=1.02)
+    sb.note("Pin 1 Safety: USB1_VBUS_5V feeds Page 2 Schottky D104 ONLY (zero host back-feed).", 20.32, 29.0, size=1.08)
 
     # Place J301 (TYPE-C24PQT, C2681555)
     # Left pins (x-11.43): B1(GND), B2(TX2+), B3(TX2-), B4(VBUS), B5(CC2), B6(D+), B7(D-), B8(SUB2), B9(VBUS), B10(RX1-), B11(RX1+), B12(GND)
@@ -61,9 +62,15 @@ def build_sheet03() -> None:
         ref_offset=(0.0, -23.5), val_offset=(0.0, 24.5),
     )
 
-    # No-connect unused USB2 D+/D-, SBU1/2, and Rev2 flip lanes TX2/RX2
-    for nc_pin in ("B2", "B3", "B6", "B7", "B8", "A11", "A10", "A8", "A7", "A6"):
+    # No-connect unused SBU1/2 and Rev2 flip SuperSpeed lanes TX2/RX2
+    for nc_pin in ("B2", "B3", "B8", "A11", "A10", "A8"):
         sb.no_connect(j301.pin(nc_pin))
+
+    # Reversible USB 2.0 Full-Speed + wchisp ROM ISP (A6/B6 = D+, A7/B7 = D-)
+    sb.glabel("USB1_FS_DP", j301.pin("B6"), angle=180, dx=-7.62)
+    sb.glabel("USB1_FS_DM", j301.pin("B7"), angle=180, dx=-7.62)
+    sb.glabel("USB1_FS_DP", j301.pin("A6"), angle=0, dx=7.62)
+    sb.glabel("USB1_FS_DM", j301.pin("A7"), angle=0, dx=7.62)
 
     # Shield EP pins (25 top, 3 & 4 bottom) -> GND
     ep_top = j301.pin("25")
@@ -178,9 +185,26 @@ def build_sheet03() -> None:
     sb.wire_path([p_rxn, (68.58, p_rxn[1]), (68.58, y_rxn), (158.75, y_rxn)])
     sb.glabel("USBSS_RX_N", (158.75, y_rxn), angle=0)
 
-    sb.note("C302/C303 (100nF 0402) mandatory on SSTX+ / SSTX- close to USB1.", 20.32, 246.0, size=1.15)
-    sb.note("Rev1 direct lane (TX1/RX1); optional CH482X flip mux deferred to Rev2.", 20.32, 252.0, size=1.12)
-    sb.note("Netclass USBSS_90R: 90 Ohm +/-10% diff pair over unbroken L2 GND plane.", 20.32, 258.0, size=1.12)
+    # USB 2.0 Full-Speed (12 Mbps) Fallback & wchisp ROM ISP (PA11/PA12): 22R series + ESD
+    sb.note("12 Mbps USBFS Fallback & wchisp ROM ISP (90R diff, PA11/PA12 — reversible Type-C!):", 20.32, 236.22, size=1.06, bold=True)
+    for fy, dx_esd, src_n, dst_n, r_ref, d_ref in [
+        (246.38, 71.12, "USB1_FS_DP", "USBFS_DP", "R307", "D302"),
+        (261.62, 86.36, "USB1_FS_DM", "USBFS_DM", "R308", "D303"),
+    ]:
+        sb.glabel(src_n, (53.34, fy), angle=180)
+        rr = sb.place("Device:R", r_ref, "22R", 111.76, fy, rot=90, fp=FP_R0402, lcsc="C25092",
+                      ref_offset=(0.0, -2.5), val_offset=(0.0, 2.5))
+        sb.wire((53.34, fy), rr.pin("1"))
+        sb.glabel(dst_n, rr.pin("2"), angle=0, dx=25.40)
+        dd = sb.place("Device:D_TVS", d_ref, "ESD_5V", dx_esd, snap(fy + 6.35), rot=270,
+                      fp=FP_SOD323, lcsc="C383211", ref_offset=(7.5, -1.2), val_offset=(7.5, 1.2))
+        sb.wire((dd.x, fy), dd.pin("1"))
+        sb.junction((dd.x, fy))
+        sb.wire(dd.pin("2"), (snap(dd.pin("2")[0] + 2.54), dd.pin("2")[1]))
+        sb._pwr_idx += 1
+        sb.place("power:GND", f"#PWR04{sb._pwr_idx:02d}", "GND",
+                 snap(dd.pin("2")[0] + 2.54), dd.pin("2")[1],
+                 rot=90, fp="", hide_ref=True, hide_val=True)
 
     # =========================================================================
     # SECTION 2: J11 (J302) HR911105A 1.5 kVrms Isolated 10/100M Ethernet
