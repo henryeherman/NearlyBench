@@ -316,6 +316,8 @@ def build_sheet06() -> None:
     sb.glabel("VBUS_MAIN", r631.pin("1"), angle=180, dx=-5.08)
     sb.wire(r631.pin("2"), (320.04, y_n12_in))
     sb.glabel("VBUS_NEG12_IN", (320.04, y_n12_in), angle=0)
+    sb.pwr_flag((312.42, y_n12_in), dy=-5.08)
+    sb.junction((312.42, y_n12_in))
 
     # U608 INA219AIDCNR (0x41: A1=GND, A0=3V3_DIG — horizontal GND flags, ZERO shorts!)
     u608 = sb.place("nearlybench_lcsc:INA219AIDCNR", "U608", "INA219 (0x41)",

@@ -1,6 +1,6 @@
 # NearlyBench Rev1 KiCad 9 Schematic Capture & PCB Setup Plan (`CH32H417QEU6` POR)
 
-> **Status:** **Toolchain, MCP Server, Verified Libraries & 8-Sheet KiCad 9 Project Ready for Capture**
+> **Status:** **ALL 9 HIERARCHICAL SCHEMATIC SHEETS CAPTURED — 0 ERC ERRORS, 0 ERC WARNINGS, 25/25 LCSC LIBS VERIFIED, 343 POPULATED PLACEMENTS EXPORTED**
 > **Project Root:** [`hardware/kicad/nearlybench_rev1/nearlybench_rev1.kicad_pro`](../hardware/kicad/nearlybench_rev1/nearlybench_rev1.kicad_pro)
 > **Pre-Layout Checklist:** [`docs/SCHEMATIC_CHECKLIST_CH32H417.md`](SCHEMATIC_CHECKLIST_CH32H417.md) | **Pinout Audit:** [`docs/PINOUT_CH32H417.md`](PINOUT_CH32H417.md)
 
@@ -41,20 +41,21 @@ Before starting schematic capture, our live JLCPCB database audit caught two cri
 
 ---
 
-## 3. Eight-Sheet Hierarchical Schematic Capture Plan & Gates
+## 3. Nine-Page Hierarchical Schematic Capture Status (100% Complete — 0 ERC Errors, 0 Warnings)
 
-The Rev1 project ([`hardware/kicad/nearlybench_rev1/`](../hardware/kicad/nearlybench_rev1/)) is partitioned into a clean top-level root + **8 A3 sub-sheets**, captured in bottom-up dependency order:
+The Rev1 project ([`hardware/kicad/nearlybench_rev1/`](../hardware/kicad/nearlybench_rev1/)) is partitioned into a top-level master block diagram (**Page 1**) + **8 A3 sub-sheets (Pages 2–9)**, all generated reproducibly, visually inspected at high-res PNG, and verified with **`make kicad-erc` (0 errors, 0 warnings)**:
 
-| Capture Phase | Sheet File | Scope & Hard Checklist Gates |
+| Page | Sheet File | Status & Verified Highlights |
 | --- | --- | --- |
-| **Phase 1 (Power Tree)** | `01_power_pd_and_rails.kicad_sch` | `J3` PD sink (`PB3`/`PB4` + `5.1 kΩ` Rd + 24V ESD), `SMBJ24CA`, `AO3401A` soft-start, `MP2315GJ` `5V`/`3.3V`, `LP5907-3.3` + ferrite bead `3.3VA` (`SI-01`), `USB1` Pin 1 VBUS reverse-blocking ORing, `PC4`/`PC5` 11:1 VBUS sense dividers |
-| **Phase 2 (MCU & Memory)** | `02_mcu_clocks_qspi_sd.kicad_sch` | `U1` `CH32H417QEU6` (QFN-128), `25.000 MHz ±50 ppm` HSE + `32.768 kHz` LSE, decoupling, `W25Q64JVSSIQ` QSPI (`PB2/PB6/PF6–9`), DNP `J_PROG` (`2×4` `2.54 mm` staggered + `10 kΩ` `BOOT0` PD), DNP `J_SD` (`TF-01A` on `SPI3` + `PE15`/`PC13`) |
-| **Phase 3 (High-Speed I/O)** | `03_usb3_and_eth_1500v.kicad_sch` | `USB1` 24P SuperSpeed (`USBSS_90R`, 100 nF TX AC caps, `<0.3 pF` ESD; `USBHS` unconnected to keep `PB8`/`PB9` SWD live), `J11` `HR911105A` (`ETH_100R`, `49.9 Ω`, `1 nF/2 kV` Bob Smith, `PE2`/`PE3` SW LEDs, `HV_ISO_1500V` `≥2.5 mm` keepout) |
-| **Phase 4 (Scope AFE & Cal)** | `04_scope_afe_and_bist_mux.kicad_sch` | `CH1`/`CH2` BNCs, `1 MΩ \|\| 15 pF` ±15V dividers, `BAT54S`, `OPA2350UA` buffers, **post-buffer** `74HC4051D` AC/DC + 1×/10× mux, charge-bucket RC to `ADC1`/`ADC2`/`HSADC0` (`PC0`), `REF3025`, 8:1 BIST/Cal mux + `PA8` (`TIM1_CH1`) fast-edge step |
-| **Phase 5 (AWG & DMM)** | `05_awg_and_dmm.kicad_sch` | `DAC1`/`DAC2` 250 kHz Sallen-Key LPF, `LMH6643MA`, `≥1W` `50 Ω` terminations to `AWG1`/`AWG2` BNCs; DMM banana jack, ±30V divider, `220 Ω` PTC + blocking diode + `BAT54S` negative clamp, `100 Ω / 10.00 kΩ / 100 kΩ` 0.1% cal resistors |
-| **Phase 6 (Programmable PSU)** | `06_prog_psu_and_thermal.kicad_sch` | `TPS54302DDCR` `V_PWR` 3A buck + `MCP4251` digipot + `LM74700QDBVRQ1` back-to-back N-FET ideal diode + `SMBJ18CA`; `TPS5430DDAR` `-12V`; `OPA2544T` `±10V` `V+`/`V-` + `SMBJ12CA`; `3× INA219/226`; `TMP102` (`0x48`); `PE0` `100 Ω` & `PE1` RC-one-shot `10 Ω` pulse loads |
-| **Phase 7 (Protected DIO)** | `07_protected_dio_and_dap.kicad_sch` | `8× SN74LVC1T45DBVR` (`C7843`, `1.65–5.5V`, per-pin `DIR0..7` on `PE4/PE5/PF10–15`, `I_off` Hi-Z when `VREF_OUT=0V`), `AO3401A`-gated `4.7 kΩ` `VREF_OUT` pull-ups, `100 kΩ` weak B-side PDs, `8× 220 Ω` PTCs, `4× BAT54S`, rear `2×6` shrouded header |
-| **Phase 8 (Rev2 Expansion)** | `08_ext_adc_uhsif_dnp.kicad_sch` | DNP 50-mil `2×14` `J_EXT_ADC` (`UHSIF` 16-bit `{PD10–15, PF0–2, PC6–9, PA13–15}`, `PD9` w/ `22 Ω` series, `PB10`, `SPI3`, DNP `0 Ω` post-`OPA2350` taps) |
+| **Page 1** | `nearlybench_rev1.kicad_sch` | **DONE** — Master System Block Diagram, color-coded bus architecture, visual Power Distribution Tree & hardware safety rules |
+| **Page 2** | `01_power_pd_and_rails.kicad_sch` | **DONE** — `J3` 16P PD sink (`PB3`/`PB4` + `5.1 kΩ` Rd + 24V ESD), `SMBJ24CA`, `AO3401A` soft-start, `USB1` reverse-blocking ORing, `PC4`/`PC5` 11:1 VBUS sense, `MP2315GJ` `5V`/`3.3V`, `LP5907-3.3` `3V3_ANA` (`SI-01`), `TLV75801P` switchable `VREF_OUT` (`1.8/3.3/5.0V/0V`) |
+| **Page 3** | `02_mcu_clocks_qspi_sd.kicad_sch` | **DONE** — `U1` `CH32H417QEU6` (all 129 pins verified; `VDDK`/`VDD12A`/`VIO18` internal LDO caps ONLY), `25 MHz` HSE + `32.768 kHz` LSE, `W25Q64` QSPI, DNP `J201` (`J_PROG` `2×4` w/ `PA12` `BOOT_ISP` + `10 kΩ` PD), DNP `J202` (`J_SD` `TF-01A` on `SPI3`) |
+| **Page 4** | `03_usb3_and_eth_1500v.kicad_sch` | **DONE** — `J301` `USB1` 24P SuperSpeed (`TPD4E02B04` 0.33 pF ESD, `100 nF` TX AC caps, `USBHS` NC to preserve `PB8`/`PB9` SWD), `J302` `J11` `HR911105A` 1.5 kVrms ETH (`100 nF` CT bypass, `1 nF/2 kV` Bob Smith, `PE2`/`PE3` SW LEDs) |
+| **Page 5** | `04_scope_afe_and_bist_mux.kicad_sch` | **DONE** — Dual ±15 V `900k\|\|15pF / 100k\|\|120pF` dividers + `BAT54S` + `U401 OPA2350UA`, post-buffer `U402 74HC4051D` → `20 MSPS HSADC0`, `U404 REF3025`, **`U405 LMV321` dual-feedback `V_MID` (1.650 V) splitter** (zero CH1↔CH2 DC crosstalk), `U403` 8:1 BIST/Cal mux + `PA8` step |
+| **Page 6** | `05_awg_and_dmm.kicad_sch` | **DONE** — Dual AWG (`DAC1/2` → 2-pole ~240 kHz LPF + `3.00×` `±4.95 V` → `U501 LMH6643MA` on **`±5.0 V`** via `FB501` + **`U502 L79L05`** → `50 Ω 1W` BNCs + `47k/10k->V_MID` loopback taps); ±30 V bipolar DMM (`2×1.0M/100k->V_MID`, `BAV99` 75 V block+neg clamp, `220 Ω` PTC, `Q502` `CAL_BUS` gate, 3-decade `0.1%` cal R's) |
+| **Page 7** | `06_prog_psu_and_thermal.kicad_sch` | **DONE** — `V_PWR` (`TPS54302` 6.7 V UVLO + `MCP4251` cold-boot `0.60 V` injection + `LM74700-Q1` back-to-back **`AO3404A ±20 Vgs`** N-FETs + `INA226 0x44` + `SMBJ18CA`); `-12V_ANA` (`TPS5430DDAR` + high-side `INA219 0x41`); `±10 V` `OPA2544T` + `INA219 0x40` + `SMBJ12CA`; `TMP102 0x48`; `PE0 100 Ω` & `PE1` AC-coupled RC one-shot (`≤50 ms`) `10 Ω 2W` BIST loads |
+| **Page 8** | `07_protected_dio_and_dap.kicad_sch` | **DONE** — `8× SN74LVC1T45DBVR` (`1.65–5.5 V`, per-pin `DIR0..7`, `I_off` Hi-Z), **`Q702 2N7002 → Q701 AO3401A`** 5V-safe switched `4.7 kΩ` PUs + `100 kΩ` PDs + `8× BAT54S` placed **after** `8× 220 Ω` PTCs for zero-wire open-PTC BIST, rear `2×6` shrouded DIO/Bus Pirate/CMSIS-DAP/Cloner header (`J701`) |
+| **Page 9** | `08_ext_adc_uhsif_dnp.kicad_sch` | **DONE** — DNP 50-mil `2×14` `J801` (`J_EXT_ADC`, `\$0` Rev1 BOM), 16-bit `UHSIF` `{PD10–15, PF0–2, PC6–9, PA13–15}`, `PD9` `22 Ω` DNP series clock, `PB10`, `SPI3`, DNP `0 Ω` post-`OPA2350` taps (`R802`/`R803`) |
 
 ### Mandatory Per-Sheet Done Gate (Headless + Visual Discipline)
 Following `KiCAD-MCP-Server`'s `HEADLESS_AUTHORING.md` best practices, **no sheet is marked complete until all 4 pass**:
@@ -69,9 +70,11 @@ Following `KiCAD-MCP-Server`'s `HEADLESS_AUTHORING.md` best practices, **no shee
 
 ```bash
 make kicad-verify-libs  # Audit all official + LCSC + custom symbols & footprints
-make kicad-erc          # Strict KiCad 9 full-hierarchy Electrical Rules Check
+make kicad-erc          # Strict KiCad 9 full-hierarchy Electrical Rules Check (0 errors, 0 warnings!)
 make kicad-drc          # Strict KiCad 9 PCB Design Rules Check
+make kicad-export       # Export 9-page PDF binder, grouped CSV BOM & KiCad netlist
 make kicad-render       # Render all 9 schematic sheets to SVG + PNG
+make kicad-rebuild-all  # Re-run all 9 generators + verify + ERC + export + render
 make kicad-gui          # Launch interactive KiCad 9 GUI (X11 forwarding)
 make kicad-jlcpcb-db    # Refresh local 611k-part JLCPCB SQLite database
 ```

@@ -276,6 +276,8 @@ def build_sheet02() -> None:
                     ref_offset=(0.0, -2.8), val_offset=(0.0, 2.8))
     sb.wire((345.44, rail_y), r201.pin("1"))
     sb.wire(r201.pin("2"), (383.54, rail_y))
+    sb.pwr_flag((363.22, rail_y), dy=-5.08)
+    sb.junction((363.22, rail_y))
     sb.glabel("VREFP_ANA", (383.54, rail_y), angle=0)
     for cx, cref, cval, clcsc in [(368.30, "C212", "1uF", "C52923"), (378.46, "C213", "100nF", "C1525")]:
         cc = sb.place("Device:C", cref, cval, cx, 43.18, fp=FP_C0402, lcsc=clcsc,

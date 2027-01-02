@@ -287,9 +287,6 @@ def build_sheet04() -> None:
     p_ref_out = u404.pin("2")
     sb.wire(p_ref_out, (96.52, p_ref_out[1]))
     sb.glabel("VREF_2V5", (96.52, p_ref_out[1]), angle=0)
-    # PWR_FLAG satisfies ERC for EasyEDA REF3025 OUT pin marked power_in
-    sb.pwr_flag((73.66, p_ref_out[1]), dy=-5.08)
-    sb.junction((73.66, p_ref_out[1]))
     c413 = sb.place("Device:C", "C413", "1uF", 73.66, 215.90, fp=FP_C0402, lcsc="C52923",
                     ref_offset=(5.5, -1.2), val_offset=(5.5, 1.2))
     sb.wire((c413.x, p_ref_out[1]), c413.pin("1"))

@@ -108,7 +108,7 @@
 					(type background)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -12.7 2.54 0)
 				(length 5.08)
 				(name "VCCA"
@@ -126,7 +126,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -12.7 0 0)
 				(length 5.08)
 				(name "GND"
@@ -144,7 +144,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -12.7 -2.54 0)
 				(length 5.08)
 				(name "A"
@@ -162,7 +162,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 12.7 2.54 180)
 				(length 5.08)
 				(name "VCCB"
@@ -180,7 +180,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 12.7 0 180)
 				(length 5.08)
 				(name "DIR"
@@ -198,7 +198,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 12.7 -2.54 180)
 				(length 5.08)
 				(name "B"

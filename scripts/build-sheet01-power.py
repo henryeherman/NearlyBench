@@ -432,6 +432,7 @@ def build_sheet01() -> None:
     u103 = sb.place("nearlybench_lcsc:LP5907MFX-3.3_NOPB", "U103", "LP5907-3.3", 335.28, 162.56,
                     lcsc="C80670", ref_offset=(0.0, -7.5), val_offset=(0.0, 7.5))
     sb.wire(fb101.pin("2"), u103.pin("IN"))
+    sb.pwr_flag((317.50, 160.02), dy=-5.08)
     sb.wire_path([(317.50, 160.02), (317.50, u103.pin("EN")[1]), u103.pin("EN")])
     sb.junction((317.50, 160.02))
     c120 = sb.place("Device:C", "C120", "1uF", 309.88, 172.72, fp=FP_C0402, lcsc="C52923",

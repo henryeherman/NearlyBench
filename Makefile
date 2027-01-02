@@ -299,6 +299,13 @@ kicad-drc:
 kicad-render:
 	$(KICAD_RUN) 'rm -rf /workspace/hardware/kicad/out/svg /workspace/hardware/kicad/out/png && mkdir -p /workspace/hardware/kicad/out/svg /workspace/hardware/kicad/out/png && kicad-cli sch export svg --output /workspace/hardware/kicad/out/svg $(KICAD_SCH) && python3 -c "import glob, os, cairosvg; [cairosvg.svg2png(url=f, write_to=f\"/workspace/hardware/kicad/out/png/{os.path.basename(f)[:-4]}.png\", scale=1.5) for f in sorted(glob.glob(\"/workspace/hardware/kicad/out/svg/*.svg\"))]; print(\"Rendered\", len(glob.glob(\"/workspace/hardware/kicad/out/png/*.png\")), \"PNG sheets\")"'
 
+kicad-export:
+	$(KICAD_RUN) 'set -e; mkdir -p /workspace/hardware/kicad/out; kicad-cli sch export pdf --output /workspace/hardware/kicad/out/nearlybench_rev1_schematics.pdf $(KICAD_SCH); kicad-cli sch export bom --exclude-dnp --fields "Reference,Value,Footprint,LCSC,\$${QUANTITY}" --labels "Refs,Value,Footprint,LCSC,Qty" --group-by "Value,Footprint,LCSC" --output /workspace/hardware/kicad/out/nearlybench_rev1_bom.csv $(KICAD_SCH); kicad-cli sch export netlist --format kicadsexpr --output /workspace/hardware/kicad/out/nearlybench_rev1.net $(KICAD_SCH); ls -lh /workspace/hardware/kicad/out/nearlybench_rev1_*'
+
+kicad-rebuild-all:
+	$(KICAD_RUN) 'set -e; python3 /workspace/scripts/fix-lcsc-pin-types.py; python3 /workspace/scripts/build-page1-block-diagram.py; for s in /workspace/scripts/build-sheet0*.py; do python3 "$$s"; done'
+	$(MAKE) kicad-verify-libs kicad-erc kicad-export kicad-render
+
 kicad-gui:
 	DOCKER_EXTRA_ARGS="--network host -e DISPLAY=$${DISPLAY:-:0} -v /tmp/.X11-unix:/tmp/.X11-unix" $(KICAD_RUN) 'kicad $(KICAD_PROJ)'
 

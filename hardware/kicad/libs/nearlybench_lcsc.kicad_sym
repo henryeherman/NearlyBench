@@ -119,7 +119,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -10.16 8.89 0)
 				(length 2.54)
 				(name "Y4"
@@ -137,7 +137,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -10.16 6.35 0)
 				(length 2.54)
 				(name "Y6"
@@ -155,7 +155,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -10.16 3.81 0)
 				(length 2.54)
 				(name "Z"
@@ -173,7 +173,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -10.16 1.27 0)
 				(length 2.54)
 				(name "Y7"
@@ -191,7 +191,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -10.16 -1.27 0)
 				(length 2.54)
 				(name "Y5"
@@ -209,7 +209,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -10.16 -3.81 0)
 				(length 2.54)
 				(name "E"
@@ -227,7 +227,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -10.16 -6.35 0)
 				(length 2.54)
 				(name "VEE"
@@ -245,7 +245,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -10.16 -8.89 0)
 				(length 2.54)
 				(name "GND"
@@ -263,7 +263,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 10.16 8.89 180)
 				(length 2.54)
 				(name "VCC"
@@ -281,7 +281,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 10.16 6.35 180)
 				(length 2.54)
 				(name "Y2"
@@ -299,7 +299,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 10.16 3.81 180)
 				(length 2.54)
 				(name "Y1"
@@ -317,7 +317,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 10.16 1.27 180)
 				(length 2.54)
 				(name "Y0"
@@ -335,7 +335,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 10.16 -1.27 180)
 				(length 2.54)
 				(name "Y3"
@@ -353,7 +353,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 10.16 -3.81 180)
 				(length 2.54)
 				(name "S0"
@@ -371,7 +371,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 10.16 -6.35 180)
 				(length 2.54)
 				(name "S1"
@@ -389,7 +389,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 10.16 -8.89 180)
 				(length 2.54)
 				(name "S2"
@@ -507,7 +507,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 81.28 0)
 				(length 2.54)
 				(name "PE2"
@@ -525,7 +525,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 78.74 0)
 				(length 2.54)
 				(name "PE3/SERDES_TXP"
@@ -543,7 +543,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 76.2 0)
 				(length 2.54)
 				(name "PE4/SERDES_TXN"
@@ -561,7 +561,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 73.66 0)
 				(length 2.54)
 				(name "PE5/SERDES_RXP"
@@ -579,7 +579,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 71.12 0)
 				(length 2.54)
 				(name "PE6/SERDES_RXN"
@@ -597,7 +597,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -45.72 68.58 0)
 				(length 2.54)
 				(name "VDDIO"
@@ -615,7 +615,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -45.72 66.04 0)
 				(length 2.54)
 				(name "VBAT"
@@ -633,7 +633,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 63.5 0)
 				(length 2.54)
 				(name "PC13"
@@ -651,7 +651,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 60.96 0)
 				(length 2.54)
 				(name "PC14"
@@ -669,7 +669,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 58.42 0)
 				(length 2.54)
 				(name "PC15"
@@ -687,7 +687,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -45.72 55.88 0)
 				(length 2.54)
 				(name "VDDK"
@@ -705,7 +705,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 53.34 0)
 				(length 2.54)
 				(name "MDIRN"
@@ -723,7 +723,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 50.8 0)
 				(length 2.54)
 				(name "MDIRP"
@@ -741,7 +741,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 48.26 0)
 				(length 2.54)
 				(name "MDITN"
@@ -759,7 +759,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 45.72 0)
 				(length 2.54)
 				(name "MDITP"
@@ -777,7 +777,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -45.72 43.18 0)
 				(length 2.54)
 				(name "VDD33"
@@ -795,7 +795,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 40.64 0)
 				(length 2.54)
 				(name "PF6"
@@ -813,7 +813,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 38.1 0)
 				(length 2.54)
 				(name "PF7"
@@ -831,7 +831,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 35.56 0)
 				(length 2.54)
 				(name "PF8/HSADC4"
@@ -849,7 +849,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 33.02 0)
 				(length 2.54)
 				(name "PF9/HSADC5"
@@ -867,7 +867,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 30.48 0)
 				(length 2.54)
 				(name "PF10/HSADC6"
@@ -885,7 +885,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -45.72 27.94 0)
 				(length 2.54)
 				(name "VSS"
@@ -903,7 +903,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 25.4 0)
 				(length 2.54)
 				(name "XI"
@@ -921,7 +921,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 22.86 0)
 				(length 2.54)
 				(name "XO"
@@ -939,7 +939,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 20.32 0)
 				(length 2.54)
 				(name "NRST"
@@ -957,7 +957,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 17.78 0)
 				(length 2.54)
 				(name "PC0/ADC10/HSADC0"
@@ -975,7 +975,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 15.24 0)
 				(length 2.54)
 				(name "PC1/ADC11/HSADC1"
@@ -993,7 +993,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 12.7 0)
 				(length 2.54)
 				(name "PC2/ADC12/HSADC2/OP3_P0"
@@ -1011,7 +1011,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 10.16 0)
 				(length 2.54)
 				(name "PC3/ADC13/HSADC3/OP3_N0"
@@ -1029,7 +1029,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -45.72 7.62 0)
 				(length 2.54)
 				(name "VDDIO"
@@ -1047,7 +1047,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -45.72 5.08 0)
 				(length 2.54)
 				(name "VSSA"
@@ -1065,7 +1065,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -45.72 2.54 0)
 				(length 2.54)
 				(name "VREFP"
@@ -1083,7 +1083,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -45.72 0 0)
 				(length 2.54)
 				(name "VDD33A"
@@ -1101,7 +1101,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -2.54 0)
 				(length 2.54)
 				(name "PA0/ADC0/OP3_O0"
@@ -1119,7 +1119,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -5.08 0)
 				(length 2.54)
 				(name "PA1/ADC1"
@@ -1137,7 +1137,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -7.62 0)
 				(length 2.54)
 				(name "PA2/ADC2/OP3_P1"
@@ -1155,7 +1155,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -10.16 0)
 				(length 2.54)
 				(name "PA3/ADC3/OP3_N1"
@@ -1173,7 +1173,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -45.72 -12.7 0)
 				(length 2.54)
 				(name "VDDIO"
@@ -1191,7 +1191,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -15.24 0)
 				(length 2.54)
 				(name "PA4/ADC4/OP3_O1/DAC1"
@@ -1209,7 +1209,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -17.78 0)
 				(length 2.54)
 				(name "PA5/ADC5/OP1_O1/DAC2"
@@ -1227,7 +1227,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -20.32 0)
 				(length 2.54)
 				(name "PA6/ADC6/OP1_P1"
@@ -1245,7 +1245,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -22.86 0)
 				(length 2.54)
 				(name "PA7/ADC7/OP1_N1"
@@ -1263,7 +1263,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -25.4 0)
 				(length 2.54)
 				(name "PC4/ADC14/OP1_O0/CMP_N1"
@@ -1281,7 +1281,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -27.94 0)
 				(length 2.54)
 				(name "PC5/ADC15"
@@ -1299,7 +1299,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -30.48 0)
 				(length 2.54)
 				(name "PB0/ADC8/OP1_P0/CMP_P0"
@@ -1317,7 +1317,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -33.02 0)
 				(length 2.54)
 				(name "PB1/ADC9/OP1_N0/OP2_O1/CMP_N0"
@@ -1335,7 +1335,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -35.56 0)
 				(length 2.54)
 				(name "PB2/CMP_P1"
@@ -1353,7 +1353,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -38.1 0)
 				(length 2.54)
 				(name "PF11/OP2_P1"
@@ -1371,7 +1371,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -40.64 0)
 				(length 2.54)
 				(name "PF12/OP2_N1"
@@ -1389,7 +1389,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -43.18 0)
 				(length 2.54)
 				(name "PF13"
@@ -1407,7 +1407,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -45.72 -45.72 0)
 				(length 2.54)
 				(name "VDDIO"
@@ -1425,7 +1425,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -48.26 0)
 				(length 2.54)
 				(name "PE7/OP2_O0"
@@ -1443,7 +1443,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -50.8 0)
 				(length 2.54)
 				(name "PE8/OP2_N0"
@@ -1461,7 +1461,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -53.34 0)
 				(length 2.54)
 				(name "PE9/OP2_P0"
@@ -1479,7 +1479,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -55.88 0)
 				(length 2.54)
 				(name "PE10"
@@ -1497,7 +1497,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -58.42 0)
 				(length 2.54)
 				(name "PE11"
@@ -1515,7 +1515,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -60.96 0)
 				(length 2.54)
 				(name "PE12"
@@ -1533,7 +1533,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -63.5 0)
 				(length 2.54)
 				(name "PE13"
@@ -1551,7 +1551,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -66.04 0)
 				(length 2.54)
 				(name "PE14"
@@ -1569,7 +1569,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -68.58 0)
 				(length 2.54)
 				(name "PE15"
@@ -1587,7 +1587,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -71.12 0)
 				(length 2.54)
 				(name "PB10"
@@ -1605,7 +1605,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -73.66 0)
 				(length 2.54)
 				(name "PB11"
@@ -1623,7 +1623,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -45.72 -76.2 0)
 				(length 2.54)
 				(name "VIO18"
@@ -1641,7 +1641,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -45.72 -78.74 0)
 				(length 2.54)
 				(name "VDDIO"
@@ -1659,7 +1659,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -45.72 -81.28 0)
 				(length 2.54)
 				(name "PB12"
@@ -1677,7 +1677,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 43.18 80.01 180)
 				(length 2.54)
 				(name "VSS"
@@ -1695,7 +1695,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 43.18 77.47 180)
 				(length 2.54)
 				(name "VDD33"
@@ -1713,7 +1713,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 74.93 180)
 				(length 2.54)
 				(name "SSRXA"
@@ -1731,7 +1731,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 72.39 180)
 				(length 2.54)
 				(name "SSRXB"
@@ -1749,7 +1749,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 43.18 69.85 180)
 				(length 2.54)
 				(name "VDD12A"
@@ -1767,7 +1767,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 67.31 180)
 				(length 2.54)
 				(name "SSTXA"
@@ -1785,7 +1785,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 64.77 180)
 				(length 2.54)
 				(name "SSTXB"
@@ -1803,7 +1803,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 43.18 62.23 180)
 				(length 2.54)
 				(name "VSS"
@@ -1821,7 +1821,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 59.69 180)
 				(length 2.54)
 				(name "PB9/USB2DM/SWDIO"
@@ -1839,7 +1839,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 57.15 180)
 				(length 2.54)
 				(name "PB8/USB2DP/SWCLK"
@@ -1857,7 +1857,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 54.61 180)
 				(length 2.54)
 				(name "PB7"
@@ -1875,7 +1875,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 52.07 180)
 				(length 2.54)
 				(name "PB6"
@@ -1893,7 +1893,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 49.53 180)
 				(length 2.54)
 				(name "PB5"
@@ -1911,7 +1911,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 46.99 180)
 				(length 2.54)
 				(name "PB4/CC2"
@@ -1929,7 +1929,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 44.45 180)
 				(length 2.54)
 				(name "PB3/CC1"
@@ -1947,7 +1947,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 43.18 41.91 180)
 				(length 2.54)
 				(name "VDDIO"
@@ -1965,7 +1965,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 39.37 180)
 				(length 2.54)
 				(name "PF14"
@@ -1983,7 +1983,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 36.83 180)
 				(length 2.54)
 				(name "PE1"
@@ -2001,7 +2001,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 34.29 180)
 				(length 2.54)
 				(name "PE0"
@@ -2019,7 +2019,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 31.75 180)
 				(length 2.54)
 				(name "PF5"
@@ -2037,7 +2037,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 29.21 180)
 				(length 2.54)
 				(name "PF4"
@@ -2055,7 +2055,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 26.67 180)
 				(length 2.54)
 				(name "PF3"
@@ -2073,7 +2073,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 24.13 180)
 				(length 2.54)
 				(name "PD7"
@@ -2091,7 +2091,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 21.59 180)
 				(length 2.54)
 				(name "PD6"
@@ -2109,7 +2109,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 43.18 19.05 180)
 				(length 2.54)
 				(name "VIO18"
@@ -2127,7 +2127,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 16.51 180)
 				(length 2.54)
 				(name "PD5"
@@ -2145,7 +2145,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 13.97 180)
 				(length 2.54)
 				(name "PD4"
@@ -2163,7 +2163,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 11.43 180)
 				(length 2.54)
 				(name "PD3"
@@ -2181,7 +2181,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 8.89 180)
 				(length 2.54)
 				(name "PD2"
@@ -2199,7 +2199,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 6.35 180)
 				(length 2.54)
 				(name "PD1"
@@ -2217,7 +2217,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 3.81 180)
 				(length 2.54)
 				(name "PD0"
@@ -2235,7 +2235,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 1.27 180)
 				(length 2.54)
 				(name "PC12"
@@ -2253,7 +2253,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -1.27 180)
 				(length 2.54)
 				(name "PC11"
@@ -2271,7 +2271,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -3.81 180)
 				(length 2.54)
 				(name "PC10"
@@ -2289,7 +2289,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -6.35 180)
 				(length 2.54)
 				(name "PA15"
@@ -2307,7 +2307,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -8.89 180)
 				(length 2.54)
 				(name "PA14"
@@ -2325,7 +2325,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 43.18 -11.43 180)
 				(length 2.54)
 				(name "VDD33"
@@ -2343,7 +2343,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -13.97 180)
 				(length 2.54)
 				(name "PA13"
@@ -2361,7 +2361,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -16.51 180)
 				(length 2.54)
 				(name "PA12/OTG_DP"
@@ -2379,7 +2379,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -19.05 180)
 				(length 2.54)
 				(name "PA11/OTG_DM"
@@ -2397,7 +2397,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -21.59 180)
 				(length 2.54)
 				(name "PA10/OTG_ID"
@@ -2415,7 +2415,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -24.13 180)
 				(length 2.54)
 				(name "PA9/OTG_VBUS"
@@ -2433,7 +2433,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -26.67 180)
 				(length 2.54)
 				(name "PA8"
@@ -2451,7 +2451,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -29.21 180)
 				(length 2.54)
 				(name "PC9"
@@ -2469,7 +2469,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -31.75 180)
 				(length 2.54)
 				(name "PC8"
@@ -2487,7 +2487,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -34.29 180)
 				(length 2.54)
 				(name "PC7"
@@ -2505,7 +2505,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -36.83 180)
 				(length 2.54)
 				(name "PC6"
@@ -2523,7 +2523,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 43.18 -39.37 180)
 				(length 2.54)
 				(name "VDDIO"
@@ -2541,7 +2541,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 43.18 -41.91 180)
 				(length 2.54)
 				(name "VIO18"
@@ -2559,7 +2559,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 43.18 -44.45 180)
 				(length 2.54)
 				(name "VDDK"
@@ -2577,7 +2577,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -46.99 180)
 				(length 2.54)
 				(name "PF2"
@@ -2595,7 +2595,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -49.53 180)
 				(length 2.54)
 				(name "PF1"
@@ -2613,7 +2613,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -52.07 180)
 				(length 2.54)
 				(name "PF0"
@@ -2631,7 +2631,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -54.61 180)
 				(length 2.54)
 				(name "PD15"
@@ -2649,7 +2649,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -57.15 180)
 				(length 2.54)
 				(name "PD14"
@@ -2667,7 +2667,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -59.69 180)
 				(length 2.54)
 				(name "PD13"
@@ -2685,7 +2685,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -62.23 180)
 				(length 2.54)
 				(name "PD12"
@@ -2703,7 +2703,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -64.77 180)
 				(length 2.54)
 				(name "PD11"
@@ -2721,7 +2721,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -67.31 180)
 				(length 2.54)
 				(name "PD10"
@@ -2739,7 +2739,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -69.85 180)
 				(length 2.54)
 				(name "PD9"
@@ -2757,7 +2757,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -72.39 180)
 				(length 2.54)
 				(name "PD8"
@@ -2775,7 +2775,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -74.93 180)
 				(length 2.54)
 				(name "PB15"
@@ -2793,7 +2793,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -77.47 180)
 				(length 2.54)
 				(name "PB14"
@@ -2811,7 +2811,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 43.18 -80.01 180)
 				(length 2.54)
 				(name "PB13"
@@ -4998,7 +4998,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -27.94 17.78 0)
 				(length 5.08)
 				(name "RD-"
@@ -5016,7 +5016,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -27.94 15.24 0)
 				(length 5.08)
 				(name "5"
@@ -5034,7 +5034,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -27.94 12.7 0)
 				(length 5.08)
 				(name "RD+"
@@ -5052,7 +5052,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -27.94 7.62 0)
 				(length 5.08)
 				(name "TD-"
@@ -5070,7 +5070,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -27.94 5.08 0)
 				(length 5.08)
 				(name "4"
@@ -5088,7 +5088,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -27.94 2.54 0)
 				(length 5.08)
 				(name "TD+"
@@ -5106,7 +5106,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -27.94 -2.54 0)
 				(length 5.08)
 				(name "NC"
@@ -5124,7 +5124,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -27.94 -5.08 0)
 				(length 5.08)
 				(name "CHSGND"
@@ -5142,7 +5142,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -27.94 -10.16 0)
 				(length 5.08)
 				(name "9"
@@ -5160,7 +5160,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -27.94 -12.7 0)
 				(length 5.08)
 				(name "10"
@@ -5178,7 +5178,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -27.94 -17.78 0)
 				(length 5.08)
 				(name "12"
@@ -5196,7 +5196,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -27.94 -20.32 0)
 				(length 5.08)
 				(name "11"
@@ -5214,7 +5214,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 27.94 -15.24 180)
 				(length 5.08)
 				(name "SH1"
@@ -5232,7 +5232,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 27.94 -20.32 180)
 				(length 5.08)
 				(name "SH2"
@@ -5370,7 +5370,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -10.16 3.81 0)
 				(length 2.54)
 				(name "IN+"
@@ -5388,7 +5388,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -10.16 1.27 0)
 				(length 2.54)
 				(name "IN-"
@@ -5406,7 +5406,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -10.16 -1.27 0)
 				(length 2.54)
 				(name "GND"
@@ -5424,7 +5424,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -10.16 -3.81 0)
 				(length 2.54)
 				(name "VS"
@@ -5442,7 +5442,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 10.16 3.81 180)
 				(length 2.54)
 				(name "A1"
@@ -5460,7 +5460,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 10.16 1.27 180)
 				(length 2.54)
 				(name "A0"
@@ -5478,7 +5478,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 10.16 -1.27 180)
 				(length 2.54)
 				(name "SDA"
@@ -5496,7 +5496,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 10.16 -3.81 180)
 				(length 2.54)
 				(name "SCL"
@@ -5612,7 +5612,7 @@
 					(type background)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -12.7 5.08 0)
 				(length 5.08)
 				(name "A1"
@@ -5630,7 +5630,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -12.7 2.54 0)
 				(length 5.08)
 				(name "A0"
@@ -5648,7 +5648,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -12.7 0 0)
 				(length 5.08)
 				(name "Alert"
@@ -5666,7 +5666,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -12.7 -2.54 0)
 				(length 5.08)
 				(name "SDA"
@@ -5684,7 +5684,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -12.7 -5.08 0)
 				(length 5.08)
 				(name "SCL"
@@ -5702,7 +5702,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 12.7 5.08 180)
 				(length 5.08)
 				(name "VIN+"
@@ -5720,7 +5720,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 12.7 2.54 180)
 				(length 5.08)
 				(name "VIN-"
@@ -5738,7 +5738,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 12.7 0 180)
 				(length 5.08)
 				(name "VBUS"
@@ -5756,7 +5756,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 12.7 -2.54 180)
 				(length 5.08)
 				(name "GND"
@@ -5774,7 +5774,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 12.7 -5.08 180)
 				(length 5.08)
 				(name "VS+"
@@ -5892,7 +5892,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -13.97 2.54 0)
 				(length 2.54)
 				(name "VCAP"
@@ -5910,7 +5910,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -13.97 0 0)
 				(length 2.54)
 				(name "GND"
@@ -5928,7 +5928,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -13.97 -2.54 0)
 				(length 2.54)
 				(name "EN"
@@ -5946,7 +5946,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 13.97 2.54 180)
 				(length 2.54)
 				(name "ANODE"
@@ -5964,7 +5964,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin output line
 				(at 13.97 0 180)
 				(length 2.54)
 				(name "GATE"
@@ -5982,7 +5982,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 13.97 -2.54 180)
 				(length 2.54)
 				(name "CATHODE"
@@ -6120,7 +6120,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -15.24 3.81 0)
 				(length 2.54)
 				(name "OUTA"
@@ -6138,7 +6138,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -15.24 1.27 0)
 				(length 2.54)
 				(name "-INA"
@@ -6156,7 +6156,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -15.24 -1.27 0)
 				(length 2.54)
 				(name "+INA"
@@ -6174,7 +6174,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -15.24 -3.81 0)
 				(length 2.54)
 				(name "V-"
@@ -6192,7 +6192,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 15.24 3.81 180)
 				(length 2.54)
 				(name "V+"
@@ -6210,7 +6210,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 15.24 1.27 180)
 				(length 2.54)
 				(name "OUTB"
@@ -6228,7 +6228,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 15.24 -1.27 180)
 				(length 2.54)
 				(name "-INB"
@@ -6246,7 +6246,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 15.24 -3.81 180)
 				(length 2.54)
 				(name "+INB"
@@ -6373,7 +6373,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -10.16 2.54 0)
 				(length 2.54)
 				(name "IN"
@@ -6391,7 +6391,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -10.16 0 0)
 				(length 2.54)
 				(name "GND"
@@ -6409,7 +6409,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -10.16 -2.54 0)
 				(length 2.54)
 				(name "EN"
@@ -6427,7 +6427,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 10.16 2.54 180)
 				(length 2.54)
 				(name "OUT"
@@ -6445,7 +6445,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 10.16 -2.54 180)
 				(length 2.54)
 				(name "N/C"
@@ -6572,7 +6572,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 7.62 0)
 				(length 2.54)
 				(name "~{CS}"
@@ -6590,7 +6590,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 5.08 0)
 				(length 2.54)
 				(name "SCK"
@@ -6608,7 +6608,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 2.54 0)
 				(length 2.54)
 				(name "SDI"
@@ -6626,7 +6626,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -11.43 0 0)
 				(length 2.54)
 				(name "VSS"
@@ -6644,7 +6644,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 -2.54 0)
 				(length 2.54)
 				(name "P1B"
@@ -6662,7 +6662,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 -5.08 0)
 				(length 2.54)
 				(name "P1W"
@@ -6680,7 +6680,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 -7.62 0)
 				(length 2.54)
 				(name "P1A"
@@ -6698,7 +6698,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 11.43 7.62 180)
 				(length 2.54)
 				(name "VDD"
@@ -6716,7 +6716,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 5.08 180)
 				(length 2.54)
 				(name "SDO"
@@ -6734,7 +6734,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 2.54 180)
 				(length 2.54)
 				(name "~{SHDN}"
@@ -6752,7 +6752,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 0 180)
 				(length 2.54)
 				(name "~{WP}"
@@ -6770,7 +6770,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 -2.54 180)
 				(length 2.54)
 				(name "P0B"
@@ -6788,7 +6788,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 -5.08 180)
 				(length 2.54)
 				(name "P0W"
@@ -6806,7 +6806,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 -7.62 180)
 				(length 2.54)
 				(name "P0A"
@@ -6922,7 +6922,7 @@
 					(type background)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -12.7 3.81 0)
 				(length 5.08)
 				(name "AAM"
@@ -6940,7 +6940,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -12.7 1.27 0)
 				(length 5.08)
 				(name "IN"
@@ -6958,7 +6958,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -12.7 -1.27 0)
 				(length 5.08)
 				(name "SW"
@@ -6976,7 +6976,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -12.7 -3.81 0)
 				(length 5.08)
 				(name "GND"
@@ -6994,7 +6994,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 12.7 3.81 180)
 				(length 5.08)
 				(name "FB"
@@ -7012,7 +7012,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 12.7 1.27 180)
 				(length 5.08)
 				(name "VCC"
@@ -7030,7 +7030,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 12.7 -1.27 180)
 				(length 5.08)
 				(name "EN/SYNC"
@@ -7048,7 +7048,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 12.7 -3.81 180)
 				(length 5.08)
 				(name "BST"
@@ -7186,7 +7186,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -17.78 -2.54 0)
 				(length 2.54)
 				(name "OUT/A"
@@ -7204,7 +7204,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -17.78 -5.08 0)
 				(length 2.54)
 				(name "-IN/A"
@@ -7222,7 +7222,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -17.78 -7.62 0)
 				(length 2.54)
 				(name "+IN/A"
@@ -7240,7 +7240,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -17.78 -10.16 0)
 				(length 2.54)
 				(name "V-"
@@ -7258,7 +7258,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 12.7 -2.54 180)
 				(length 2.54)
 				(name "V+"
@@ -7276,7 +7276,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 12.7 -5.08 180)
 				(length 2.54)
 				(name "OUT/B"
@@ -7294,7 +7294,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 12.7 -7.62 180)
 				(length 2.54)
 				(name "-IN/B"
@@ -7312,7 +7312,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 12.7 -10.16 180)
 				(length 2.54)
 				(name "+IN/B"
@@ -7439,7 +7439,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -7.62 0 0)
 				(length 2.54)
 				(name "NC"
@@ -7457,7 +7457,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 7.62 6.35 180)
 				(length 2.54)
 				(name "V+"
@@ -7475,7 +7475,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 7.62 3.81 180)
 				(length 2.54)
 				(name "V+"
@@ -7493,7 +7493,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 7.62 -3.81 180)
 				(length 2.54)
 				(name "V-"
@@ -7511,7 +7511,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 7.62 -6.35 180)
 				(length 2.54)
 				(name "V-"
@@ -7579,7 +7579,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -7.62 5.08 0)
 				(length 5.08)
 				(name "1IN-"
@@ -7597,7 +7597,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -7.62 0 0)
 				(length 5.08)
 				(name "1IN+"
@@ -7683,7 +7683,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -7.62 5.08 0)
 				(length 5.08)
 				(name "2IN-"
@@ -7701,7 +7701,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -7.62 0 0)
 				(length 5.08)
 				(name "2IN+"
@@ -7853,7 +7853,7 @@
 					)
 				)
 			)
-			(pin power_in line
+			(pin power_out line
 				(at 12.7 2.54 180)
 				(length 5.08)
 				(name "OUT"
@@ -7987,7 +7987,7 @@
 					(type background)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -12.7 2.54 0)
 				(length 5.08)
 				(name "VCCA"
@@ -8005,7 +8005,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -12.7 0 0)
 				(length 5.08)
 				(name "GND"
@@ -8023,7 +8023,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -12.7 -2.54 0)
 				(length 5.08)
 				(name "A"
@@ -8041,7 +8041,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 12.7 2.54 180)
 				(length 5.08)
 				(name "VCCB"
@@ -8059,7 +8059,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 12.7 0 180)
 				(length 5.08)
 				(name "DIR"
@@ -8077,7 +8077,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 12.7 -2.54 180)
 				(length 5.08)
 				(name "B"
@@ -8215,7 +8215,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -12.7 13.97 0)
 				(length 2.54)
 				(name "VCCA"
@@ -8233,7 +8233,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -12.7 11.43 0)
 				(length 2.54)
 				(name "DIR"
@@ -8251,7 +8251,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -12.7 8.89 0)
 				(length 2.54)
 				(name "A1"
@@ -8269,7 +8269,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -12.7 6.35 0)
 				(length 2.54)
 				(name "A2"
@@ -8287,7 +8287,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -12.7 3.81 0)
 				(length 2.54)
 				(name "A3"
@@ -8305,7 +8305,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -12.7 1.27 0)
 				(length 2.54)
 				(name "A4"
@@ -8323,7 +8323,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -12.7 -1.27 0)
 				(length 2.54)
 				(name "A5"
@@ -8341,7 +8341,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -12.7 -3.81 0)
 				(length 2.54)
 				(name "A6"
@@ -8359,7 +8359,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -12.7 -6.35 0)
 				(length 2.54)
 				(name "A7"
@@ -8377,7 +8377,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -12.7 -8.89 0)
 				(length 2.54)
 				(name "A8"
@@ -8395,7 +8395,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -12.7 -11.43 0)
 				(length 2.54)
 				(name "GND"
@@ -8413,7 +8413,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -12.7 -13.97 0)
 				(length 2.54)
 				(name "GND"
@@ -8431,7 +8431,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 12.7 13.97 180)
 				(length 2.54)
 				(name "VCCB"
@@ -8449,7 +8449,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 12.7 11.43 180)
 				(length 2.54)
 				(name "VCCB"
@@ -8467,7 +8467,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 12.7 8.89 180)
 				(length 2.54)
 				(name "~{OE}"
@@ -8485,7 +8485,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 12.7 6.35 180)
 				(length 2.54)
 				(name "B1"
@@ -8503,7 +8503,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 12.7 3.81 180)
 				(length 2.54)
 				(name "B2"
@@ -8521,7 +8521,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 12.7 1.27 180)
 				(length 2.54)
 				(name "B3"
@@ -8539,7 +8539,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 12.7 -1.27 180)
 				(length 2.54)
 				(name "B4"
@@ -8557,7 +8557,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 12.7 -3.81 180)
 				(length 2.54)
 				(name "B5"
@@ -8575,7 +8575,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 12.7 -6.35 180)
 				(length 2.54)
 				(name "B6"
@@ -8593,7 +8593,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 12.7 -8.89 180)
 				(length 2.54)
 				(name "B7"
@@ -8611,7 +8611,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 12.7 -11.43 180)
 				(length 2.54)
 				(name "B8"
@@ -8629,7 +8629,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 12.7 -13.97 180)
 				(length 2.54)
 				(name "GND"
@@ -8745,7 +8745,7 @@
 					(type background)
 				)
 			)
-			(pin bidirectional line
+			(pin passive line
 				(at -19.05 7.62 0)
 				(length 7.62)
 				(name "DAT0(D0)"
@@ -8763,7 +8763,7 @@
 					)
 				)
 			)
-			(pin bidirectional line
+			(pin passive line
 				(at -19.05 5.08 0)
 				(length 7.62)
 				(name "DAT1(RSV)"
@@ -8781,7 +8781,7 @@
 					)
 				)
 			)
-			(pin bidirectional line
+			(pin passive line
 				(at -19.05 2.54 0)
 				(length 7.62)
 				(name "DAT2(RSV)"
@@ -8799,7 +8799,7 @@
 					)
 				)
 			)
-			(pin bidirectional line
+			(pin passive line
 				(at -19.05 0 0)
 				(length 7.62)
 				(name "CDDAT3(CS)"
@@ -8817,7 +8817,7 @@
 					)
 				)
 			)
-			(pin input line
+			(pin passive line
 				(at -19.05 -5.08 0)
 				(length 7.62)
 				(name "CMD(DI)"
@@ -8835,7 +8835,7 @@
 					)
 				)
 			)
-			(pin input line
+			(pin passive line
 				(at -19.05 -7.62 0)
 				(length 7.62)
 				(name "CLK(SCLK)"
@@ -8853,7 +8853,7 @@
 					)
 				)
 			)
-			(pin input line
+			(pin passive line
 				(at 1.27 17.78 270)
 				(length 7.62)
 				(name "GND"
@@ -8871,7 +8871,7 @@
 					)
 				)
 			)
-			(pin input line
+			(pin passive line
 				(at 1.27 -17.78 90)
 				(length 7.62)
 				(name "GND"
@@ -8889,7 +8889,7 @@
 					)
 				)
 			)
-			(pin input line
+			(pin passive line
 				(at 3.81 17.78 270)
 				(length 7.62)
 				(name "GND"
@@ -8907,7 +8907,7 @@
 					)
 				)
 			)
-			(pin input line
+			(pin passive line
 				(at 3.81 -17.78 90)
 				(length 7.62)
 				(name "GND"
@@ -8925,7 +8925,7 @@
 					)
 				)
 			)
-			(pin input line
+			(pin passive line
 				(at 19.05 7.62 180)
 				(length 7.62)
 				(name "VDD"
@@ -8943,7 +8943,7 @@
 					)
 				)
 			)
-			(pin input line
+			(pin passive line
 				(at 19.05 -2.54 180)
 				(length 7.62)
 				(name "CD"
@@ -8961,7 +8961,7 @@
 					)
 				)
 			)
-			(pin input line
+			(pin passive line
 				(at 19.05 -7.62 180)
 				(length 7.62)
 				(name "VSS"
@@ -9088,7 +9088,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -8.89 2.54 0)
 				(length 2.54)
 				(name "IN"
@@ -9106,7 +9106,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -8.89 0 0)
 				(length 2.54)
 				(name "GND"
@@ -9124,7 +9124,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -8.89 -2.54 0)
 				(length 2.54)
 				(name "EN"
@@ -9142,7 +9142,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 8.89 2.54 180)
 				(length 2.54)
 				(name "OUT"
@@ -9160,7 +9160,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 8.89 -2.54 180)
 				(length 2.54)
 				(name "FB"
@@ -9287,7 +9287,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -15.24 2.54 0)
 				(length 2.54)
 				(name "SCL"
@@ -9305,7 +9305,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -15.24 0 0)
 				(length 2.54)
 				(name "GND"
@@ -9323,7 +9323,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -15.24 -2.54 0)
 				(length 2.54)
 				(name "ALERT"
@@ -9341,7 +9341,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 15.24 2.54 180)
 				(length 2.54)
 				(name "SDA"
@@ -9359,7 +9359,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 15.24 0 180)
 				(length 2.54)
 				(name "V+"
@@ -9377,7 +9377,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 15.24 -2.54 180)
 				(length 2.54)
 				(name "ADD0"
@@ -9504,7 +9504,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -8.89 8.89 0)
 				(length 2.54)
 				(name "A0"
@@ -9522,7 +9522,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -8.89 6.35 0)
 				(length 2.54)
 				(name "EN"
@@ -9540,7 +9540,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -8.89 3.81 0)
 				(length 2.54)
 				(name "VSS"
@@ -9558,7 +9558,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -8.89 1.27 0)
 				(length 2.54)
 				(name "S1"
@@ -9576,7 +9576,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -8.89 -1.27 0)
 				(length 2.54)
 				(name "S2"
@@ -9594,7 +9594,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -8.89 -3.81 0)
 				(length 2.54)
 				(name "S3"
@@ -9612,7 +9612,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -8.89 -6.35 0)
 				(length 2.54)
 				(name "S4"
@@ -9630,7 +9630,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -8.89 -8.89 0)
 				(length 2.54)
 				(name "D"
@@ -9648,7 +9648,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 8.89 8.89 180)
 				(length 2.54)
 				(name "A1"
@@ -9666,7 +9666,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 8.89 6.35 180)
 				(length 2.54)
 				(name "A2"
@@ -9684,7 +9684,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 8.89 3.81 180)
 				(length 2.54)
 				(name "GND"
@@ -9702,7 +9702,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 8.89 1.27 180)
 				(length 2.54)
 				(name "VDD"
@@ -9720,7 +9720,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 8.89 -1.27 180)
 				(length 2.54)
 				(name "S5"
@@ -9738,7 +9738,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 8.89 -3.81 180)
 				(length 2.54)
 				(name "S6"
@@ -9756,7 +9756,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 8.89 -6.35 180)
 				(length 2.54)
 				(name "S7"
@@ -9774,7 +9774,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 8.89 -8.89 180)
 				(length 2.54)
 				(name "S8"
@@ -10309,7 +10309,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 10.16 0)
 				(length 2.54)
 				(name "IO1"
@@ -10327,7 +10327,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 5.08 0)
 				(length 2.54)
 				(name "IO2"
@@ -10345,7 +10345,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 0 0)
 				(length 2.54)
 				(name "GND"
@@ -10363,7 +10363,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 -5.08 0)
 				(length 2.54)
 				(name "IO3"
@@ -10381,7 +10381,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 -10.16 0)
 				(length 2.54)
 				(name "IO4"
@@ -10399,7 +10399,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 10.16 180)
 				(length 2.54)
 				(name "NC"
@@ -10417,7 +10417,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 5.08 180)
 				(length 2.54)
 				(name "NC"
@@ -10435,7 +10435,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 0 180)
 				(length 2.54)
 				(name "GND"
@@ -10453,7 +10453,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 -5.08 180)
 				(length 2.54)
 				(name "NC"
@@ -10471,7 +10471,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 -10.16 180)
 				(length 2.54)
 				(name "NC"
@@ -10598,7 +10598,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -12.7 2.54 0)
 				(length 2.54)
 				(name "GND"
@@ -10616,7 +10616,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -12.7 0 0)
 				(length 2.54)
 				(name "SW"
@@ -10634,7 +10634,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -12.7 -2.54 0)
 				(length 2.54)
 				(name "VIN"
@@ -10652,7 +10652,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 12.7 2.54 180)
 				(length 2.54)
 				(name "BOOT"
@@ -10670,7 +10670,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 12.7 0 180)
 				(length 2.54)
 				(name "EN"
@@ -10688,7 +10688,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 12.7 -2.54 180)
 				(length 2.54)
 				(name "FB"
@@ -10804,7 +10804,7 @@
 					(type background)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -15.24 3.81 0)
 				(length 5.08)
 				(name "BOOT"
@@ -10822,7 +10822,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -15.24 1.27 0)
 				(length 5.08)
 				(name "NC"
@@ -10840,7 +10840,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -15.24 -1.27 0)
 				(length 5.08)
 				(name "NC"
@@ -10858,7 +10858,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -15.24 -3.81 0)
 				(length 5.08)
 				(name "VSENSE"
@@ -10876,7 +10876,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 15.24 6.35 180)
 				(length 5.08)
 				(name "PowerPAD"
@@ -10894,7 +10894,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 15.24 1.27 180)
 				(length 5.08)
 				(name "PH"
@@ -10912,7 +10912,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 15.24 -1.27 180)
 				(length 5.08)
 				(name "VIN"
@@ -10930,7 +10930,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 15.24 -3.81 180)
 				(length 5.08)
 				(name "GND"
@@ -10948,7 +10948,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 15.24 -6.35 180)
 				(length 5.08)
 				(name "ENA"
@@ -11064,7 +11064,7 @@
 					(type background)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -6.35 13.97 0)
 				(length 2.54)
 				(name "GND"
@@ -11082,7 +11082,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -6.35 11.43 0)
 				(length 2.54)
 				(name "VBUS"
@@ -11100,7 +11100,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -6.35 8.89 0)
 				(length 2.54)
 				(name "SBU2"
@@ -11118,7 +11118,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -6.35 6.35 0)
 				(length 2.54)
 				(name "CC1"
@@ -11136,7 +11136,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -6.35 3.81 0)
 				(length 2.54)
 				(name "DN2"
@@ -11154,7 +11154,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -6.35 1.27 0)
 				(length 2.54)
 				(name "DP1"
@@ -11172,7 +11172,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -6.35 -1.27 0)
 				(length 2.54)
 				(name "DN1"
@@ -11190,7 +11190,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -6.35 -3.81 0)
 				(length 2.54)
 				(name "DP2"
@@ -11208,7 +11208,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -6.35 -6.35 0)
 				(length 2.54)
 				(name "SBU1"
@@ -11226,7 +11226,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -6.35 -8.89 0)
 				(length 2.54)
 				(name "CC2"
@@ -11244,7 +11244,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -6.35 -11.43 0)
 				(length 2.54)
 				(name "VBUS"
@@ -11262,7 +11262,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -6.35 -13.97 0)
 				(length 2.54)
 				(name "GND"
@@ -11280,7 +11280,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 -6.35 180)
 				(length 2.54)
 				(name "EH"
@@ -11298,7 +11298,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 -8.89 180)
 				(length 2.54)
 				(name "EH"
@@ -11316,7 +11316,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 -11.43 180)
 				(length 2.54)
 				(name "EH"
@@ -11334,7 +11334,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 -13.97 180)
 				(length 2.54)
 				(name "EH"
@@ -11461,7 +11461,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 13.97 0)
 				(length 2.54)
 				(name "GND"
@@ -11479,7 +11479,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 11.43 0)
 				(length 2.54)
 				(name "TX2+"
@@ -11497,7 +11497,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 8.89 0)
 				(length 2.54)
 				(name "TX2-"
@@ -11515,7 +11515,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 6.35 0)
 				(length 2.54)
 				(name "VBUS"
@@ -11533,7 +11533,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 3.81 0)
 				(length 2.54)
 				(name "CC2"
@@ -11551,7 +11551,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 1.27 0)
 				(length 2.54)
 				(name "D+"
@@ -11569,7 +11569,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 -1.27 0)
 				(length 2.54)
 				(name "D-"
@@ -11587,7 +11587,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 -3.81 0)
 				(length 2.54)
 				(name "SUB2"
@@ -11605,7 +11605,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 -6.35 0)
 				(length 2.54)
 				(name "VBUS"
@@ -11623,7 +11623,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 -8.89 0)
 				(length 2.54)
 				(name "RX1-"
@@ -11641,7 +11641,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 -11.43 0)
 				(length 2.54)
 				(name "RX1+"
@@ -11659,7 +11659,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -11.43 -13.97 0)
 				(length 2.54)
 				(name "GND"
@@ -11677,7 +11677,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -1.27 -19.05 90)
 				(length 2.54)
 				(name "EP"
@@ -11695,7 +11695,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 0 19.05 270)
 				(length 2.54)
 				(name "EP"
@@ -11713,7 +11713,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 1.27 -19.05 90)
 				(length 2.54)
 				(name "EP"
@@ -11731,7 +11731,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 13.97 180)
 				(length 2.54)
 				(name "GND"
@@ -11749,7 +11749,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 11.43 180)
 				(length 2.54)
 				(name "RX2+"
@@ -11767,7 +11767,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 8.89 180)
 				(length 2.54)
 				(name "RX2-"
@@ -11785,7 +11785,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 6.35 180)
 				(length 2.54)
 				(name "VBUS"
@@ -11803,7 +11803,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 3.81 180)
 				(length 2.54)
 				(name "SUB1"
@@ -11821,7 +11821,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 1.27 180)
 				(length 2.54)
 				(name "D-"
@@ -11839,7 +11839,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 -1.27 180)
 				(length 2.54)
 				(name "D+"
@@ -11857,7 +11857,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 -3.81 180)
 				(length 2.54)
 				(name "CC1"
@@ -11875,7 +11875,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 -6.35 180)
 				(length 2.54)
 				(name "VBUS"
@@ -11893,7 +11893,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 -8.89 180)
 				(length 2.54)
 				(name "TX1-"
@@ -11911,7 +11911,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 -11.43 180)
 				(length 2.54)
 				(name "TX1+"
@@ -11929,7 +11929,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 11.43 -13.97 180)
 				(length 2.54)
 				(name "GND"
@@ -12056,7 +12056,7 @@
 					(type none)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -20.32 3.81 0)
 				(length 2.54)
 				(name "~{CS}"
@@ -12074,7 +12074,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at -20.32 1.27 0)
 				(length 2.54)
 				(name "DO(IO1)"
@@ -12092,7 +12092,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at -20.32 -1.27 0)
 				(length 2.54)
 				(name "WP#(IO2)"
@@ -12110,7 +12110,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at -20.32 -3.81 0)
 				(length 2.54)
 				(name "GND"
@@ -12128,7 +12128,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin power_in line
 				(at 20.32 3.81 180)
 				(length 2.54)
 				(name "VCC"
@@ -12146,7 +12146,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin bidirectional line
 				(at 20.32 1.27 180)
 				(length 2.54)
 				(name "HOLD#orRESET#(IO3)"
@@ -12164,7 +12164,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 20.32 -1.27 180)
 				(length 2.54)
 				(name "CLK"
@@ -12182,7 +12182,7 @@
 					)
 				)
 			)
-			(pin unspecified line
+			(pin passive line
 				(at 20.32 -3.81 180)
 				(length 2.54)
 				(name "DI(IO0)"
