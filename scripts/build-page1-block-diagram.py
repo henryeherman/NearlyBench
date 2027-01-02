@@ -126,7 +126,7 @@ def build_page1() -> str:
         "01_power_pd_and_rails", "P2: 01 Power Entry, USB-C PD & Rails", 2,
         20, 32, 92, 60, "255 248 232 1",
         [
-            "• J3 16P USB-C PD Sink (PB3/PB4 CC1/CC2)",
+            "• J3 16P USB-C PD 3.1 + PPS (HUSB238A @ 0x42)",
             "• SMBJ24CA TVS + AO3401A RC Soft-Start",
             "• USB1 VBUS Reverse-Blocking ORing",
             "• PC4/PC5 11:1 VBUS_5V & VBUS_PD Sense",
@@ -224,7 +224,7 @@ def build_page1() -> str:
     # --- INTER-BLOCK SIGNAL ARROWS & BUS LABELS ---
     # 01 -> 02
     elems.append(arrow_right(112, 54, 148, rgb="180 95 10 1", key="b_01_02_a", bidir=True))
-    elems.append(text("PD CC1/CC2 (PB3/4)", 130, 51.5, size=1.15, justify="center", rgb="150 75 5 1", key="l_01_02_a"))
+    elems.append(text("PD IRQ (PB3) + I2C", 130, 51.5, size=1.15, justify="center", rgb="150 75 5 1", key="l_01_02_a"))
     elems.append(arrow_right(112, 72, 148, rgb="180 95 10 1", key="b_01_02_b"))
     elems.append(text("3V3_DIG / 3V3_ANA", 130, 69.5, size=1.15, justify="center", rgb="150 75 5 1", key="l_01_02_b"))
     elems.append(text("VBUS_ADC (PC4/5)", 130, 75.5, size=1.10, justify="center", rgb="150 75 5 1", key="l_01_02_c"))

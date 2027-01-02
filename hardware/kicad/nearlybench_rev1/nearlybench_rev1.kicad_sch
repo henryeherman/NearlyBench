@@ -54,7 +54,7 @@
       )
     )
   )
-  (text "• J3 16P USB-C PD Sink (PB3/PB4 CC1/CC2)"
+  (text "• J3 16P USB-C PD 3.1 + PPS (HUSB238A @ 0x42)"
     (exclude_from_sim no)
     (at 22.80 49.40 0)
     (effects (font (size 1.25 1.25) (color 35 45 65 1)) (justify left))
@@ -456,7 +456,7 @@
     (stroke (width 0.450) (type solid) (color 180 95 10 1))
     (uuid "66fb668a-eebd-5b47-b424-54ee418eea79")
   )
-  (text "PD CC1/CC2 (PB3/4)"
+  (text "PD IRQ (PB3) + I2C"
     (exclude_from_sim no)
     (at 130.00 51.50 0)
     (effects (font (size 1.15 1.15) (color 150 75 5 1)))

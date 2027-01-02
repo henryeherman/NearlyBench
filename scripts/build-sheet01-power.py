@@ -24,6 +24,7 @@ PROJ_DIR = ROOT / "hardware" / "kicad" / "nearlybench_rev1"
 
 # Standard verified footprints (KiCad 9 IPC-7351)
 FP_R0402 = "Resistor_SMD:R_0402_1005Metric"
+FP_R0603 = "Resistor_SMD:R_0603_1608Metric"
 FP_C0402 = "Capacitor_SMD:C_0402_1005Metric"
 FP_C0603 = "Capacitor_SMD:C_0603_1608Metric"
 FP_C0805 = "Capacitor_SMD:C_0805_2012Metric"
@@ -48,20 +49,20 @@ def build_sheet01() -> None:
         page_num=2,
         root_uuid=uid("root"),
         sheet_box_uuid=uid("sheet_box:01_power_pd_and_rails"),
-        comment1="J3 PD (PB3/PB4) + USB1 ORing + 5V/3V3/3V3_ANA (SI-01) + VREF_OUT",
+        comment1="J3 HUSB238A PD3.1+PPS (0x42) + USB1 ORing + 5V/3V3/3V3_ANA (SI-01) + VREF_OUT",
         comment2="Page 2 of 9 — External Class II 30-65W USB-C PD brick user-supplied",
     )
 
     # =========================================================================
-    # SECTION 1: J3 USB-C PD Sink, SMBJ24CA Surge Clamp & AO3401A Soft-Start
+    # SECTION 1: J3 USB-C PD 3.1 + PPS Sink (U105 HUSB238A @ 0x42) & AO3401A Gate Switch
     # =========================================================================
-    sb.section_box(17.78, 17.78, 203.20, 134.62, "1. J3 POWER-ONLY USB-C PD SINK, SURGE CLAMP & AO3401A RC SOFT-START")
-    sb.note("Class II 30W-65W USB-C PD brick on J3 + J11 1.5kV ETH = floating bench operation.", 20.32, 24.5, size=1.15)
+    sb.section_box(17.78, 17.78, 203.20, 134.62, "1. J3 USB-C PD 3.1 + PPS SINK (HUSB238A @ 0x42), SURGE CLAMP & AO3401A SWITCH")
+    sb.note("HUSB238A handles PD/PPS (20mV tracking + HW keep-alive) & 25V CC fault isolation; cap requests <=20V in FW.", 20.32, 24.5, size=1.05)
 
     # J3 mirrored horizontally so signal pins exit RIGHT (x=46.99), shield EH pins exit LEFT (x=29.21)
     j3 = sb.place(
         "nearlybench_lcsc:TYPE-C-31-M-12", "J3", "USB-C_PD_16P",
-        40.64, 73.66, rot=0, mirror="y", lcsc="C165948",
+        40.64, 76.20, rot=0, mirror="y", lcsc="C165948",
         ref_offset=(0.0, -17.5), val_offset=(0.0, 17.5),
     )
 
@@ -76,114 +77,89 @@ def build_sheet01() -> None:
     sb.gnd((eh_x, j3.pin("1")[1]), dy=5.08)
 
     # J3 GND pins (A1B12 top -> route UP then LEFT to GND; B1A12 bottom -> route DOWN to GND)
-    # Never cross VBUS (A4B9 / B4A9)!
     gnd_top = j3.pin("A1B12")
-    sb.wire_path([gnd_top, (50.80, gnd_top[1]), (50.80, 50.80), (24.13, 50.80)])
-    sb.gnd((24.13, 50.80), dy=5.08)
+    sb.wire_path([gnd_top, (50.80, gnd_top[1]), (50.80, 53.34), (24.13, 53.34)])
+    sb.gnd((24.13, 53.34), dy=5.08)
 
     gnd_bot = j3.pin("B1A12")
-    sb.wire_path([gnd_bot, (50.80, gnd_bot[1]), (50.80, 96.52)])
-    sb.gnd((50.80, 96.52), dy=2.54)
+    sb.wire_path([gnd_bot, (50.80, gnd_bot[1]), (50.80, 99.06)])
+    sb.gnd((50.80, 99.06), dy=2.54)
 
-    # Explicit no-connect on unused USB 2.0 / SBU pins of power-only J3
-    for nc_pin in ("B8", "B7", "A6", "A7", "B6", "A8"):
+    # Explicit no-connect on unused SBU pins of power-only J3
+    for nc_pin in ("B8", "A8"):
         sb.no_connect(j3.pin(nc_pin))
 
-    # VBUS_PD_RAW from A4B9 (y=62.23) straight UP at x=53.34 to vbus_y=40.64 (never crosses CC1/CC2!)
-    # And B4A9 (y=85.09) cleanly labelled VBUS_PD_RAW via a short stub right-then-down (zero crossing!)
-    vbus_y = 40.64
+    # VBUS_PD_RAW from A4B9 straight UP to vbus_y=35.56; B4A9 stub cleanly labelled VBUS_PD_RAW
+    vbus_y = 35.56
     vb1 = j3.pin("A4B9")
     vb2 = j3.pin("B4A9")
     sb.wire_path([vb1, (53.34, vb1[1]), (53.34, vbus_y), (129.54, vbus_y)])
     sb.glabel("VBUS_PD_RAW", (53.34, vbus_y), angle=180, dx=-5.08)
+    sb.pwr_flag((60.96, vbus_y), dy=-5.08)
+    sb.junction((60.96, vbus_y))
     sb.wire_path([vb2, (55.88, vb2[1]), (55.88, 114.30), (60.96, 114.30)])
     sb.glabel("VBUS_PD_RAW", (60.96, 114.30), angle=0)
 
-    # CC1 (A5, y=67.31) -> 5.1k Rd R101 + 24V ESD D106 + USB_PD_CC1
-    # Place R101 & D106 cleanly spaced right of x=58.42 so zero wire crossings!
-    cc1_p = j3.pin("A5")
-    sb.wire(cc1_p, (86.36, cc1_p[1]))
-    sb.glabel("USB_PD_CC1", (86.36, cc1_p[1]), angle=0)
-    r101 = sb.place("Device:R", "R101", "5.1k 1%", 63.50, 76.20, fp=FP_R0402, lcsc="C25905",
-                    ref_offset=(3.5, -1.2), val_offset=(3.5, 1.2))
-    sb.wire((63.50, cc1_p[1]), r101.pin("1"))
-    sb.junction((63.50, cc1_p[1]))
-    sb.gnd(r101.pin("2"), dy=2.54)
-    # Device:D_TVS with rot=270 has pin 1 at TOP (y-3.81) and pin 2 at BOTTOM (y+3.81)!
-    d106 = sb.place("Device:D_TVS", "D106", "24V_ESD", 78.74, 76.20, rot=270, fp=FP_SOD323, lcsc="C383211",
-                    ref_offset=(3.8, -1.2), val_offset=(3.8, 1.2))
-    sb.wire((78.74, cc1_p[1]), d106.pin("1"))
-    sb.junction((78.74, cc1_p[1]))
-    sb.gnd(d106.pin("2"), dy=2.54)
-
-    # CC2 (B5, y=82.55) -> route down-right to y=91.44 so zero overlap with B4A9 (y=85.09)!
-    cc2_p = j3.pin("B5")
-    cc2_y = 91.44
-    sb.wire_path([cc2_p, (58.42, cc2_p[1]), (58.42, cc2_y), (86.36, cc2_y)])
-    sb.glabel("USB_PD_CC2", (86.36, cc2_y), angle=0)
-    r102 = sb.place("Device:R", "R102", "5.1k 1%", 63.50, 101.60, fp=FP_R0402, lcsc="C25905",
-                    ref_offset=(3.5, -1.2), val_offset=(3.5, 1.2))
-    sb.wire((63.50, cc2_y), r102.pin("1"))
-    sb.junction((63.50, cc2_y))
-    sb.gnd(r102.pin("2"), dy=2.54)
-    d107 = sb.place("Device:D_TVS", "D107", "24V_ESD", 78.74, 101.60, rot=270, fp=FP_SOD323, lcsc="C383211",
-                    ref_offset=(3.8, -1.2), val_offset=(3.8, 1.2))
-    sb.wire((78.74, cc2_y), d107.pin("1"))
-    sb.junction((78.74, cc2_y))
-    sb.gnd(d107.pin("2"), dy=2.54)
+    # CC1/CC2 & D+/D- directly to HUSB238A (internal 5.1k dead-battery Rd + 25V CC fault tolerance!)
+    sb.glabel("USB_PD_CC1", j3.pin("A5"), angle=0, dx=10.16)
+    sb.glabel("USB_PD_DN",  j3.pin("B7"), angle=0, dx=10.16)
+    sb.glabel("USB_PD_DP",  j3.pin("A6"), angle=0, dx=10.16)
+    sb.glabel("USB_PD_DN",  j3.pin("A7"), angle=0, dx=10.16)
+    sb.glabel("USB_PD_DP",  j3.pin("B6"), angle=0, dx=10.16)
+    sb.glabel("USB_PD_CC2", j3.pin("B5"), angle=0, dx=10.16)
 
     # D101 SMBJ24CA surge clamp & C101 100nF 50V right at VBUS entry
-    d101 = sb.place("Device:D_TVS", "D101", "SMBJ24CA", 71.12, 50.80, rot=270, fp=FP_SMB, lcsc="C19077579",
-                    ref_offset=(4.2, -1.2), val_offset=(4.2, 1.2))
+    d101 = sb.place("Device:D_TVS", "D101", "SMBJ24CA", 71.12, 45.72, rot=270, fp=FP_SMB, lcsc="C19077579",
+                    ref_offset=(7.5, -1.2), val_offset=(7.5, 1.2))
     sb.wire((71.12, vbus_y), d101.pin("1"))
     sb.junction((71.12, vbus_y))
     sb.gnd(d101.pin("2"), dy=2.54)
 
-    c101 = sb.place("Device:C", "C101", "100nF 50V", 91.44, 50.80, fp=FP_C0603, lcsc="C1591",
-                    ref_offset=(4.2, -1.2), val_offset=(4.2, 1.2))
+    c101 = sb.place("Device:C", "C101", "100nF 50V", 91.44, 45.72, fp=FP_C0603, lcsc="C1591",
+                    ref_offset=(7.5, -1.2), val_offset=(7.5, 1.2))
     sb.wire((91.44, vbus_y), c101.pin("1"))
     sb.junction((91.44, vbus_y))
     sb.gnd(c101.pin("2"), dy=2.54)
 
-    # Q101 AO3401A P-FET Soft-Start Switch (rot=90, mirror="y" => S=LEFT, D=RIGHT, G=BOTTOM)
-    q101 = sb.place("Transistor_FET:AO3401A", "Q101", "AO3401A", 134.62, 43.18,
+    # Q101 AO3401A P-FET Load Switch + Soft-Start driven by HUSB238A Pin 15 (PD_GATE)!
+    q101 = sb.place("Transistor_FET:AO3401A", "Q101", "AO3401A", 134.62, 38.10,
                     rot=90, mirror="y", fp=FP_SOT23, lcsc="C15127",
                     ref_offset=(0.0, -7.2), val_offset=(0.0, -5.0))
-    q101_s = q101.pin("S")  # (129.54, 40.64)
-    q101_d = q101.pin("D")  # (139.70, 40.64)
-    q101_g = q101.pin("G")  # (134.62, 48.26)
+    q101_s = q101.pin("S")  # (129.54, 35.56)
+    q101_d = q101.pin("D")  # (139.70, 35.56)
+    q101_g = q101.pin("G")  # (134.62, 43.18)
     sb.wire((129.54, vbus_y), q101_s)
 
-    # Gate Vgs protection (10V Zener D102 + 100k R103 + 100nF C102 between S and G) + 100k R104 to GND
+    # Gate Vgs protection (10V Zener D102 + 100k R103 + 100nF C102 between S and G) + 10k R104 to PD_GATE
     tap_x = 109.22
-    sb.wire((tap_x, vbus_y), (tap_x, 73.66))
+    sb.wire((tap_x, vbus_y), (tap_x, 60.96))
     sb.junction((tap_x, vbus_y))
-    sb.wire(q101_g, (q101_g[0], 73.66))
+    sb.wire(q101_g, (q101_g[0], 60.96))
 
-    d102 = sb.place("Device:D_Zener", "D102", "BZT52C10", 121.92, 53.34, rot=0, fp=FP_SOD123, lcsc="C8062",
-                    ref_offset=(0.0, -3.2), val_offset=(0.0, 3.2))
-    sb.wire((tap_x, 53.34), d102.pin("K"))
+    d102 = sb.place("Device:D_Zener", "D102", "BZT52C10", 121.92, 45.72, rot=0, fp=FP_SOD123, lcsc="C8062",
+                    ref_offset=(0.0, -3.0), val_offset=(0.0, 3.0))
+    sb.wire((tap_x, 45.72), d102.pin("K"))
+    sb.junction((tap_x, 45.72))
+    sb.wire(d102.pin("A"), (q101_g[0], 45.72))
+    sb.junction((q101_g[0], 45.72))
+
+    r103 = sb.place("Device:R", "R103", "100k", 121.92, 53.34, rot=90, fp=FP_R0402, lcsc="C25741",
+                    ref_offset=(0.0, -2.5), val_offset=(0.0, 2.5))
+    sb.wire((tap_x, 53.34), r103.pin("1"))
     sb.junction((tap_x, 53.34))
-    sb.wire(d102.pin("A"), (q101_g[0], 53.34))
+    sb.wire(r103.pin("2"), (q101_g[0], 53.34))
     sb.junction((q101_g[0], 53.34))
 
-    r103 = sb.place("Device:R", "R103", "100k", 121.92, 63.50, rot=90, fp=FP_R0402, lcsc="C25741",
+    c102 = sb.place("Device:C", "C102", "100nF 50V", 121.92, 60.96, rot=90, fp=FP_C0603, lcsc="C1591",
                     ref_offset=(0.0, -2.8), val_offset=(0.0, 2.8))
-    sb.wire((tap_x, 63.50), r103.pin("1"))
-    sb.junction((tap_x, 63.50))
-    sb.wire(r103.pin("2"), (q101_g[0], 63.50))
-    sb.junction((q101_g[0], 63.50))
+    sb.wire((tap_x, 60.96), c102.pin("1"))
+    sb.wire(c102.pin("2"), (q101_g[0], 60.96))
+    sb.junction((q101_g[0], 60.96))
 
-    c102 = sb.place("Device:C", "C102", "100nF 50V", 121.92, 73.66, rot=90, fp=FP_C0603, lcsc="C1591",
-                    ref_offset=(0.0, -3.0), val_offset=(0.0, 3.0))
-    sb.wire((tap_x, 73.66), c102.pin("1"))
-    sb.wire(c102.pin("2"), (q101_g[0], 73.66))
-    sb.junction((q101_g[0], 73.66))
-
-    r104 = sb.place("Device:R", "R104", "100k", q101_g[0], 86.36, fp=FP_R0402, lcsc="C25741",
-                    ref_offset=(3.5, -1.2), val_offset=(3.5, 1.2))
-    sb.wire((q101_g[0], 73.66), r104.pin("1"))
-    sb.gnd(r104.pin("2"), dy=2.54)
+    r104 = sb.place("Device:R", "R104", "10k", 147.32, 60.96, rot=90, fp=FP_R0402, lcsc="C25744",
+                    ref_offset=(0.0, -2.5), val_offset=(0.0, 2.5))
+    sb.wire((q101_g[0], 60.96), r104.pin("1"))
+    sb.glabel("PD_GATE", r104.pin("2"), angle=0, dx=5.08)
 
     # D103 SS34 Schottky blocking diode -> VBUS_MAIN + bulk C105 + PWR_FLAGs
     d103 = sb.place("Device:D_Schottky", "D103", "SS34 40V/3A", 160.02, vbus_y, rot=180, fp=FP_SMA, lcsc="C8678",
@@ -194,17 +170,91 @@ def build_sheet01() -> None:
     sb.pwr_flag((172.72, vbus_y), dy=-5.08)
     sb.junction((172.72, vbus_y))
 
-    c105 = sb.place("Device:C", "C105", "22uF 35V", 180.34, 53.34, fp=FP_C1206, lcsc="C12891",
-                    ref_offset=(4.2, -1.2), val_offset=(4.2, 1.2))
+    c105 = sb.place("Device:C", "C105", "22uF 35V", 180.34, 48.26, fp=FP_C1206, lcsc="C12891",
+                    ref_offset=(7.5, -1.2), val_offset=(7.5, 1.2))
     sb.wire((180.34, vbus_y), c105.pin("1"))
     sb.junction((180.34, vbus_y))
-    gp105 = sb.gnd(c105.pin("2"), dy=5.08)
+    gp105 = sb.gnd(c105.pin("2"), dy=2.54)
     sb.wire((snap(gp105[0] - 12.70), gp105[1]), gp105)
     sb.pwr_flag((snap(gp105[0] - 12.70), gp105[1]), dy=-2.54)
     sb.junction(gp105)
 
-    sb.note("Soft-start: RC ~5ms limits inrush <500mA; D102 clamps Vgs <= 10V at 20V PD.", 104.14, 106.0, size=1.15)
-    sb.note("VBUS_MAIN feeds V_PWR buck, -12V inverter, and U101 5V_DIG buck.", 104.14, 111.0, size=1.15)
+    # U105 HUSB238A-BB001-QN16R (USB-C PD 3.1 + PPS Sink Controller, I2C 0x42, QFN-16)
+    # Pins Left: 3=CC1, 4=CC2, 7=EN_HVDCP, 12=EN_N, 13=FAULT, 14=FLGIN, 10=SCL, 9=SDA, 1=D+, 2=D-, 6=DBG_N
+    # Pins Right: 5=VDD(1uF LDO), 8=ADDR(900k->GND=0x42), 15=GATE, 11=INT_N, 16=VBUS, 17=GND
+    u105 = sb.place("nearlybench_lcsc:HUSB238A-BB001-QN16R", "U105", "HUSB238A (0x42)",
+                    137.16, 101.60, lcsc="C24833806",
+                    ref_offset=(0.0, -27.2), val_offset=(0.0, 27.5))
+    # Left pins of U105
+    sb.glabel("USB_PD_CC1", u105.pin("3"), angle=180, dx=-5.08)
+    sb.glabel("USB_PD_CC2", u105.pin("4"), angle=180, dx=-5.08)
+    # EN_HVDCP (7) & EN_N (12) -> GND (PD/PPS only, always enabled)
+    g105_x = snap(u105.pin("7")[0] - 5.08)
+    sb.wire(u105.pin("7"), (g105_x, u105.pin("7")[1]))
+    sb.wire(u105.pin("12"), (g105_x, u105.pin("12")[1]))
+    sb.wire((g105_x, u105.pin("7")[1]), (g105_x, u105.pin("12")[1]))
+    sb.junction((g105_x, u105.pin("12")[1]))
+    sb.wire((g105_x, u105.pin("12")[1]), (snap(g105_x - 5.08), u105.pin("12")[1]))
+    sb._pwr_idx += 1
+    sb.place("power:GND", f"#PWR02{sb._pwr_idx:02d}", "GND",
+             snap(g105_x - 5.08), u105.pin("12")[1],
+             rot=270, fp="", hide_ref=True, hide_val=True)
+    sb.no_connect(u105.pin("13"))  # FAULT/OUT2 unused
+    # FLGIN (14) -> GND (prevent spurious fault trip)
+    sb.wire(u105.pin("14"), (snap(u105.pin("14")[0] - 5.08), u105.pin("14")[1]))
+    sb._pwr_idx += 1
+    sb.place("power:GND", f"#PWR02{sb._pwr_idx:02d}", "GND",
+             snap(u105.pin("14")[0] - 5.08), u105.pin("14")[1],
+             rot=270, fp="", hide_ref=True, hide_val=True)
+    sb.glabel("I2C_SCL", u105.pin("10"), angle=180, dx=-5.08)
+    sb.glabel("I2C_SDA", u105.pin("9"), angle=180, dx=-5.08)
+    sb.glabel("USB_PD_DP", u105.pin("1"), angle=180, dx=-5.08)
+    sb.glabel("USB_PD_DN", u105.pin("2"), angle=180, dx=-5.08)
+    sb.no_connect(u105.pin("6"))   # DBG_N unused
+
+    # Right pins of U105
+    # Pin 5 (VDD internal 3.3V LDO output) -> 1uF C126 to GND (cleanly at y=81.28)
+    p105_vdd = u105.pin("5")
+    c126 = sb.place("Device:C", "C126", "1uF", snap(p105_vdd[0] + 10.16), snap(p105_vdd[1] + 5.08),
+                    fp=FP_C0402, lcsc="C52923", ref_offset=(6.0, -1.2), val_offset=(6.0, 1.2))
+    sb.wire_path([p105_vdd, (c126.x, p105_vdd[1]), c126.pin("1")])
+    sb.gnd(c126.pin("2"), dy=1.27)
+
+    # Pin 8 (ADDR/ORIENT) -> route UP 2.54mm clear of PD_GATE -> 900k R123 -> GND (I2C addr 0x42!)
+    p105_addr = u105.pin("8")
+    addr_y = snap(p105_addr[1] - 2.54)
+    r123 = sb.place("Device:R", "R123", "900k 0.1%", snap(p105_addr[0] + 12.70), addr_y, rot=90,
+                    fp=FP_R0603, lcsc="C23261", ref_offset=(0.0, -2.6), val_offset=(0.0, 2.6))
+    sb.wire_path([p105_addr, (snap(p105_addr[0] + 2.54), p105_addr[1]),
+                  (snap(p105_addr[0] + 2.54), addr_y), r123.pin("1")])
+    sb.wire(r123.pin("2"), (snap(r123.pin("2")[0] + 2.54), r123.pin("2")[1]))
+    sb._pwr_idx += 1
+    sb.place("power:GND", f"#PWR02{sb._pwr_idx:02d}", "GND",
+             snap(r123.pin("2")[0] + 2.54), r123.pin("2")[1],
+             rot=90, fp="", hide_ref=True, hide_val=True)
+
+    # Pin 15 (GATE) -> PD_GATE (drives Q101 AO3401A via R104!)
+    sb.glabel("PD_GATE", u105.pin("15"), angle=0, dx=5.08)
+
+    # Pin 11 (INT_N) -> USB_PD_INT_N (to U1 PB3) + horizontal 10k PU R124 in open space above U105!
+    p105_int = u105.pin("11")
+    sb.wire(p105_int, (182.88, p105_int[1]))
+    sb.glabel("USB_PD_INT_N", (182.88, p105_int[1]), angle=0)
+    r124 = sb.place("Device:R", "R124", "10k", 177.80, 68.58, rot=90, fp=FP_R0402, lcsc="C25744",
+                    ref_offset=(0.0, -2.6), val_offset=(0.0, 2.6))
+    sb.glabel("3V3_DIG", r124.pin("1"), angle=180, dx=-2.54)
+    sb.glabel("USB_PD_INT_N", r124.pin("2"), angle=0, dx=2.54)
+
+    # Pin 16 (VBUS) -> route down 5.08mm clear of INT_N -> VBUS_PD_RAW (cold-boot supply + sense/discharge)
+    p105_vbus = u105.pin("16")
+    sb.wire_path([p105_vbus, (snap(p105_vbus[0] + 5.08), p105_vbus[1]),
+                  (snap(p105_vbus[0] + 5.08), snap(p105_vbus[1] + 5.08)),
+                  (snap(p105_vbus[0] + 10.16), snap(p105_vbus[1] + 5.08))])
+    sb.glabel("VBUS_PD_RAW", (snap(p105_vbus[0] + 10.16), snap(p105_vbus[1] + 5.08)), angle=0)
+
+    # Pin 17 (GND/EP) -> GND
+    sb.wire(u105.pin("17"), (snap(u105.pin("17")[0] + 5.08), u105.pin("17")[1]))
+    sb.gnd((snap(u105.pin("17")[0] + 5.08), u105.pin("17")[1]), dy=2.54)
 
     # =========================================================================
     # SECTION 2: USB1 VBUS Reverse-Blocking ORing & 11:1 VBUS Sense Dividers

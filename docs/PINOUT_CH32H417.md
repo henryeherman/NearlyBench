@@ -25,7 +25,7 @@
 | Subsystem | Peripheral / Function | Pin Count | Assigned `CH32H417QEU6` Pins | Notes |
 | --- | --- | --- | --- | --- |
 | **USB 3.0 SuperSpeed (`USB1`)** | On-Chip 5 Gbps `USBSS` PHY | 4 | `SSTX_P/N` (124/123), `SSRX_P/N` (127/126) | `USBSS`-only (100 nF AC caps on `SSTX±`); Pin 1 `VBUS` reverse-blocked from `J3` |
-| **USB-C PD Sink (`J3`)** | On-Chip BMC USB-PD PHY | 2 | `PB3` (`CC1`), `PB4` (`CC2`) | Power-only PD sink (`SMBJ24CA` + `AO3401A` soft-start); 5.1 kΩ Rd fallback |
+| **USB-C PD 3.1 + PPS Sink (`J3`)** | Dedicated `HUSB238A` (`C24833806`, I2C `0x42`) | 1 | `PB3` (`USB_PD_INT_N`), shared `I2C_SCL`/`SDA` (`PB15`/`PB7`) | Hardware PD 3.1 + PPS (`20 mV` tracking, HW keep-alive, 25 V CC fault isolation); `PB4` freed as spare GPIO |
 | **1.5 kV 100M Ethernet (`J11`)** | On-Chip 100M MAC + PHY | 6 | `MDIT_P/N` (15/14), `MDIR_P/N` (13/12), **`PE2`/`PE3`** (SW LEDs) | `HR911105A` MagJack; LEDs moved off `PF0`/`PF2` to preserve `UHSIF` |
 | **Service / NB-to-NB Programmer (`J_PROG` / `J201` DNP)** | `wlink` SWD + `USART1` ISP + `PA12` `BOOT_ISP`/`NRST` | 7 | `PB8` (`SWCLK`), `PB9` (`SWDIO`), `NRST`, **`PA12` (`BOOT_ISP` + `10 kΩ` PD; `PA11` `10 kΩ` PD)**, `PA10` (`RX`), `PA9` (`TX`) | **Unpopulated (DNP, \$0 BOM)** 8-pin (`2×4` `2.54 mm` staggered) pogo footprint (`+3V3_SENSE`, `GND`). On `CH32H417QEU6` QFN-128, `PA12=HI`/`PA11=LO` across `NRST` enters WCH ROM ISP ([`SELF_HOSTING_PROGRAMMER.md`](SELF_HOSTING_PROGRAMMER.md)) |
 | **Rev1 Scope / AWG / DMM** | `DAC1/2`, `ADC1/2`, `HSADC0`, `DMM` | 6 | `PA4` (`DAC1`), `PA5` (`DAC2`), `PA6` (`ADC1` CH1), `PA7` (`ADC2` CH2), `PC0` (`HSADC0` 20 MSPS), `PA3` (`DMM`) | Dedicated `3.3VA` LDO + ferrite bead + L1 GND guards around `PC0` (`SI-01`) |

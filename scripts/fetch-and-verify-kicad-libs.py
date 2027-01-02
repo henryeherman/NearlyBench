@@ -30,6 +30,7 @@ LCSC_PARTS = [
     ("C179171", "W25Q64JVSSIQ", 8, "8 MB QSPI NOR Flash (SOIC-8-208mil)"),
     ("C2681555", "USB_C_24P_USB3", 24, "USB1 5 Gbps USB 3.0 Type-C 24P receptacle"),
     ("C165948", "TYPE-C-31-M-12", 12, "J3 Power-only 16P USB-C PD sink receptacle"),
+    ("C24833806", "HUSB238A-BB001", 16, "J3 USB-C PD 3.1 + PPS Sink Controller (I2C 0x42, QFN-16)"),
     ("C12074", "HR911105A", 12, "J11 1.5 kV isolated 10/100M RJ45 MagJack"),
     ("C45889", "MP2315GJ-Z", 8, "24V 3A logic buck regulator (TSOT-23-8)"),
     ("C80670", "LP5907MFX-3.3", 5, "Low-noise 3.3VA analog LDO (SOT-23-5)"),

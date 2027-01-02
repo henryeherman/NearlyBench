@@ -155,8 +155,8 @@ MCU_PIN_MAP: dict[str, str] = {
     "112": "LOAD_10R_PULSE",     # PE1 (AC-coupled RC one-shot <=50ms)
     "113": "DIO_DIR6",           # PF14
     "114": "3V3_DIG",            # VDDIO
-    "115": "USB_PD_CC1",         # PB3 (to Page 2 J3!)
-    "116": "USB_PD_CC2",         # PB4 (to Page 2 J3!)
+    "115": "USB_PD_INT_N",       # PB3 (HUSB238A INT_N active-LOW IRQ from Page 2)
+    "116": "NC",                 # PB4 (spare GPIO — freed by HUSB238A!)
     "117": "CAL_MUX_S1",         # PB5
     "118": "QSPI_CS_N",          # PB6
     "119": "I2C_SDA",            # PB7 (3x INA + TMP102)

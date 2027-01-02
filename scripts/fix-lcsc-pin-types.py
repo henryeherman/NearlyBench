@@ -88,6 +88,16 @@ def classify_pin(sym_name: str, pin_name: str, old_type: str) -> str:
     if sym_name == "MP2315GJ-Z" and pin_name == "VCC":
         return "passive"
 
+    # HUSB238A-BB001-QN16R: VBUS/GND=power_in, VDD=internal LDO bypass cap (passive), GATE=output, INT_N/I2C/CC/DP/DN=bidirectional/passive
+    if sym_name == "HUSB238A-BB001-QN16R":
+        if pin_name in {"VBUS", "GND"}:
+            return "power_in"
+        if pin_name == "GATE":
+            return "output"
+        if pin_name in {"INT_N", "SDA/SNK_VSET", "SCL/SNK_ISET"}:
+            return "bidirectional"
+        return "passive"
+
     if old_type != "unspecified":
         return old_type
 
