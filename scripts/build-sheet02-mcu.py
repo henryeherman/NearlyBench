@@ -44,7 +44,7 @@ MCU_PIN_MAP: dict[str, str] = {
     "2": "ETH_LED_ACT",          # PE3
     "3": "DIO_DIR0",             # PE4
     "4": "DIO_DIR1",             # PE5 (SWDIO_DIR)
-    "5": "DIO_PU_4K7_EN_N",      # PE6
+    "5": "DIO_PU_4K7_EN",        # PE6 (active-HIGH via Q702 2N7002 -> Q701 AO3401A; safe at 1.8/3.3/5.0V!)
     "6": "3V3_DIG",              # VDDIO
     "7": "3V3_DIG",              # VBAT
     "8": "SD_CD_N",              # PC13
