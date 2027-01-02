@@ -20,7 +20,8 @@ Use this checklist as a hard gate before freezing the Rev1 KiCad schematic and s
 - [ ] **Unpopulated (DNP, \$0.00 BOM) SPI-Mode MicroSD Slot (`J_SD`) for Master Auto-Flasher & Offline Logging:**
   - Lay out a DNP push-push microSD holder footprint (`TF-01A` / LCSC `C91145`, ~\$0.35 hand-soldered only on the Master Auto-Flasher unit or "Pro" logger boards) wired in **SPI mode on existing `SPI3`** (`PC10` `SCK` w/ `22 Ω` series near `U1`, `PC11` `MISO`, `PC12` `MOSI`) + **`PE15` (`CS_SD#`)** + **`PC13` (`SD_CD#`)** — **do NOT use 4-bit `SDMMC` (`PC8–PC12`/`PD2`) or `SDIO` (`PB10–PB11`/`PE8–PE11`)**, which collide with `UHSIF` and `DIO2`!
   - Mark `J_SD`, its `10 kΩ` pull-ups (`MISO`/`CS_SD#`/`SD_CD#`), and local `10 µF + 100 nF` decoupling caps **DNP** so student units pay \$0 BOM and incur negligible stub capacitance on `SPI3`. See [`docs/SELF_HOSTING_PROGRAMMER.md`](SELF_HOSTING_PROGRAMMER.md) Section 5.
-- [ ] **Decoupling & Exposed Pad:** Place `100 nF` C0G/X7R capacitors `<2 mm` from every `VDDIO`, `VDD33`, `VDD12`, and `VDD1.2A` pin; stitch the QFN-128 center thermal ground pad with a `4×4` via array to L2 `GND`.
+- [x] **`VIO18` Shorted to `3V3_DIG` (`VDDIO`) via `R216` (`0 Ω`) & Firmware LDO Disable:** Per `CH32H417DS0.PDF` V1.9 Section 1.4.45 & `CH32H417RM.PDF` V1.8 p. 15 Note 1, **57 GPIOs** (including `PC0` `HSADC0`, `SPI3`, `DIO0–7`, `I2C4` `PF12`/`PF13`, `UHSIF`) are powered by `VIO18` (defaults to `1.8 V` at power-on!). Short Pins 63/81/105 (`VIO18`) directly to `3V3_DIG` via populated `R216` (`0 Ω 0603`) + `2.2 µF + 3× 100 nF` decoupling, and disable the internal `VIO18` LDO in `SystemInit()` (`PWR_CTLR.VIO_SW_CR=1, VSEL_VIO18=111b`).
+- [x] **Decoupling & Exposed Pad:** Place `10 µF + 100 nF` at main `VDD33` (Pin 16) and main `VDDIO` (Pin 64), `2.2 µF + 100 nF` at main `VDDK` (Pin 11), `VDD12A` (Pin 125), and `VIO18` (Pin 63), plus `100 nF` `<2 mm` from every remaining `VDDIO`/`VDD33`/`VDD33A`/`VREFP`/`VBAT`/`VDDK`/`VIO18` pin; stitch the QFN-128 `9.0 × 9.0 mm` EP thermal pad with a `4×4` via array and ~55% windowed stencil paste mask to L2 `GND`.
 
 ---
 
@@ -38,12 +39,12 @@ Use this checklist as a hard gate before freezing the Rev1 KiCad schematic and s
 
 ---
 
-## 3. `J3` Power-Only USB-C PD Sink (`PB3`/`PB4`) + Surge & Soft-Start
+## 3. `J3` Power-Only USB-C PD 3.1 + PPS Sink (`U105` `HUSB238A`) + Surge & Soft-Start
 
-- [ ] **Direct On-Chip USB-PD PHY (`PB3` = `CC1`, `PB4` = `CC2`):**
-  - Route `J3` `CC1`/`CC2` directly to `CH32H417` `PB3`/`PB4` (internal BMC USB-PD PHY — **no external `HUSB238` IC required**).
-  - Add `5.1 kΩ` fallback `Rd` resistors (or verify internal `CH32H417` `Rd` enable behavior at cold boot so dead-battery 5V negotiation always succeeds before firmware boots).
-  - Add low-capacitance ESD protection (`<10 pF`, 24V-rated) on `CC1`/`CC2` so 20V VBUS short-to-CC pin faults on a crooked USB-C plug do not destroy `PB3`/`PB4`.
+- [x] **Dedicated Hardware PD 3.1 + PPS Sink Controller (`U105`: `HUSB238A-BB001-QN16R`, `C24833806`):**
+  - Route `J3` `CC1`/`CC2` directly to `U105` (`25 V` VBUS-to-CC fault tolerant, integrated `5.1 kΩ` dead-battery `Rd`, autonomous PPS keep-alive).
+  - Control over shared **`I2C4` (`PF12` `AF2` `SCL`, `PF13` `AF2` `SDA`, addr `0x42` via `R123 = 900 kΩ`)** + active-LOW **`PB3` (`USB_PD_INT_N`, `10 kΩ` PU)**; `PB4` is freed as a spare GPIO.
+  - `U105.GATE` drives `Q101` (`AO3401A` w/ `BZT52C10` 10 V Vgs clamp) for hardware UVP/OVP & soft-start; decouple `U105.VDD` (internal LDO) with `1 µF` to `GND`.
 - [ ] **`SMBJ24CA` Surge Clamp & `AO3401A` Soft-Start:**
   - Place `SMBJ24CA` (bidirectional 24V TVS) immediately at `J3` `VBUS` entry (`<5 mm` from connector) to clamp hot-plug inductive cable ringing.
   - Follow with an `AO3401A` (or 30V/4A P-FET rated for `Vds ≥ 30V`, `Vgs` clamped with `12V` Zener + `100 kΩ` / `100 nF` RC gate network) soft-start switch to limit bulk capacitor inrush current (`<500 mA` peak) per USB-C PD spec.
@@ -108,7 +109,7 @@ Use this checklist as a hard gate before freezing the Rev1 KiCad schematic and s
 
 - [ ] **`8× SN74LVC1T45DBVR` (`C7843`) Per-Pin Direction & `I_off` Tri-State Control:**
   - Use **`8× SN74LVC1T45DBVR`** (`SOT-23-6`, `1.65V–5.5V`, 420 Mbps, 349k in stock on JLCPCB — replaces both legacy `TXS0108E` and non-existent `SN74LVC4T245`, since TI's `SN74AVC4T245` is only `3.6V` max!) covering `DIO 0–7` with `VCCA = 3.3V` and `VCCB = VREF_OUT` (`1.8V / 3.3V / 5.0V` MCU-switched).
-  - Route true per-pin direction control **`DIR0..7`** (`PE4`, `PE5`/`SWDIO_DIR`, `PF10–PF15`) with `100 kΩ` pull-downs so every pin defaults safely to input (`B→A`) at reset while enabling full-duplex UART (`DIO 4/5`), SPI (`SCK/MOSI/MISO`), and 4–10 MHz **CMSIS-DAP v2 / WCH RV-SWD** turnaround (`DIO 1`).
+  - Route true per-pin direction control **`DIR0..7`** (`PE4`, `PE5`/`SWDIO_DIR`, `PF10`, `PF11`, `PB15`, `PB7`, `PF14`, `PE8`) with `100 kΩ` pull-downs so every pin defaults safely to input (`B→A`) at reset while enabling full-duplex UART (`DIO 4/5`), SPI (`SCK/MOSI/MISO`), and 4–10 MHz **CMSIS-DAP v2 / WCH RV-SWD** turnaround (`DIO 1`).
   - For zero-wire **A-side PU/PD/Walking-1/0 BIST** (`RunGpioBist()`), switch `VREF_OUT = 0V` (with a bleed pull-down) so all 8 `SN74LVC1T45DBVR` devices enter automatic **`I_off` High-Z** isolation on both A and B sides!
 - [ ] **Switchable B-Side `4.7 kΩ` Pull-Ups & `100 kΩ` Pull-Downs:**
   - Place `100 kΩ` weak pull-down resistors on all 8 B-side lines (`DIO 0–7`) plus a P-FET (`AO3401A`) gated bank of **`8× 4.7 kΩ`** pull-ups to `VREF_OUT`.
@@ -127,5 +128,5 @@ Use this checklist as a hard gate before freezing the Rev1 KiCad schematic and s
   - Place an unpopulated **50-mil (`1.27 mm` pitch) `2×14`** header (or `2×15` 30-pin with `+3.3V_A`/`GND`) routing the audited conflict-free 16-bit `UHSIF` slice **`{PD10–PD15, PF0–PF2, PC6–PC9, PA13–PA15}`** (`DATA[0..15]`), **`PD9`** (`CLKREMAP3` `UHSIF_CLK` / `ADC_CLK_OUT` — **never `PC0`/`CLKREMAP1`**!), `UHSIF_WR_RDY` (`PINREMAP0`), `SPI3` (`PC10`/`PC12`/`PE11`), `+3.3V_D`, and ≥4 interleaved `GND` pins (see full pinout & conflict audit in [`docs/PINOUT_CH32H417.md`](PINOUT_CH32H417.md)).
   - Place a **`22–33 Ω` series damping resistor footprint** on `PD9` (`ADC_CLK_OUT`) near `U1`.
   - Tap `CH1_BUF_TAP` / `CH2_BUF_TAP` (Pins 27–28) from post-`OPA2350` unity buffers through **DNP `0 Ω` jumpers `<2 mm` from `OPA2350`** so Rev1 sees zero stub capacitance.
-  - Final netlist check: verify exact 1-to-1 `UHSIF_PORT16..31` bit ordering and `I2C` AF pin selection in `CH32H417DS0.PDF` Chapter 4; note `PC6` requires `SWPMI->OR |= SWPMI_SWP_TBYP` in Rev2 firmware.
+  - **Verified 129-Pin Audit Complete:** `UHSIF_PORT16..31` = `DATA[0..15]` (`PD10–15, PF0–2, PC6–9, PA13–15`), `PD9` = `UHSIF_CLK` (`CLK_RM=11`), `PB10` = `UHSIF_PORT11` (`RDNE`), and `I2C4` = `PF12`/`PF13` (`AF2`, `UHSIF_PORT0/1=NC`) are all verified against `CH32H417DS0.PDF` V1.9 & `UHSIF Manual V1.0`; note `PC6` requires `SWPMI->OR |= SWPMI_SWP_TBYP` in Rev2 firmware.
 - [ ] **Pre-Freeze Bench Gate:** Run `SI_BURSTS=50 SI_STRICT=1 make verify-si-hsadc` with `PA4 → 100 Ω → PC0` to verify `SI-01` drops below `<2 LSB` (`<7 mVpp`) at low source impedance before freezing the KiCad layout.

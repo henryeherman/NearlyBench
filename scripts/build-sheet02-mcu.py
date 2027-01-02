@@ -3,7 +3,7 @@
 
 Sections on A3 Landscape:
   1. U1 WCH CH32H417QEU6 (QFN-128 + EP = 129 pins) — 100% pinout-audited mapping
-  2. Power Decoupling Bank (3V3_DIG, VDDK/VDD12A 1.2V caps, VIO18 caps, SI-01 3V3_ANA/VREFP)
+  2. Power Decoupling Bank (3V3_DIG, VIO18=3.3V via R216 0R, VDDK/VDD12A 1.2V, SI-01 3V3_ANA/VREFP)
   3. U201 W25Q64JVSSIQ 8 MB QSPI NOR Flash (USB MSC staging + OTP FRU/Cal SecReg #1/#2)
   4. J_PROG (DNP 2x4 2.54mm staggered friction-lock pogo/SWD/ISP — Option 1)
   5. J_SD (DNP TF-01A SPI3 microSD slot — Master Auto-Flasher + multi-GB logger)
@@ -88,8 +88,8 @@ MCU_PIN_MAP: dict[str, str] = {
     "46": "CAL_MUX_S0",          # PB1
     "47": "QSPI_CLK",            # PB2
     "48": "DIO_DIR3",            # PF11
-    "49": "DIO_DIR4",            # PF12
-    "50": "DIO_DIR5",            # PF13
+    "49": "I2C_SCL",             # PF12 (I2C4_SCL AF2 — verified DS Table 2-2-6; UHSIF_PORT0=NC!)
+    "50": "I2C_SDA",             # PF13 (I2C4_SDA AF2 — verified DS Table 2-2-6; UHSIF_PORT1=NC!)
     "51": "3V3_DIG",             # VDDIO
     "52": "CS_MCP4251_N",        # PE7
     "53": "DIO_DIR7",            # PE8
@@ -102,13 +102,13 @@ MCU_PIN_MAP: dict[str, str] = {
     "60": "CS_SD_N",             # PE15 (DNP J_SD CS#)
     "61": "UHSIF_WR_RDY",        # PB10
     "62": "NC",                  # PB11 (UHSIF ctrl spare)
-    "63": "VIO18_INT",           # VIO18 (decoupling cap ONLY)
+    "63": "VIO18_3V3",           # VIO18 (shorted to 3V3_DIG via R216 0R per RM p.15; FW VSEL_VIO18=111b)
     "64": "3V3_DIG",             # VDDIO
     "65": "NC",                  # PB12 (UHSIF ctrl spare)
     # Right side (Pins 66..129)
     "66": "NC",                  # PB13
     "67": "NC",                  # PB14
-    "68": "I2C_SCL",             # PB15 (3x INA + TMP102)
+    "68": "DIO_DIR4",            # PB15 (VDDIO FT GPIO — moved from PF12; PB15 has no I2C AF!)
     "69": "CAL_MUX_S2",          # PD8
     "70": "UHSIF_CLK",           # PD9 (CLKREMAP3, 22R series on Sheet 08)
     "71": "UHSIF_D0",            # PD10
@@ -121,7 +121,7 @@ MCU_PIN_MAP: dict[str, str] = {
     "78": "UHSIF_D7",            # PF1
     "79": "UHSIF_D8",            # PF2
     "80": "VDDK_1V2",            # VDDK
-    "81": "VIO18_INT",           # VIO18
+    "81": "VIO18_3V3",           # VIO18 (3.3V via R216 0R)
     "82": "3V3_DIG",             # VDDIO
     "83": "UHSIF_D9",            # PC6 (SWPMI_SWP_TBYP)
     "84": "UHSIF_D10",           # PC7
@@ -145,7 +145,7 @@ MCU_PIN_MAP: dict[str, str] = {
     "102": "DIO3",               # PD3
     "103": "DIO4",               # PD4
     "104": "DIO5",               # PD5
-    "105": "VIO18_INT",          # VIO18
+    "105": "VIO18_3V3",          # VIO18 (3.3V via R216 0R)
     "106": "DIO6",               # PD6
     "107": "DIO7",               # PD7
     "108": "VREF_SEL_3V3",       # PF3 (to Page 2 Q103!)
@@ -159,7 +159,7 @@ MCU_PIN_MAP: dict[str, str] = {
     "116": "NC",                 # PB4 (spare GPIO — freed by HUSB238A!)
     "117": "CAL_MUX_S1",         # PB5
     "118": "QSPI_CS_N",          # PB6
-    "119": "I2C_SDA",            # PB7 (3x INA + TMP102)
+    "119": "DIO_DIR5",           # PB7 (VDDIO FT GPIO — moved from PF13; I2C4 moved to PF12/PF13!)
     "120": "SWCLK",              # PB8 (WCH RV-SWD — USBHS unconnected!)
     "121": "SWDIO",              # PB9
     "122": "GND",                # VSS
@@ -188,7 +188,7 @@ def build_sheet02() -> None:
     # SECTION 1: U1 CH32H417QEU6 (Left-Center, x=17.78..215.90, y=17.78..220.98)
     # =========================================================================
     sb.section_box(17.78, 17.78, 215.90, 220.98, "1. WCH CH32H417QEU6 DUAL RISC-V MCU (QFN-128 + EP, 480MHz V5F + 120MHz V3F)")
-    sb.note("VDDK/VDD12A/VIO18 are internal LDO outputs — decouple ONLY to GND, NEVER tie to 3.3V!", 20.32, 24.0, size=1.12)
+    sb.note("VDDK/VDD12A = 1.2V LDO caps ONLY (NEVER tie to 3.3V)! VIO18 tied to 3V3_DIG via R216 (0R); FW sets VSEL_VIO18=111b.", 20.32, 24.0, size=1.02)
 
     u1 = sb.place(
         "nearlybench_lcsc:CH32H417QEU6_C49363240", "U1", "CH32H417QEU6",
@@ -246,64 +246,89 @@ def build_sheet02() -> None:
     # =========================================================================
     # SECTION 2: MCU Power Decoupling Bank (x=220.98..401.32, y=17.78..73.66)
     # =========================================================================
-    sb.section_box(220.98, 17.78, 401.32, 73.66, "2. MCU DECOUPLING BANK (3V3_DIG, VDDK/VDD12A 1.2V, VIO18 & SI-01 VREFP)")
+    sb.section_box(220.98, 17.78, 401.32, 73.66, "2. MCU DECOUPLING (3V3_DIG, VIO18=3V3 VIA R216 0R, VDDK/VDD12A 1.2V & SI-01 VREFP)")
 
-    # Sub-bank A: 3V3_DIG bulk + 10x 100nF (1 per VDDIO/VDD33/VBAT pin)
-    rail_y = 33.02
-    sb.glabel("3V3_DIG", (238.76, rail_y), angle=180)
-    sb.wire((238.76, rail_y), (322.58, rail_y))
+    # Sub-bank A: 3V3_DIG bulk (2x 10uF at main VDD33 Pin 16 & VDDIO Pin 64) + 7x 100nF (1 per VDD33/VDDIO/VBAT)
+    rail_y = 30.48
+    sb.glabel("3V3_DIG", (236.22, rail_y), angle=180)
+    sb.wire((236.22, rail_y), (322.58, rail_y))
     dig_caps = [
         ("C205", "10uF", FP_C0603, "C19702"),
+        ("C226", "10uF", FP_C0603, "C19702"),
         ("C206", "100nF", FP_C0402, "C1525"),
         ("C207", "100nF", FP_C0402, "C1525"),
         ("C208", "100nF", FP_C0402, "C1525"),
         ("C209", "100nF", FP_C0402, "C1525"),
         ("C210", "100nF", FP_C0402, "C1525"),
         ("C211", "100nF", FP_C0402, "C1525"),
+        ("C227", "100nF", FP_C0402, "C1525"),
     ]
     for i, (cref, cval, cfp, clcsc) in enumerate(dig_caps):
-        cx = snap(246.38 + i * 12.70)
-        cc = sb.place("Device:C", cref, cval, cx, 43.18, fp=cfp, lcsc=clcsc,
-                      ref_offset=(3.8, -1.2), val_offset=(3.8, 1.2))
+        cx = snap(241.30 + i * 10.16)
+        cc = sb.place("Device:C", cref, cval, cx, 40.64, fp=cfp, lcsc=clcsc,
+                      ref_offset=(3.2, -1.2), val_offset=(3.2, 1.2))
         sb.wire((cx, rail_y), cc.pin("1"))
         if i < len(dig_caps) - 1:
             sb.junction((cx, rail_y))
         sb.gnd(cc.pin("2"), dy=2.54)
 
-    # Sub-bank B: SI-01 Isolated 3V3_ANA -> 10R R201 -> VREFP_ANA + decoupling
-    sb.glabel("3V3_ANA", (345.44, rail_y), angle=180)
-    r201 = sb.place("Device:R", "R201", "10R 1%", 355.60, rail_y, rot=90, fp=FP_R0402, lcsc="C25077",
+    # Sub-bank B: SI-01 Isolated 3V3_ANA (C228 100nF at Pin 33 VDD33A) -> 10R R201 -> VREFP_ANA (C212 1uF + C213 100nF)
+    sb.glabel("3V3_ANA", (342.90, rail_y), angle=180)
+    r201 = sb.place("Device:R", "R201", "10R 1%", 358.14, rail_y, rot=90, fp=FP_R0402, lcsc="C25077",
                     ref_offset=(0.0, -2.8), val_offset=(0.0, 2.8))
-    sb.wire((345.44, rail_y), r201.pin("1"))
-    sb.wire(r201.pin("2"), (383.54, rail_y))
-    sb.pwr_flag((363.22, rail_y), dy=-5.08)
-    sb.junction((363.22, rail_y))
-    sb.glabel("VREFP_ANA", (383.54, rail_y), angle=0)
-    for cx, cref, cval, clcsc in [(368.30, "C212", "1uF", "C52923"), (378.46, "C213", "100nF", "C1525")]:
-        cc = sb.place("Device:C", cref, cval, cx, 43.18, fp=FP_C0402, lcsc=clcsc,
-                      ref_offset=(3.5, -1.2), val_offset=(3.5, 1.2))
+    sb.wire((342.90, rail_y), r201.pin("1"))
+    c228 = sb.place("Device:C", "C228", "100nF", 347.98, 40.64, fp=FP_C0402, lcsc="C1525",
+                    ref_offset=(3.2, -1.2), val_offset=(3.2, 1.2))
+    sb.wire((347.98, rail_y), c228.pin("1"))
+    sb.junction((347.98, rail_y))
+    sb.gnd(c228.pin("2"), dy=2.54)
+    sb.wire(r201.pin("2"), (386.08, rail_y))
+    sb.pwr_flag((365.76, rail_y), dy=-5.08)
+    sb.junction((365.76, rail_y))
+    sb.glabel("VREFP_ANA", (386.08, rail_y), angle=0)
+    for cx, cref, cval, clcsc in [(370.84, "C212", "1uF", "C52923"), (381.00, "C213", "100nF", "C1525")]:
+        cc = sb.place("Device:C", cref, cval, cx, 40.64, fp=FP_C0402, lcsc=clcsc,
+                      ref_offset=(3.2, -1.2), val_offset=(3.2, 1.2))
         sb.wire((cx, rail_y), cc.pin("1"))
         sb.junction((cx, rail_y))
         sb.gnd(cc.pin("2"), dy=2.54)
 
-    # Sub-bank C (bottom row of Section 2): Internal LDO caps for VDDK_1V2, VDD12A_USBSS, VIO18_INT
-    ldo_y = 55.88
+    # Sub-bank C (bottom row of Section 2): Internal 1.2V LDO caps (VDDK, VDD12A) + VIO18_3V3 shorted to 3V3_DIG via R216 0R!
+    ldo_y = 53.34
     for x_start, net, caps in [
-        (241.30, "VDDK_1V2", [("C214", "2.2uF", "C23630"), ("C215", "100nF", "C1525")]),
-        (294.64, "VDD12A_USBSS", [("C216", "2.2uF", "C23630"), ("C217", "100nF", "C1525")]),
-        (350.52, "VIO18_INT", [("C218", "2.2uF", "C23630"), ("C219", "100nF", "C1525"), ("C220", "100nF", "C1525")]),
+        (238.76, "VDDK_1V2", [("C214", "2.2uF", "C23630"), ("C215", "100nF", "C1525"), ("C229", "100nF", "C1525")]),
+        (289.56, "VDD12A_USBSS", [("C216", "2.2uF", "C23630"), ("C217", "100nF", "C1525")]),
     ]:
         sb.glabel(net, (x_start, ldo_y), angle=180)
-        end_x = snap(x_start + len(caps) * 12.70 - 5.08)
+        end_x = snap(x_start + (len(caps) - 1) * 10.16 + 5.08)
         sb.wire((x_start, ldo_y), (end_x, ldo_y))
         for i, (cref, cval, clcsc) in enumerate(caps):
-            cx = snap(x_start + 7.62 + i * 12.70)
-            cc = sb.place("Device:C", cref, cval, cx, 63.50, fp=FP_C0402, lcsc=clcsc,
-                          ref_offset=(3.5, -1.2), val_offset=(3.5, 1.2))
+            cx = snap(x_start + 5.08 + i * 10.16)
+            cc = sb.place("Device:C", cref, cval, cx, 60.96, fp=FP_C0402, lcsc=clcsc,
+                          ref_offset=(2.6, -1.2), val_offset=(2.6, 1.2))
             sb.wire((cx, ldo_y), cc.pin("1"))
             if i < len(caps) - 1:
                 sb.junction((cx, ldo_y))
             sb.gnd(cc.pin("2"), dy=2.54)
+
+    # VIO18_3V3: Shorted to 3V3_DIG via R216 (0R 0603, populated) per CH32H417RM p.15 Note 1 + 2.2uF + 3x 100nF caps!
+    sb.glabel("3V3_DIG", (325.12, ldo_y), angle=180)
+    r216 = sb.place("Device:R", "R216", "0R (VIO18=3V3)", 335.28, ldo_y, rot=90,
+                    fp="Resistor_SMD:R_0603_1608Metric", lcsc="C22775",
+                    ref_offset=(0.0, -2.8), val_offset=(0.0, 2.8))
+    sb.wire((325.12, ldo_y), r216.pin("1"))
+    sb.wire(r216.pin("2"), (386.08, ldo_y))
+    sb.glabel("VIO18_3V3", (386.08, ldo_y), angle=0)
+    for i, (cref, cval, clcsc) in enumerate([
+        ("C218", "2.2uF", "C23630"), ("C219", "100nF", "C1525"),
+        ("C220", "100nF", "C1525"), ("C230", "100nF", "C1525"),
+    ]):
+        cx = snap(347.98 + i * 10.16)
+        cc = sb.place("Device:C", cref, cval, cx, 60.96, fp=FP_C0402, lcsc=clcsc,
+                      ref_offset=(2.6, -1.2), val_offset=(2.6, 1.2))
+        sb.wire((cx, ldo_y), cc.pin("1"))
+        sb.junction((cx, ldo_y))
+        sb.gnd(cc.pin("2"), dy=2.54)
 
     # =========================================================================
     # SECTION 3: U201 W25Q64JVSSIQ 8 MB QSPI NOR Flash (x=220.98..401.32, y=78.74..132.08)
@@ -413,7 +438,7 @@ def build_sheet02() -> None:
              snap(r207.pin("2")[0] + 2.54), r207.pin("2")[1],
              rot=90, fp="", hide_ref=True, hide_val=True)
 
-    sb.note("Hold SW203 (or J201 P4=HI) + NRST -> wchisp USB1 / UART ISP.", 223.52, 217.5, size=1.00)
+    sb.note("Hold SW203 (or J201 P4=HI) + NRST -> wchisp USB1 ROM ISP (QFN128 USB=PA11/12; PA9/10=USART1 debug).", 223.52, 217.5, size=0.92)
 
     # =========================================================================
     # SECTION 5: J_SD (DNP TF-01A SPI3 MicroSD Slot — Master Auto-Flasher)
@@ -527,7 +552,7 @@ def build_sheet02() -> None:
         sb.wire((bx, node_y), sw.pin("1"))
         sb.gnd(sw.pin("2"), dy=5.08)
 
-    # 6D: Status LEDs (PC1=GRN PASS/READY, PC2=RED FAIL) & I2C Telemetry 4.7k Pull-Ups (PB7/PB15)
+    # 6D: Status LEDs (PC1=GRN PASS/READY, PC2=RED FAIL) & I2C4 Telemetry 4.7k Pull-Ups (PF12/PF13 AF2)
     for ly, net, r_ref, d_ref, d_val in [
         (241.30, "LED_GRN", "R211", "D201", "GREEN"),
         (254.00, "LED_RED", "R212", "D202", "RED"),
@@ -540,7 +565,7 @@ def build_sheet02() -> None:
         sb.wire(r_led.pin("2"), led.pin("A"))
         sb.gnd(led.pin("K"), dy=5.08)
 
-    # I2C pull-ups (4.7k on I2C_SCL PB15 & I2C_SDA PB7 -> 3x INA219/226 + TMP102)
+    # I2C4 pull-ups (4.7k on I2C_SCL PF12 AF2 & I2C_SDA PF13 AF2 -> HUSB238A + 3x INA219/226 + TMP102)
     for ix, r_ref, net in [(254.00, "R213", "I2C_SCL"), (266.70, "R214", "I2C_SDA")]:
         rp = sb.place("Device:R", r_ref, "4.7k", ix, 248.92, fp=FP_R0402, lcsc="C25900",
                       ref_offset=(3.5, -1.2), val_offset=(3.5, 1.2))
