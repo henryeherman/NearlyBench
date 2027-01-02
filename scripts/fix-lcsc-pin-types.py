@@ -73,6 +73,14 @@ def classify_pin(sym_name: str, pin_name: str, old_type: str) -> str:
     # Special explicit driver outputs
     if sym_name == "LM74700QDBVRQ1" and pin_name == "GATE":
         return "output"
+    if sym_name == "LM5050MKX-1_NOPB":
+        if pin_name in {"VS", "GND"}:
+            return "power_in"
+        if pin_name == "GATE":
+            return "output"
+        if pin_name == "OFF":
+            return "input"
+        return "passive"
     if sym_name == "REF3025AIDBZR" and pin_name == "OUT":
         return "power_out"
 
@@ -114,7 +122,7 @@ def main() -> None:
     pos = 0
     changed = 0
 
-    for m in re.finditer(r'^\t\(symbol "([^"]+)"', txt, re.M):
+    for m in re.finditer(r'^(?:\t|  )\(symbol "([^"]+)"', txt, re.M):
         sym_name = m.group(1)
         start, end = _extract_balanced(txt, m.start())
         out.append(txt[pos:start])

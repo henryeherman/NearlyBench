@@ -3941,7 +3941,7 @@
       (at 154.94 83.82 0)
       (effects (font (size 1.0 1.0)) (hide yes))
     )
-    (property "LCSC" "C196215"
+    (property "LCSC" "C44880"
       (at 154.94 89.82 0)
       (effects (font (size 1.0 1.0)) (hide yes))
     )
@@ -5754,7 +5754,7 @@
       (at 147.32 231.72 0)
       (effects (font (size 1.27 1.27)))
     )
-    (property "Value" "BAV99 (75V)"
+    (property "Value" "BAV99 (100V)"
       (at 147.32 229.02 0)
       (effects (font (size 1.27 1.27)))
     )
@@ -5766,7 +5766,7 @@
       (at 147.32 236.22 0)
       (effects (font (size 1.0 1.0)) (hide yes))
     )
-    (property "LCSC" "C85097"
+    (property "LCSC" "C7023149"
       (at 147.32 242.22 0)
       (effects (font (size 1.0 1.0)) (hide yes))
     )

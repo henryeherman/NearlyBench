@@ -156,7 +156,7 @@ MCU_PIN_MAP: dict[str, str] = {
     "113": "DIO_DIR6",           # PF14
     "114": "3V3_DIG",            # VDDIO
     "115": "USB_PD_INT_N",       # PB3 (HUSB238A INT_N active-LOW IRQ from Page 2)
-    "116": "NC",                 # PB4 (spare GPIO — freed by HUSB238A!)
+    "116": "V_BIP_MUTE",         # PB4 (active-HIGH cold-boot 0.00V clamp on V+/V- OPA2544; 100k PU -> SAFE at reset!)
     "117": "CAL_MUX_S1",         # PB5
     "118": "QSPI_CS_N",          # PB6
     "119": "DIO_DIR5",           # PB7 (VDDIO FT GPIO — moved from PF13; I2C4 moved to PF12/PF13!)
@@ -314,7 +314,7 @@ def build_sheet02() -> None:
     # VIO18_3V3: Shorted to 3V3_DIG via R216 (0R 0603, populated) per CH32H417RM p.15 Note 1 + 2.2uF + 3x 100nF caps!
     sb.glabel("3V3_DIG", (325.12, ldo_y), angle=180)
     r216 = sb.place("Device:R", "R216", "0R (VIO18=3V3)", 335.28, ldo_y, rot=90,
-                    fp="Resistor_SMD:R_0603_1608Metric", lcsc="C22775",
+                    fp="Resistor_SMD:R_0603_1608Metric", lcsc="C21189",
                     ref_offset=(0.0, -2.8), val_offset=(0.0, 2.8))
     sb.wire((325.12, ldo_y), r216.pin("1"))
     sb.wire(r216.pin("2"), (386.08, ldo_y))

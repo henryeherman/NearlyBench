@@ -334,7 +334,7 @@ def build_sheet01() -> None:
     # =========================================================================
     def add_mp2315_clean(
         x0: float, y0: float, title: str, u_ref: str,
-        in_net: str, out_net: str, ind_ref: str, ind_val: str,
+        in_net: str, out_net: str, ind_ref: str, ind_val: str, ind_lcsc: str,
         r_top_ref: str, r_top_val: str, r_bot_ref: str, r_bot_val: str,
         r_aam_ref: str, r_en_ref: str,
         c_in1_ref: str, c_in1_val: str, c_in2_ref: str,
@@ -401,7 +401,7 @@ def build_sheet01() -> None:
 
         # Inductor horizontal at sw_y
         ind = sb.place("Device:L", ind_ref, ind_val, snap(ux + 27.94), sw_y, rot=90,
-                       fp=FP_IND_PWR, lcsc="C167220", ref_offset=(0.0, -3.5), val_offset=(0.0, 3.5))
+                       fp=FP_IND_PWR, lcsc=ind_lcsc, ref_offset=(0.0, -3.5), val_offset=(0.0, 3.5))
         sb.wire((snap(ux + 20.32), sw_y), ind.pin("1"))
         out_x = snap(x0 + 109.22)
         sb.wire(ind.pin("2"), (out_x, sw_y))
@@ -453,7 +453,7 @@ def build_sheet01() -> None:
 
     add_mp2315_clean(
         17.78, 142.24, "3. 5V_DIG BUCK (U101 MP2315GJ, 5.28V PRE-ORING)",
-        "U101", "VBUS_MAIN", "VBUS_5V_BUCK", "L101", "10uH 3A",
+        "U101", "VBUS_MAIN", "VBUS_5V_BUCK", "L101", "10uH 3A", "C167220",
         "R109", "56k 1%", "R110", "10k 1%", "R111", "R112",
         "C108", "22uF 35V", "C109", "C110", "C111", "C112", "C113",
         "V_out = 0.80V * (1 + 56k/10k) = 5.28V -> D105 -> 5V_DIG (~5.0V).",
@@ -462,7 +462,7 @@ def build_sheet01() -> None:
 
     add_mp2315_clean(
         147.32, 142.24, "4. 3V3_DIG BUCK (U102 MP2315GJ, 3.33V DIGITAL)",
-        "U102", "5V_DIG", "3V3_DIG", "L102", "4.7uH 3A",
+        "U102", "5V_DIG", "3V3_DIG", "L102", "4.7uH 3A", "C53308973",
         "R113", "31.6k 1%", "R114", "10k 1%", "R115", "R116",
         "C114", "10uF 10V", "C115", "C116", "C117", "C118", "C119",
         "V_out = 0.80V * (1 + 31.6k/10k) = 3.328V (active in both PD & 5V USB modes).",

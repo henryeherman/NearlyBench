@@ -2127,7 +2127,7 @@
       (at 88.90 66.04 0)
       (effects (font (size 1.0 1.0)) (hide yes))
     )
-    (property "LCSC" "C1547"
+    (property "LCSC" "C19611048"
       (at 88.90 72.04 0)
       (effects (font (size 1.0 1.0)) (hide yes))
     )
@@ -2539,7 +2539,7 @@
       (at 88.90 124.46 0)
       (effects (font (size 1.0 1.0)) (hide yes))
     )
-    (property "LCSC" "C1547"
+    (property "LCSC" "C19611048"
       (at 88.90 130.46 0)
       (effects (font (size 1.0 1.0)) (hide yes))
     )

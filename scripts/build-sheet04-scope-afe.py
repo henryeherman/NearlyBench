@@ -86,7 +86,7 @@ def build_sheet04() -> None:
                       fp=FP_R0603, lcsc="C25803", ref_offset=(-7.5, -1.2), val_offset=(-7.5, 1.2))
         sb.wire((div_x, y_sig), rb.pin("1"))
         cb = sb.place("Device:C", cb_ref, "120pF C0G", snap(div_x + 12.70), snap(y_sig + 12.70),
-                      fp=FP_C0402, lcsc="C1547", ref_offset=(8.5, -1.2), val_offset=(8.5, 1.2))
+                      fp=FP_C0402, lcsc="C19611048", ref_offset=(8.5, -1.2), val_offset=(8.5, 1.2))
         sb.wire_path([(div_x, y_sig), (cb.x, y_sig), cb.pin("1")])
         sb.junction((cb.x, y_sig))
         bot_y = snap(y_sig + 20.32)

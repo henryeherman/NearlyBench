@@ -164,7 +164,7 @@ def build_sheet05() -> None:
     # U501 LMH6643MA Dual 130MHz +-75mA Line Driver (x=154.94, y=83.82)
     # Left: 1=OUTA, 2=-INA, 3=+INA, 4=V- | Right: 8=V+, 7=OUTB, 6=-INB, 5=+INB
     u501 = sb.place("nearlybench_lcsc:LMH6643MAX_NOPB", "U501", "LMH6643MA",
-                    154.94, 83.82, lcsc="C196215",
+                    154.94, 83.82, lcsc="C44880",
                     ref_offset=(0.0, -9.0), val_offset=(0.0, 9.0))
     sb.glabel("AWG1_AMP", u501.pin("1"), angle=180, dx=-7.62)
     sb.glabel("AWG1_INN", u501.pin("2"), angle=180, dx=-7.62)
@@ -353,8 +353,8 @@ def build_sheet05() -> None:
     # Pin 1 (A1, left) -> GND (negative -30V clamp!)
     # Pin 3 (COM, bottom) -> DMM_EXC_NODE
     # Pin 2 (K2, right) -> DMM_PTC_IN (+30V blocking diode!)
-    d502 = sb.place("Diode:BAV99", "D502", "BAV99 (75V)", 147.32, 236.22,
-                    fp=FP_SOT23, lcsc="C85097", ref_offset=(0.0, -4.5), val_offset=(0.0, -7.2))
+    d502 = sb.place("Diode:BAV99", "D502", "BAV99 (100V)", 147.32, 236.22,
+                    fp=FP_SOT23, lcsc="C7023149", ref_offset=(0.0, -4.5), val_offset=(0.0, -7.2))
     sb.wire(d502.pin("1"), (snap(d502.pin("1")[0] - 5.08), d502.pin("1")[1]))
     sb.gnd((snap(d502.pin("1")[0] - 5.08), d502.pin("1")[1]), dy=2.54)
     sb.wire_path([(exc_x, y_exc), (d502.pin("3")[0], y_exc), d502.pin("3")])

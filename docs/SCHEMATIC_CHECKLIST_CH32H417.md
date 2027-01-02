@@ -70,9 +70,13 @@ Use this checklist as a hard gate before freezing the Rev1 KiCad schematic and s
 
 ## 5. Programmable Power Rails (`V_PWR`, `V+`, `V-`) & Reverse-Bias Protection
 
-- [ ] **`V_PWR` (0.8V–18V @ up to 3A) `LM74700-Q1` Ideal-Diode Reverse-Bias Protection:**
-  - Place an **`LM74700QDBVRQ1`** ideal-diode controller driving **back-to-back N-channel MOSFETs** (`Vds ≥ 30V`, low `Rds(on)`) on the `V_PWR` output path between the buck converter and banana jack.
-  - Purpose: blocks reverse current when a student accidentally hooks an external battery, charged bulk capacitor, or higher-voltage supply to `V_PWR` (even when `V_PWR` is disabled or unpowered!) and provides fast electronic load-switch disconnect on over-current/over-power fault.
+- [x] **`V_PWR` (0.8V–18V @ up to 3A) `LM5050MK-1` Ideal-Diode Reverse-Bias Protection:**
+  - Place an **`LM5050MKX-1/NOPB`** (`C473393`, `TSOT-23-6`) ideal-diode controller powered on `VS` (Pin 1) from `VBUS_MAIN` (`9–20 V`) driving a single **`AO3404A`** (`±20 Vgs`, `30 V / 5.8 A`) N-FET (`S = V_PWR_BUCK`, `D = V_PWR_ISO`) — operates down to `0.8–1.0 V` with `<20 mV` drop (replaces `LM74700-Q1`, which had a `3.9 V` startup floor and didn't support back-to-back FETs).
+  - Purpose: blocks 100% of reverse current when a student connects an external battery, charged bulk cap, or higher-voltage supply to `V_PWR` (even when `V_PWR` is disabled or unpowered!).
+- [x] **`-12V_ANA` (`U604` `TPS5430DDAR` `SLVA257`) Input Bypass & 60 V Diode:**
+  - Place `C624` (`10 µF 50V`) + `C625` (`100 nF 50V`) `<1 mm` directly across `U604.VIN` (Pin 7) ↔ `U604.GND` (`-12V_ANA`, Pin 6) per TI `SLVA257` & `tps5430.pdf` p. 3, and use a `60 V / 3 A` Schottky (`B360A`, `C94193`) for `28 V` headroom above `20 V + 12 V = 32 V`.
+- [x] **Bipolar `V+`/`V-` Cold-Boot `0.00 V` Safety Mute (`PB4` `V_BIP_MUTE`):**
+  - Clamp `U605.1IN+` to `GND` via `Q605` (`2N7002`) with `R637` (`100 kΩ` PU to `3V3_DIG`) so `MCP4251` mid-scale POR (`1.25 V`) never outputs `±5.0 V` onto student circuits at reset; firmware sets `P1W` then drives `PB4 = LOW` to enable `V+`/`V-`. Note: `OPA2544T` metal tab is internally connected to **`V-` (`-12V_ANA`)** — **insulating silicone thermal pad + bushing mandatory!**
 - [ ] **Rail Output TVS Clamps (`SMBJ18CA` & `SMBJ12CA`):**
   - Place **`SMBJ18CA`** on the `V_PWR` banana output (clamping external inductive kickback / >18V student faults).
   - Place **`SMBJ12CA`** on both `V+` (`0..+10V`) and `V-` (`0..-10V`) banana outputs before the `OPA2544T` linear foldback stage.

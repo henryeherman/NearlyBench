@@ -4,12 +4,13 @@
 Sections on A3 Landscape:
   1. Programmable V_PWR (0.8V-18V @ 3A): U601 TPS54302DDCR buck (6.7V UVLO locks out 5V USB),
      U602 MCP4251-103E SPI digipot (cold-boot voltage-injection clamps V_PWR to 0.60V!),
-     U603 LM74700-Q1 ideal diode + back-to-back AO3404A (+-20Vgs) N-FETs, U606 INA226 (0x44),
-     SMBJ18CA TVS, J601 banana jack & 11:1 PSU_SENSE_TAP -> U403 Y6
-  2. Inverting -12V_ANA Regulator (U604 TPS5430DDAR SLVA257 topology) + U608 INA219 (0x41)
-     placed strictly on high-side +9..20V VBUS_MAIN feed (0..26V CM safe!)
+     U603 LM5050MK-1 ideal diode (VS=VBUS_MAIN -> works down to 0.8V!) + Q601 AO3404A (+-20Vgs) N-FET,
+     U606 INA226 (0x44), SMBJ18CA TVS, J601 banana jack & 11:1 PSU_SENSE_TAP -> U403 Y6
+  2. Inverting -12V_ANA Regulator (U604 TPS5430DDAR SLVA257 w/ VIN<->-12V_ANA bypass + 60V B360A)
+     + U608 INA219 (0x41) placed strictly on high-side +9..20V VBUS_MAIN feed (0..26V CM safe!)
   3. Bipolar +-10V @ 300mA Linear Bench Supply (U605 OPA2544T multi-unit: thermal-pad coupled
-     to aluminum case), U607 INA219 (0x40), SMBJ12CA clamps & J602/J603/J604 banana jacks
+     to aluminum case; PB4 V_BIP_MUTE Q605 clamps V+/V- to 0.00V at cold boot!), U607 INA219 (0x40),
+     SMBJ12CA clamps & J602/J603/J604 banana jacks
   4. Thermal Sensor (U609 TMP102 @ 0x48 <5mm from OPA2544), I2C Pull-Ups & Switched BIST Loads
      (PE0 100R 0.5W on V_POS; PE1 AC-coupled 1uF+47k RC one-shot <=50ms HW guard 10R 2W on V_PWR)
 """
@@ -52,14 +53,14 @@ def build_sheet06() -> None:
         page_num=7,
         root_uuid=uid("root"),
         sheet_box_uuid=uid("sheet_box:06_prog_psu_and_thermal"),
-        comment1="V_PWR 3A + LM74700 B2B | -12V TPS5430 | +-10V OPA2544 | INA/TMP102 + BIST",
+        comment1="V_PWR 3A + LM5050-1 | -12V TPS5430 | +-10V OPA2544 | INA/TMP102 + BIST",
         comment2="Page 7 of 9 — Thermal pads on U605 & U601 to Al case; PE1 <=50ms RC guard",
     )
 
     # =========================================================================
     # SECTION 1: Programmable V_PWR (0.8-18V @ 3A) + MCP4251 + LM74700-Q1 + INA226 (0x44)
     # =========================================================================
-    sb.section_box(17.78, 17.78, 259.08, 154.94, "1. PROGRAMMABLE V_PWR (0.8-18V @ 3A): TPS54302, MCP4251, LM74700-Q1 & INA226 (0x44)")
+    sb.section_box(17.78, 17.78, 259.08, 154.94, "1. PROGRAMMABLE V_PWR (0.8-18V @ 3A): TPS54302, MCP4251, LM5050-1 & INA226 (0x44)")
     sb.note("6.7V UVLO locks out 5V USB. Cold-boot MCP4251 mid-scale (1.65V) injects 60uA into FB -> V_PWR starts safely at 0.60V!", 20.32, 24.5, size=1.06)
 
     # 1A: U601 TPS54302DDCR (Left: 1=GND, 2=SW, 3=VIN | Right: 6=BOOT, 5=EN, 4=FB)
@@ -110,12 +111,12 @@ def build_sheet06() -> None:
     sb.glabel("V_PWR_BUCK", (167.64, sw_y), angle=0)
     sb.pwr_flag((134.62, sw_y), dy=-5.08)
     sb.junction((134.62, sw_y))
-    c603 = sb.place("Device:C", "C603", "22uF 25V", 142.24, 43.18, fp=FP_C1206, lcsc="C45783",
+    c603 = sb.place("Device:C", "C603", "22uF 35V", 142.24, 43.18, fp=FP_C1206, lcsc="C12891",
                     ref_offset=(8.0, -1.2), val_offset=(8.0, 1.2))
     sb.wire((c603.x, sw_y), c603.pin("1"))
     sb.junction((c603.x, sw_y))
     sb.gnd(c603.pin("2"), dy=2.54)
-    c604 = sb.place("Device:C", "C604", "22uF 25V", 157.48, 43.18, fp=FP_C1206, lcsc="C45783",
+    c604 = sb.place("Device:C", "C604", "22uF 35V", 157.48, 43.18, fp=FP_C1206, lcsc="C12891",
                     ref_offset=(8.0, -1.2), val_offset=(8.0, 1.2))
     sb.wire((c604.x, sw_y), c604.pin("1"))
     sb.junction((c604.x, sw_y))
@@ -161,7 +162,7 @@ def build_sheet06() -> None:
     # Left: 1=CS#, 2=SCK, 3=SDI, 4=VSS, 5=P1B, 6=P1W, 7=P1A
     # Right: 14=VDD, 13=SDO, 12=SHDN#, 11=WP#, 10=P0B, 9=P0W, 8=P0A
     u602 = sb.place("nearlybench_lcsc:MCP4251-103E_SL", "U602", "MCP4251-103E",
-                    60.96, 121.92, lcsc="C136978",
+                    60.96, 121.92, lcsc="C640896",
                     ref_offset=(0.0, -12.5), val_offset=(0.0, 13.5))
     sb.glabel("CS_MCP4251_N", u602.pin("1"), angle=180, dx=-7.62)
     sb.glabel("SPI3_SCK", u602.pin("2"), angle=180, dx=-7.62)
@@ -199,53 +200,52 @@ def build_sheet06() -> None:
     sb.glabel("3V3_DIG", c606.pin("1"), angle=180, dx=-2.54)
     sb.gnd(c606.pin("2"), dy=2.54)
 
-    # 1C: U603 LM74700-Q1 Ideal Diode + Back-to-Back AO3404A (+-20Vgs) N-FETs (top-right of Section 1)
+    # 1C: U603 LM5050MK-1 Ideal Diode (VS=VBUS_MAIN -> works down to 0.8V!) + Single AO3404A (+-20Vgs) N-FET
+    # Replaces LM74700-Q1 (which required V_ANODE >= 3.9V & single FET only!)
     y_fet = 38.10
-    q601 = sb.place("Transistor_FET:AO3400A", "Q601", "AO3404A", 200.66, snap(y_fet + 2.54),
+    q601 = sb.place("Transistor_FET:AO3400A", "Q601", "AO3404A", 208.28, snap(y_fet + 2.54),
                     rot=90, mirror="y", fp=FP_SOT23, lcsc="C36652",
                     ref_offset=(0.0, -7.8), val_offset=(0.0, -10.5))
-    q602 = sb.place("Transistor_FET:AO3400A", "Q602", "AO3404A", 215.90, snap(y_fet + 2.54),
-                    rot=90, fp=FP_SOT23, lcsc="C36652",
-                    ref_offset=(0.0, -7.8), val_offset=(0.0, -10.5))
+    # Single N-FET ideal diode: Pin 2 (Source) = V_PWR_BUCK (IN), Pin 3 (Drain) = V_PWR_ISO (OUT), Pin 1 (Gate) = GATE
     sb.glabel("V_PWR_BUCK", q601.pin("2"), angle=180, dx=-5.08)
-    sb.wire(q601.pin("3"), q602.pin("3"))
-    sb.wire(q602.pin("2"), (236.22, y_fet))
+    sb.wire(q601.pin("3"), (236.22, y_fet))
     sb.glabel("V_PWR_ISO", (236.22, y_fet), angle=0)
 
     g_y = snap(q601.pin("1")[1] + 2.54)
-    sb.wire_path([q601.pin("1"), (q601.pin("1")[0], g_y), (q602.pin("1")[0], g_y), q602.pin("1")])
-    sb.junction((q602.pin("1")[0], g_y))
+    sb.wire(q601.pin("1"), (q601.pin("1")[0], g_y))
 
-    # U603 LM74700QDBVRQ1 (Left: 1=VCAP, 2=GND, 3=EN | Right: 6=ANODE, 5=GATE, 4=CATHODE)
-    u603 = sb.place("nearlybench_lcsc:LM74700QDBVRQ1", "U603", "LM74700-Q1",
-                    205.74, 71.12, lcsc="C2654607",
+    # U603 LM5050MKX-1_NOPB (Left: 1=VS, 2=GND, 3=OFF | Right: 6=OUT, 5=GATE, 4=IN)
+    u603 = sb.place("nearlybench_lcsc:LM5050MKX-1_NOPB", "U603", "LM5050MK-1",
+                    205.74, 71.12, lcsc="C473393",
                     ref_offset=(0.0, -8.5), val_offset=(0.0, 9.0))
-    # Route pin 1 (VCAP) UP by 5.08mm & pin 3 (EN) DOWN by 5.08mm so C607, GND, and R606 have generous spacing!
-    p603_vcap = u603.pin("1")
-    vcap_y = snap(p603_vcap[1] - 5.08)
-    c607 = sb.place("Device:C", "C607", "100nF 50V", 177.80, vcap_y, rot=90,
-                    fp=FP_C0603, lcsc="C14663", ref_offset=(0.0, -3.0), val_offset=(0.0, 3.0))
-    sb.wire_path([p603_vcap, (snap(p603_vcap[0] - 5.08), p603_vcap[1]), (snap(p603_vcap[0] - 5.08), vcap_y), c607.pin("2")])
-    sb.glabel("V_PWR_BUCK", c607.pin("1"), angle=180, dx=-2.54)
+    # Pin 1 = VS -> VBUS_MAIN (9..20V bias powers charge pump down to 0.8V V_PWR!) + local C607 100nF 50V to GND
+    p603_vs = u603.pin("1")
+    vs_y = snap(p603_vs[1] - 5.08)
+    sb.wire_path([p603_vs, (snap(p603_vs[0] - 5.08), p603_vs[1]),
+                  (snap(p603_vs[0] - 5.08), vs_y), (170.18, vs_y)])
+    sb.glabel("VBUS_MAIN", (170.18, vs_y), angle=180)
+    c607 = sb.place("Device:C", "C607", "100nF 50V", 180.34, snap(vs_y + 10.16),
+                    fp=FP_C0603, lcsc="C14663", ref_offset=(-8.5, -1.2), val_offset=(-8.5, 1.2))
+    sb.wire((c607.x, vs_y), c607.pin("1"))
+    sb.junction((c607.x, vs_y))
+    sb.gnd(c607.pin("2"), dy=2.54)
 
-    # Pin 2 = GND -> horizontal LEFT GND flag cleanly between VCAP & EN!
-    sb.wire(u603.pin("2"), (snap(u603.pin("2")[0] - 5.08), u603.pin("2")[1]))
+    # Pin 2 (GND) & Pin 3 (OFF=GND, always enabled) tied cleanly to a single horizontal LEFT GND flag!
+    g603_x = snap(u603.pin("2")[0] - 5.08)
+    sb.wire(u603.pin("2"), (g603_x, u603.pin("2")[1]))
+    sb.wire(u603.pin("3"), (g603_x, u603.pin("3")[1]))
+    sb.wire((g603_x, u603.pin("2")[1]), (g603_x, u603.pin("3")[1]))
+    sb.junction((g603_x, u603.pin("3")[1]))
+    sb.wire((g603_x, u603.pin("3")[1]), (snap(g603_x - 2.54), u603.pin("3")[1]))
     sb._pwr_idx += 1
     sb.place("power:GND", f"#PWR07{sb._pwr_idx:02d}", "GND",
-             snap(u603.pin("2")[0] - 5.08), u603.pin("2")[1],
+             snap(g603_x - 2.54), u603.pin("3")[1],
              rot=270, fp="", hide_ref=True, hide_val=True)
 
-    # Pin 3 = EN -> route DOWN 5.08mm -> R606 (100k) -> V_PWR_BUCK
-    p603_en = u603.pin("3")
-    en3_y = snap(p603_en[1] + 5.08)
-    r606 = sb.place("Device:R", "R606", "100k", 177.80, en3_y, rot=90,
-                    fp=FP_R0402, lcsc="C25741", ref_offset=(0.0, -2.6), val_offset=(0.0, 2.6))
-    sb.wire_path([p603_en, (snap(p603_en[0] - 5.08), p603_en[1]), (snap(p603_en[0] - 5.08), en3_y), r606.pin("2")])
-    sb.glabel("V_PWR_BUCK", r606.pin("1"), angle=180, dx=-2.54)
-
-    sb.glabel("V_PWR_BUCK", u603.pin("6"), angle=0, dx=5.08)
-    sb.wire_path([u603.pin("5"), (223.52, u603.pin("5")[1]), (223.52, g_y), (q602.pin("1")[0], g_y)])
-    sb.glabel("V_PWR_ISO", u603.pin("4"), angle=0, dx=5.08)
+    # Right pins: 6=OUT (V_PWR_ISO), 5=GATE (to Q601 Gate), 4=IN (V_PWR_BUCK)
+    sb.glabel("V_PWR_ISO", u603.pin("6"), angle=0, dx=5.08)
+    sb.wire_path([u603.pin("5"), (226.06, u603.pin("5")[1]), (226.06, g_y), (q601.pin("1")[0], g_y)])
+    sb.glabel("V_PWR_BUCK", u603.pin("4"), angle=0, dx=5.08)
 
     # 1D: V_PWR Shunt (0.05R 1W), U606 INA226 (0x44), SMBJ18CA (rot=270!), J601 Banana & 11:1 PSU_SENSE_TAP
     y_sh = 104.14
@@ -282,7 +282,7 @@ def build_sheet06() -> None:
 
     # U606 INA226AIDGSR (I2C 0x44: A1=3V3_DIG, A0=GND — horizontal GND flags, ZERO shorts!)
     u606 = sb.place("nearlybench_lcsc:INA226AIDGSR", "U606", "INA226 (0x44)",
-                    152.40, 134.62, lcsc="C492401",
+                    152.40, 134.62, lcsc="C49851",
                     ref_offset=(0.0, -9.5), val_offset=(0.0, 10.5))
     sb.glabel("3V3_DIG", u606.pin("1"), angle=180, dx=-5.08)
     sb.wire(u606.pin("2"), (snap(u606.pin("2")[0] - 5.08), u606.pin("2")[1]))
@@ -387,8 +387,9 @@ def build_sheet06() -> None:
     sb.wire(l602.pin("2"), (378.46, p604_ph[1]))
     sb.gnd((378.46, p604_ph[1]), dy=2.54)
 
-    d602 = sb.place("Device:D_Schottky", "D602", "SS34 40V", 355.60, 114.30, rot=270,
-                    fp=FP_SMA, lcsc="C8678", ref_offset=(7.5, -1.2), val_offset=(7.5, 1.2))
+    # 60V/3A Schottky (B360A): 20V PD + 12V = 32V reverse + ringing -> 28V safety margin!
+    d602 = sb.place("Device:D_Schottky", "D602", "B360A 60V/3A", 355.60, 114.30, rot=270,
+                    fp=FP_SMA, lcsc="C94193", ref_offset=(8.5, -1.2), val_offset=(8.5, 1.2))
     sb.wire_path([(ph_x, p604_ph[1]), (355.60, p604_ph[1]), d602.pin("1")])
     sb.junction((355.60, p604_ph[1]))
 
@@ -400,21 +401,32 @@ def build_sheet06() -> None:
     sb.wire((350.52, n12_y), (355.60, n12_y))
     sb.junction((355.60, n12_y))
 
-    c622 = sb.place("Device:C", "C622", "22uF 25V", 370.84, 142.24, fp=FP_C1206, lcsc="C45783",
+    c622 = sb.place("Device:C", "C622", "22uF 35V", 370.84, 142.24, fp=FP_C1206, lcsc="C12891",
                     ref_offset=(-8.0, -1.2), val_offset=(-8.0, 1.2))
     sb.wire((c622.x, n12_y), c622.pin("1"))
     sb.junction((c622.x, n12_y))
     sb.gnd(c622.pin("2"), dy=2.54)
-    c623 = sb.place("Device:C", "C623", "22uF 25V", 381.00, 142.24, fp=FP_C1206, lcsc="C45783",
+    c623 = sb.place("Device:C", "C623", "22uF 35V", 381.00, 142.24, fp=FP_C1206, lcsc="C12891",
                     ref_offset=(8.0, -1.2), val_offset=(8.0, 1.2))
     sb.wire((c623.x, n12_y), c623.pin("1"))
     sb.junction((c623.x, n12_y))
     sb.gnd(c623.pin("2"), dy=2.54)
 
+    # Mandatory SLVA257 input decoupling: C621 (VIN->GND) + C624/C625 directly across VIN<->-12V_ANA (<1mm of Pins 7&6!)
     c621 = sb.place("Device:C", "C621", "10uF 50V", 281.94, 139.70, fp=FP_C1206, lcsc="C13585",
                     ref_offset=(8.0, -1.2), val_offset=(8.0, 1.2))
     sb.glabel("VBUS_NEG12_IN", c621.pin("1"), angle=180, dx=-2.54)
     sb.gnd(c621.pin("2"), dy=2.54)
+
+    c624 = sb.place("Device:C", "C624", "10uF 50V", 309.88, 139.70, fp=FP_C1206, lcsc="C13585",
+                    ref_offset=(8.0, -1.2), val_offset=(8.0, 1.2))
+    sb.glabel("VBUS_NEG12_IN", c624.pin("1"), angle=180, dx=-2.54)
+    sb.glabel("-12V_ANA", c624.pin("2"), angle=180, dx=-2.54)
+
+    c625 = sb.place("Device:C", "C625", "100nF 50V", 335.28, 139.70, fp=FP_C0603, lcsc="C14663",
+                    ref_offset=(8.5, -1.2), val_offset=(8.5, 1.2))
+    sb.glabel("VBUS_NEG12_IN", c625.pin("1"), angle=180, dx=-2.54)
+    sb.glabel("-12V_ANA", c625.pin("2"), angle=180, dx=-2.54)
 
     # =========================================================================
     # SECTION 3: Bipolar +-10V @ 300mA Linear Bench Supply (U605 OPA2544T)
@@ -436,7 +448,7 @@ def build_sheet06() -> None:
                     ref_offset=(8.0, -1.2), val_offset=(8.0, 1.2))
     sb.glabel("VBUS_MAIN", c630.pin("1"), angle=180, dx=-2.54)
     sb.gnd(c630.pin("2"), dy=2.54)
-    c631 = sb.place("Device:C", "C631", "10uF 25V", 91.44, 269.24, fp=FP_C1206, lcsc="C45783",
+    c631 = sb.place("Device:C", "C631", "22uF 35V", 91.44, 269.24, fp=FP_C1206, lcsc="C12891",
                     ref_offset=(8.0, -1.2), val_offset=(8.0, 1.2))
     sb.glabel("-12V_ANA", c631.pin("1"), angle=180, dx=-2.54)
     sb.gnd(c631.pin("2"), dy=2.54)
@@ -455,6 +467,21 @@ def build_sheet06() -> None:
     sb.wire((c632.x, p_1inp[1]), c632.pin("1"))
     sb.junction((c632.x, p_1inp[1]))
     sb.gnd(c632.pin("2"), dy=2.54)
+
+    # Cold-boot 0.00V safety clamp Q605 (2N7002): R637 100k PU to 3V3_DIG holds V+/V- at 0.00V across reset
+    # (prevents MCP4251 mid-scale POR from putting +-5.0V on student breadboard); FW drives PB4 LOW to enable!
+    q605 = sb.place("Transistor_FET:2N7002", "Q605", "2N7002", 60.96, 218.44,
+                    fp=FP_SOT23, lcsc="C8545", ref_offset=(-9.0, -1.5), val_offset=(-9.0, 1.5))
+    sb.wire((q605.pin("3")[0], p_1inp[1]), q605.pin("3"))
+    sb.junction((q605.pin("3")[0], p_1inp[1]))
+    sb.gnd(q605.pin("2"), dy=2.54)
+    sb.wire(q605.pin("1"), (43.18, q605.pin("1")[1]))
+    sb.glabel("V_BIP_MUTE", (43.18, q605.pin("1")[1]), angle=180)
+    r637 = sb.place("Device:R", "R637", "100k", 48.26, 210.82, fp=FP_R0402, lcsc="C25741",
+                    ref_offset=(-5.5, -1.2), val_offset=(-5.5, 1.2))
+    sb.wire((r637.x, q605.pin("1")[1]), r637.pin("2"))
+    sb.junction((r637.x, q605.pin("1")[1]))
+    sb.glabel("3V3_DIG", r637.pin("1"), angle=180, dx=-2.54)
 
     p_1inn = u605_a.pin("2")
     p_1out = u605_a.pin("3")
@@ -574,7 +601,7 @@ def build_sheet06() -> None:
 
     # 4A: U609 TMP102AIDRLR (I2C 0x48: ADD0=GND, <5mm from OPA2544T)
     u609 = sb.place("nearlybench_lcsc:TMP102AIDRLR", "U609", "TMP102 (0x48)",
-                    304.80, 177.80, lcsc="C110443",
+                    304.80, 177.80, lcsc="C99269",
                     ref_offset=(0.0, -7.5), val_offset=(0.0, 8.0))
     sb.glabel("I2C_SCL", u609.pin("1"), angle=180, dx=-5.08)
     sb.wire(u609.pin("2"), (snap(u609.pin("2")[0] - 5.08), u609.pin("2")[1]))
@@ -643,8 +670,8 @@ def build_sheet06() -> None:
     sb.junction((r652.x, g604_y))
     sb.gnd(r652.pin("2"), dy=2.54)
 
-    d650 = sb.place("Device:D_Schottky", "D650", "BAT54", 365.76, 233.68, rot=270,
-                    fp=FP_SOD123, lcsc="C85098", ref_offset=(5.5, -1.2), val_offset=(5.5, 1.2))
+    d650 = sb.place("Device:D_Schottky", "D650", "B5819W", 365.76, 233.68, rot=270,
+                    fp=FP_SOD123, lcsc="C8598", ref_offset=(5.5, -1.2), val_offset=(5.5, 1.2))
     sb.wire((d650.x, g604_y), d650.pin("1"))
     sb.junction((d650.x, g604_y))
     sb.gnd(d650.pin("2"), dy=2.54)
